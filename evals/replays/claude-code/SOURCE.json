@@ -1,0 +1,6 @@
+{
+ "model": "claude-opus-5-5 (Claude Code session, recorded)",
+ "produced": "2026-12-19",
+ "how": "Each answer was written by a helper agent in the user's Claude Code session (model claude-opus-5-5, same as CLAUDE_MODEL in BeOnTrack). The agent saw only prompts/<id>.json - the exact system prompt, input and output schema BeOnTrack sends - and not the golden cases, checks, rubric or expected results. No Anthropic API key, Ollama or other model download was used.",
+ "not_covered": "BeOnTrack's own network call (ClaudeProvider): API structured-output enforcement, refusal fallbacks, rate limits and latency are not exercised by a replay."
+}

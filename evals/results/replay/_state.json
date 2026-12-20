@@ -1,0 +1,31 @@
+{
+ "metrics": [
+  {
+   "id": "pass",
+   "label": "Pass",
+   "kind": "binary"
+  },
+  {
+   "id": "checks",
+   "label": "Checks",
+   "kind": "binary"
+  },
+  {
+   "id": "judge",
+   "label": "LLM judge",
+   "kind": "binary"
+  }
+ ],
+ "perf_fields": [
+  {
+   "id": "latency_s",
+   "label": "Latency",
+   "unit": "s"
+  },
+  {
+   "id": "cost_usd",
+   "label": "Cost",
+   "unit": "$"
+  }
+ ]
+}

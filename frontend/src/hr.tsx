@@ -1,0 +1,781 @@
+// HR screens: the organisation chart (web and column views, add and remove people, logged employee records)
+// and the HR document library.
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, type HrDoc, type HrRecord, type Org, type OrgPerson } from "./api";
+import { PageHead, day, fullDay, label, statusChip, useLoad } from "./ui";
+
+/** HR actions shared by both org views and the profile panel. */
+type Actions = { add: (manager: OrgPerson) => void; remove: (p: OrgPerson) => void; record: (p: OrgPerson) => void; rootId: number };
+const ActionsCtx = createContext<Actions | null>(null);
+
+function PersonActions({ p, compact }: { p: OrgPerson; compact?: boolean }) {
+  const a = useContext(ActionsCtx);
+  if (!a) return null;
+  const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
+  return (
+    <span className={`pacts ${compact ? "compact" : ""}`}>
+      <button className="pact add" title={`Add a direct report to ${p.name}`} aria-label={`Add a direct report to ${p.name}`} onClick={stop(() => a.add(p))}>+</button>
+      {p.id !== a.rootId && (
+        <button className="pact remove" title={`Remove ${p.name}`} aria-label={`Remove ${p.name}`} onClick={stop(() => a.remove(p))}>−</button>
+      )}
+    </span>
+  );
+}
+
+const DEPT_COLOR: Record<string, string> = {
+  Leadership: "#0a2350", Development: "#257de0", "CS/PS": "#00a888", IT: "#6a4ce2", HR: "#d0730f", "Sales & Marketing": "#e24d8b",
+};
+const STAGE: Record<string, { text: string; cls: string }> = {
+  not_started: { text: "Not started", cls: "grey" }, draft: { text: "Draft", cls: "grey" }, submitted: { text: "Submitted", cls: "info" },
+  in_review: { text: "In review", cls: "info" }, reviewed: { text: "Reviewed", cls: "ok" }, acknowledged: { text: "Acknowledged", cls: "ok" },
+  not_shown: { text: "Not shown to HR", cls: "grey" },  // Leadership team: profile only
+};
+const initials = (n: string) => n.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const isFiller = (p: OrgPerson) => /\d$/.test(p.name);  // numbered sample people ("Development Demo 7")
+
+function Person({ p, onOpen, lead, hit }: { p: OrgPerson; onOpen: (p: OrgPerson) => void; lead?: boolean; hit?: boolean }) {
+  const s = STAGE[p.stage] ?? STAGE.not_started;
+  return (
+    <div role="button" tabIndex={0} className={`orgp ${lead ? "lead" : ""} ${hit ? "hit" : ""}`} onClick={() => onOpen(p)}
+      onKeyDown={(e) => e.key === "Enter" && onOpen(p)} title={`${p.name} · ${p.title ?? ""}`}>
+      <span className="oav" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{p.photo ? <img src={p.photo} alt="" /> : initials(p.name)}</span>
+      <span className="grow"><b>{p.name}</b><small>{p.title}</small></span>
+      {p.direct_reports > 0 && <span className="orep" title={`${p.direct_reports} direct reports`}>{p.direct_reports}</span>}
+      <i className={`ostage ${s.cls}`} title={`Self-appraisal: ${s.text}`} />
+      <PersonActions p={p} compact />
+    </div>
+  );
+}
+
+export function OrgChart() {
+  const d = useLoad<Org>("/hr/org");
+  const [open, setOpen] = useState<OrgPerson | null>(null);
+  const [filter, setFilter] = useState("All");
+  const [q, setQ] = useState("");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [view, setView] = useState<"web" | "chart">("web");
+  const [selected, setSelected] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "add" | "remove" | "record"; p: OrgPerson } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const byId = useMemo(() => new Map((d.data?.people ?? []).map((p) => [p.id, p])), [d.data]);
+  const actions = useMemo<Actions | null>(() => d.data ? {
+    add: (m) => setDialog({ kind: "add", p: m }), remove: (p) => setDialog({ kind: "remove", p }),
+    record: (p) => setDialog({ kind: "record", p }), rootId: d.data.root_id,
+  } : null, [d.data]);
+  if (d.error) return <p className="error">{d.error}</p>;
+  if (!d.data) return <div className="card skeleton" style={{ height: 400 }} />;
+  const org = d.data;
+  const changed = (text: string) => { setFlash(text); setDialog(null); setOpen(null); d.reload(); };
+  const root = byId.get(org.root_id)!;
+  const leaders = org.people.filter((p) => p.manager_id === root.id && p.department === "Leadership");
+  const query = q.trim().toLowerCase();
+  const match = (p: OrgPerson) => !!query && (p.name.toLowerCase().includes(query) || (p.title ?? "").toLowerCase().includes(query));
+  const depts = org.departments.filter((x) => x.name !== "Leadership" && (filter === "All" || filter === x.name));
+  const total = org.people.length;
+
+  return (
+    <ActionsCtx.Provider value={actions}>
+      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · hover a person for + and −</>} />
+      {flash && <p className="okbox orgflash" role="status">{flash} <button className="linkbtn small" onClick={() => setFlash(null)}>Dismiss</button></p>}
+      <div className="orgbar">
+        <div className="chips">
+          {["All", ...org.departments.filter((x) => x.name !== "Leadership").map((x) => x.name)].map((n) => (
+            <button key={n} className={`rolechip ${filter === n ? "on" : ""}`} onClick={() => setFilter(n)}>
+              {n !== "All" && <i className="dot" style={{ background: DEPT_COLOR[n] }} />}{n}
+              {n !== "All" && <small> {org.departments.find((x) => x.name === n)?.people}</small>}
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          <div className="seg" role="tablist" aria-label="Organisation view">
+            <button role="tab" aria-selected={view === "web"} className={view === "web" ? "on" : ""} onClick={() => setView("web")}>◎ Web</button>
+            <button role="tab" aria-selected={view === "chart"} className={view === "chart" ? "on" : ""} onClick={() => setView("chart")}>▥ Chart</button>
+          </div>
+          <input className="orgsearch" placeholder="Find a person or job title" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      </div>
+
+      {view === "web" && <OrgWeb org={org} byId={byId} onOpen={setOpen} filter={filter} match={match} hasQuery={!!query}
+        selected={selected} onSelect={setSelected} />}
+      {view === "chart" && (<>
+      <section className="card orgtop">
+        <Person p={root} onOpen={setOpen} lead hit={match(root)} />
+        <div className="orgleaders">{leaders.map((p) => <Person key={p.id} p={p} onOpen={setOpen} lead hit={match(p)} />)}</div>
+      </section>
+      <div className="orgdrop" />
+
+      <div className="orggrid" style={{ gridTemplateColumns: `repeat(${depts.length}, minmax(0, 1fr))` }}>
+        {depts.map((dep) => {
+          const head = dep.head_id ? byId.get(dep.head_id) : undefined;
+          const boss = dep.reports_to_id ? byId.get(dep.reports_to_id) : undefined;
+          return (
+            <section key={dep.name} className="card orgdept" style={{ borderTopColor: DEPT_COLOR[dep.name] }}>
+              <h2>{dep.name} <span className="chip grey">{dep.people} people</span></h2>
+              {boss && <p className="muted small orgboss">Reports to {boss.name} · {boss.title}</p>}
+              {head && <Person p={head} onOpen={setOpen} lead hit={match(head)} />}
+              <div className="orgteams">
+                {dep.teams.map((t) => {
+                  const ms = t.member_ids.map((i) => byId.get(i)!);
+                  const order = (a: OrgPerson, b: OrgPerson) => b.direct_reports - a.direct_reports || Number(isFiller(a)) - Number(isFiller(b));
+                  // People who report to the department head sit at the first level; everyone else nests under their own manager.
+                  const direct = ms.filter((p) => p.manager_id === dep.head_id).sort(order);
+                  const groups = new Map<number, OrgPerson[]>();
+                  ms.filter((p) => p.manager_id !== dep.head_id).forEach((p) => groups.set(p.manager_id!, [...(groups.get(p.manager_id!) ?? []), p]));
+                  const key = `${dep.name}/${t.name}`;
+                  const named = direct.filter((p) => !isFiller(p) || match(p));
+                  const rest = direct.length - named.length;
+                  const show = expanded[key] ? direct : named;
+                  const nested = (who: OrgPerson[]) => <div className="orgsub">{who.sort(order).map((r) => <Person key={r.id} p={r} onOpen={setOpen} hit={match(r)} />)}</div>;
+                  const elsewhere = [...groups.entries()].filter(([m]) => !direct.some((p) => p.id === m));
+                  return (
+                    <div key={t.name} className="orgteam">
+                      <p className="orgteamname">{t.name} <small className="muted">{ms.length}</small></p>
+                      {show.map((p) => (
+                        <div key={p.id} className="orgnode">
+                          <Person p={p} onOpen={setOpen} hit={match(p)} />
+                          {groups.get(p.id) && nested(groups.get(p.id)!)}
+                        </div>
+                      ))}
+                      {elsewhere.map(([m, who]) => (
+                        <div key={m} className="orgnode">
+                          <p className="muted small orgvia">Managed by {byId.get(m)?.name}</p>
+                          {nested(who)}
+                        </div>
+                      ))}
+                      {rest > 0 && (
+                        <button className="linkbtn small" onClick={() => setExpanded({ ...expanded, [key]: !expanded[key] })}>
+                          {expanded[key] ? "Show fewer" : `+ ${rest} more`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <div className="orglegend muted small">
+        Self-appraisal stage: <i className="ostage grey" /> not started or draft <i className="ostage info" /> submitted or in review <i className="ostage ok" /> reviewed or acknowledged
+        <span className="orep">n</span> direct reports · {org.note}
+      </div>
+      </>)}
+
+      {open && <Profile p={open} byId={byId} onClose={() => setOpen(null)} onOpen={setOpen} />}
+      {dialog?.kind === "add" && <AddPerson manager={dialog.p} departments={org.departments.map((x) => x.name)} byId={byId}
+        onClose={() => setDialog(null)} onDone={changed} />}
+      {dialog?.kind === "remove" && <RemovePerson p={dialog.p} byId={byId} onClose={() => setDialog(null)}
+        onDone={(text) => { if (selected === dialog.p.id) setSelected(null); changed(text); }} />}
+      {dialog?.kind === "record" && <RecordPanel p={dialog.p} onClose={() => setDialog(null)} />}
+    </ActionsCtx.Provider>
+  );
+}
+
+// ---------------------------------------------------------------- web view
+
+const SIZE = 1120, C = SIZE / 2;
+const RADII = [0, 150, 265, 365, 445];  // ring per management level
+type Node = { p: OrgPerson; depth: number; angle: number; x: number; y: number; kids: Node[] };
+
+const polar = (r: number, a: number) => [C + r * Math.cos(a), C + r * Math.sin(a)] as const;
+
+/** Radial tree: every subtree gets a slice of the circle in proportion to its headcount; each person sits on their level's ring. */
+function layout(org: Org, byId: Map<number, OrgPerson>): Node[] {
+  const kids = new Map<number, OrgPerson[]>();
+  org.people.forEach((p) => p.manager_id && kids.set(p.manager_id, [...(kids.get(p.manager_id) ?? []), p]));
+  const deptOrder = org.departments.map((d) => d.name);
+  const sortKids = (a: OrgPerson, b: OrgPerson) =>
+    deptOrder.indexOf(a.department) - deptOrder.indexOf(b.department) || b.direct_reports - a.direct_reports || Number(isFiller(a)) - Number(isFiller(b));
+  const weight = new Map<number, number>();
+  const w = (id: number): number => {
+    const ch = kids.get(id) ?? [];
+    const v = ch.length ? ch.reduce((s, c) => s + w(c.id), 0) : 1;
+    weight.set(id, v);
+    return v;
+  };
+  w(org.root_id);
+  const nodes: Node[] = [];
+  const place = (p: OrgPerson, depth: number, a0: number, a1: number): Node => {
+    const angle = depth === 0 ? -Math.PI / 2 : (a0 + a1) / 2;
+    const [x, y] = polar(RADII[Math.min(depth, RADII.length - 1)], angle);
+    const node: Node = { p, depth, angle, x, y, kids: [] };
+    nodes.push(node);
+    let a = a0;
+    const ch = (kids.get(p.id) ?? []).sort(sortKids);
+    const total = ch.reduce((s, c) => s + weight.get(c.id)!, 0);
+    ch.forEach((c) => {
+      const span = ((a1 - a0) * weight.get(c.id)!) / total;
+      node.kids.push(place(c, depth + 1, a, a + span));
+      a += span;
+    });
+    return node;
+  };
+  place(byId.get(org.root_id)!, 0, -Math.PI / 2, (3 * Math.PI) / 2);
+  return nodes;
+}
+
+function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect }: {
+  org: Org; byId: Map<number, OrgPerson>; onOpen: (p: OrgPerson) => void; filter: string; match: (p: OrgPerson) => boolean; hasQuery: boolean;
+  selected: number | null; onSelect: (id: number | null) => void;
+}) {
+  const nodes = useMemo(() => layout(org, byId), [org, byId]);
+  const at = useMemo(() => new Map(nodes.map((n) => [n.p.id, n])), [nodes]);
+  const [hover, setHover] = useState<number | null>(null);
+  const actions = useContext(ActionsCtx);
+  const focus = hover ?? selected;
+
+  // Hover (or the selected person) lights the reporting line up to the top and the person's direct reports.
+  const lit = useMemo(() => {
+    if (focus == null || !at.has(focus)) return null;
+    const s = new Set<number>([focus]);
+    let m = byId.get(focus)?.manager_id;
+    while (m) { s.add(m); m = byId.get(m)?.manager_id ?? null; }
+    at.get(focus)?.kids.forEach((k) => s.add(k.p.id));
+    return s;
+  }, [focus, at, byId]);
+  const active = (p: OrgPerson) => (lit ? lit.has(p.id) : (filter === "All" || p.department === filter || p.department === "Leadership") && (!hasQuery || match(p)));
+  const radius = (n: Node) => (n.depth === 0 ? 26 : n.depth === 1 ? 19 : isFiller(n.p) ? 5 : n.p.direct_reports ? 16 : 12);
+  const pinned = selected != null ? at.get(selected) : null;
+  const shown = pinned ?? (hover != null ? at.get(hover) : null);
+  const tipNode = hover != null ? at.get(hover) : null;
+  const btnNodes = [...new Set([selected, hover])].filter((x): x is number => x != null).map((x) => at.get(x)).filter((x): x is Node => !!x);
+
+  const link = (parent: Node, child: Node) => {
+    const mid = (RADII[parent.depth] + RADII[child.depth]) / 2;
+    const [x1, y1] = polar(mid, parent.depth === 0 ? child.angle : parent.angle);
+    const [x2, y2] = polar(mid, child.angle);
+    return `M${parent.x},${parent.y} C${x1},${y1} ${x2},${y2} ${child.x},${child.y}`;
+  };
+
+  return (
+    <section className="card orgweb">
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={`Reporting lines for ${org.people.length} people`} onMouseLeave={() => setHover(null)}>
+        <defs>
+          <radialGradient id="webglow"><stop offset="0" stopColor="#e8f1ff" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></radialGradient>
+        </defs>
+        <circle cx={C} cy={C} r={RADII[4] + 30} fill="url(#webglow)" />
+        {/* the web: rings per level and faint spokes */}
+        {RADII.slice(1).map((r) => <circle key={r} cx={C} cy={C} r={r} className="webring" />)}
+        {Array.from({ length: 16 }, (_, i) => {
+          const [x, y] = polar(RADII[4] + 22, (i * Math.PI) / 8);
+          return <line key={i} x1={C} y1={C} x2={x} y2={y} className="webspoke" />;
+        })}
+        {/* reporting lines */}
+        {nodes.filter((n) => n.depth > 0).map((n, i) => {
+          const parent = at.get(n.p.manager_id!)!;
+          const on = active(n.p) && active(parent.p);
+          return (
+            <path key={n.p.id} d={link(parent, n)} pathLength={1} className={`weblink ${on ? "" : "dim"} ${lit?.has(n.p.id) && lit.has(parent.p.id) ? "hot" : ""}`}
+              style={{ stroke: DEPT_COLOR[n.p.department], animationDelay: `${n.depth * 220 + (i % 20) * 12}ms` }} />
+          );
+        })}
+        {/* people */}
+        {nodes.map((n) => {
+          const r = radius(n);
+          const on = active(n.p);
+          const right = Math.cos(n.angle) >= 0;
+          const showLabel = (!isFiller(n.p) || match(n.p)) && n.depth > 0;
+          const [lx, ly] = polar(RADII[Math.min(n.depth, 4)] + r + 6, n.angle);
+          return (
+            <g key={n.p.id} className={`webnode ${on ? "" : "dim"} ${match(n.p) ? "hit" : ""} ${selected === n.p.id ? "sel" : ""}`}
+              style={{ animationDelay: `${n.depth * 220 + 150}ms` }}
+              onMouseEnter={() => setHover(n.p.id)} onFocus={() => setHover(n.p.id)} onClick={() => onSelect(selected === n.p.id ? null : n.p.id)}
+              onDoubleClick={() => onOpen(n.p)}
+              tabIndex={0} role="button" aria-label={`${n.p.name}, ${n.p.title}`} onKeyDown={(e) => e.key === "Enter" && onSelect(n.p.id)}>
+              <circle cx={n.x} cy={n.y} r={r + 3} className="webhalo" />
+              <circle cx={n.x} cy={n.y} r={r} fill={DEPT_COLOR[n.p.department] ?? "#5b6b7c"} />
+              {r >= 12 && n.p.photo && (<>
+                <clipPath id={`ph${n.p.id}`}><circle cx={n.x} cy={n.y} r={r} /></clipPath>
+                <image href={n.p.photo} x={n.x - r} y={n.y - r} width={2 * r} height={2 * r} clipPath={`url(#ph${n.p.id})`} preserveAspectRatio="xMidYMid slice" />
+              </>)}
+              {r >= 12 && !n.p.photo && <text x={n.x} y={n.y + 4} className="webinit" style={{ fontSize: r >= 19 ? 13 : 10 }}>{initials(n.p.name)}</text>}
+              {n.depth === 0 && <text x={n.x} y={n.y + r + 18} className="weblabel root">{n.p.name}</text>}
+              {showLabel && (
+                <text x={lx} y={ly + 4} className="weblabel" textAnchor={right ? "start" : "end"}>{n.p.name.replace(" Demo", "")}</text>
+              )}
+            </g>
+          );
+        })}
+        {/* + and − next to the hovered or selected person */}
+        {actions && btnNodes.map((n) => {
+          const r = radius(n);
+          const out = Math.cos(n.angle) >= 0 ? 1 : -1;
+          const bx = n.x + out * (r + 4), by = n.y - r - 6;
+          return (
+            <g key={`b${n.p.id}`} className="webbtns">
+              <g className="webbtn add" role="button" aria-label={`Add a direct report to ${n.p.name}`} onClick={() => actions.add(n.p)}>
+                <circle cx={bx} cy={by} r={11} /><text x={bx} y={by + 5}>+</text><title>{`Add a direct report to ${n.p.name}`}</title>
+              </g>
+              {n.p.id !== actions.rootId && (
+                <g className="webbtn remove" role="button" aria-label={`Remove ${n.p.name}`} onClick={() => actions.remove(n.p)}>
+                  <circle cx={bx + out * 26} cy={by} r={11} /><text x={bx + out * 26} y={by + 5}>−</text><title>{`Remove ${n.p.name}`}</title>
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {/* full name on hover */}
+        {tipNode && (() => {
+          const w = Math.max(tipNode.p.name.length, (tipNode.p.title ?? "").length * 0.82) * 8.6 + 28;
+          const r = radius(tipNode);
+          const tx = Math.min(Math.max(tipNode.x - w / 2, 4), SIZE - w - 4), ty = tipNode.y + r + 12;
+          return (
+            <g className="webtip" pointerEvents="none">
+              <rect x={tx} y={ty} width={w} height={46} rx={9} />
+              <text x={tx + 12} y={ty + 19} className="tname">{tipNode.p.name}</text>
+              <text x={tx + 12} y={ty + 37} className="ttitle">{tipNode.p.title}</text>
+            </g>
+          );
+        })()}
+      </svg>
+      <div className="webside">
+        {shown ? (
+          <>
+            <b>{shown.p.name}</b>
+            <span className="muted small">{shown.p.title} · {shown.p.department}{shown.p.team && shown.p.team !== shown.p.department ? ` · ${shown.p.team}` : ""}</span>
+            <span className="small">Reports to {shown.p.manager_id ? byId.get(shown.p.manager_id)?.name : "nobody (top of the organisation)"}</span>
+            {shown.kids.length > 0 && <span className="small">{shown.kids.length} direct report{shown.kids.length > 1 ? "s" : ""}</span>}
+            <span className="small">Self-appraisal: <span className={`chip ${(STAGE[shown.p.stage] ?? STAGE.not_started).cls}`}>{(STAGE[shown.p.stage] ?? STAGE.not_started).text}</span></span>
+            {pinned ? (
+              <div className="sideacts">
+                {actions && <button className="primary" onClick={() => actions.record(shown.p)}>{shown.p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>}
+                <span className="muted small">Goals, Jira work, appraisal, review and rating. Opening it is logged.</span>
+                <button onClick={() => onOpen(shown.p)}>View profile</button>
+                {actions && <div className="row">
+                  <button onClick={() => actions.add(shown.p)}>+ Add report</button>
+                  {shown.p.id !== actions.rootId && <button className="danger" onClick={() => actions.remove(shown.p)}>− Remove</button>}
+                </div>}
+                <button className="linkbtn small" onClick={() => onSelect(null)}>Clear selection</button>
+              </div>
+            ) : <span className="muted small">Click to select and see actions.</span>}
+          </>
+        ) : (
+          <>
+            <b>Reporting lines</b>
+            <span className="muted small">Each line joins a person to their manager. Rings are levels: the centre is the top.</span>
+            <span className="muted small">Hover a person for their full name and their line to the top. Click to select them for actions; use + and − to add or remove people.</span>
+            <span className="muted small">Small dots are numbered sample people.</span>
+          </>
+        )}
+        <div className="weblegend">
+          {org.departments.map((d) => <span key={d.name}><i style={{ background: DEPT_COLOR[d.name] }} />{d.name} {d.people}</span>)}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Profile({ p, byId, onClose, onOpen }: { p: OrgPerson; byId: Map<number, OrgPerson>; onClose: () => void; onOpen: (p: OrgPerson) => void }) {
+  const boss = p.manager_id ? byId.get(p.manager_id) : undefined;
+  const reports = [...byId.values()].filter((x) => x.manager_id === p.id);
+  const s = STAGE[p.stage] ?? STAGE.not_started;
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const years = p.start_date ? Math.max(0, Math.floor((Date.parse("2026-12-21") - Date.parse(p.start_date)) / 3.156e10)) : null;
+  return (
+    <>
+      <div className="drawerback" onClick={onClose} />
+      <div className="drawer" role="dialog" aria-label={`${p.name} profile`}>
+        <button className="drawerx" onClick={onClose} aria-label="Close">✕</button>
+        <div className="drawerhead">
+          <span className="oav big" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{initials(p.name)}</span>
+          <div><h2>{p.name}</h2><p className="muted">{p.title}</p></div>
+        </div>
+        <dl className="facts">
+          <dt>Department</dt><dd>{p.department}{p.team && p.team !== p.department ? ` · ${p.team}` : ""}</dd>
+          <dt>Manager</dt><dd>{boss ? <button className="linkbtn small" onClick={() => onOpen(boss)}>{boss.name}</button> : "—"}</dd>
+          <dt>Location</dt><dd>{p.location ?? "—"}</dd>
+          <dt>Started</dt><dd>{p.start_date ? `${fullDay(p.start_date)}${years !== null ? ` · ${years < 1 ? "under 1 year" : `${years} year${years > 1 ? "s" : ""}`}` : ""}` : "—"}</dd>
+          <dt>Q4 goals</dt><dd>{p.goals ?? <span className="muted">Not shown to HR</span>}</dd>
+          <dt>Self-appraisal</dt><dd><span className={`chip ${s.cls}`}>{s.text}</span></dd>
+        </dl>
+        {reports.length > 0 && (
+          <>
+            <h3>Direct reports <small className="muted">{reports.length}</small></h3>
+            <div className="drawerlist">{reports.slice(0, 12).map((r) => <Person key={r.id} p={r} onOpen={onOpen} />)}</div>
+            {reports.length > 12 && <p className="muted small">and {reports.length - 12} more</p>}
+          </>
+        )}
+        <ProfileActions p={p} />
+        <p className="muted small">The employee record holds goals, Jira work, the self-appraisal, the manager's review and any rating. Opening it needs a reason and is logged.</p>
+      </div>
+    </>
+  );
+}
+
+function ProfileActions({ p }: { p: OrgPerson }) {
+  const a = useContext(ActionsCtx);
+  if (!a) return null;
+  return (
+    <div className="sideacts">
+      <button className="primary" onClick={() => a.record(p)}>{p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>
+      <div className="row">
+        <button onClick={() => a.add(p)}>+ Add direct report</button>
+        {p.id !== a.rootId && <button className="danger" onClick={() => a.remove(p)}>− Remove</button>}
+      </div>
+    </div>
+  );
+}
+
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <>
+      <div className="drawerback modalback" onClick={onClose} />
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <button className="drawerx" onClick={onClose} aria-label="Close">✕</button>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </>
+  );
+}
+
+const LOCATIONS = ["London", "Bengaluru", "Pune", "Dallas", "Remote"];
+
+/** Everyone below a person in the reporting tree. */
+function below(id: number, byId: Map<number, OrgPerson>): Set<number> {
+  const kids = new Map<number, number[]>();
+  byId.forEach((p) => p.manager_id && kids.set(p.manager_id, [...(kids.get(p.manager_id) ?? []), p.id]));
+  const out = new Set<number>();
+  const stack = [...(kids.get(id) ?? [])];
+  while (stack.length) { const x = stack.pop()!; if (!out.has(x)) { out.add(x); stack.push(...(kids.get(x) ?? [])); } }
+  return out;
+}
+
+/** A searchable list of people to pick from. */
+function PersonPicker({ people, byId, onPick, note }: { people: OrgPerson[]; byId: Map<number, OrgPerson>; onPick: (p: OrgPerson) => void; note?: (p: OrgPerson) => string | null }) {
+  const [q, setQ] = useState("");
+  const query = q.trim().toLowerCase();
+  const list = people.filter((p) => !query || p.name.toLowerCase().includes(query) || (p.title ?? "").toLowerCase().includes(query) || p.department.toLowerCase().includes(query))
+    .sort((a, b) => Number(isFiller(a)) - Number(isFiller(b)) || a.name.localeCompare(b.name));
+  return (
+    <div className="picker">
+      <input autoFocus placeholder="Search by name, job title or department" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="pickerlist">
+        {list.slice(0, 60).map((p) => {
+          const blocked = note?.(p);
+          const boss = p.manager_id ? byId.get(p.manager_id) : undefined;
+          return (
+            <button key={p.id} className="pickrow" disabled={!!blocked} onClick={() => onPick(p)}>
+              <span className="oav" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{initials(p.name)}</span>
+              <span className="grow"><b>{p.name}</b><small>{p.title} · {p.department}{boss ? ` · reports to ${boss.name}` : ""}</small></span>
+              {blocked && <small className="muted">{blocked}</small>}
+            </button>
+          );
+        })}
+        {list.length === 0 && <p className="muted small">No one matches.</p>}
+      </div>
+    </div>
+  );
+}
+
+function AddPerson({ manager, departments, byId, onClose, onDone }: {
+  manager: OrgPerson; departments: string[]; byId: Map<number, OrgPerson>; onClose: () => void; onDone: (text: string) => void;
+}) {
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  const [pick, setPick] = useState<OrgPerson | null>(null);
+  const [f, setF] = useState({ name: "", title: "", department: manager.department, team: manager.team ?? "", location: manager.location ?? "London", start_date: "2026-12-21" });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Moving someone above the manager under them would create a loop, so the manager's own chain is not offered.
+  const chain = new Set<number>([manager.id]);
+  for (let m = manager.manager_id; m; m = byId.get(m)?.manager_id ?? null) chain.add(m);
+  const candidates = [...byId.values()].filter((p) => p.manager_id !== null);
+  const blockedNote = (p: OrgPerson) => chain.has(p.id) ? (p.id === manager.id ? "This is the manager" : "Above this manager") : p.manager_id === manager.id ? "Already reports here" : null;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/hr/people", { ...f, manager_id: manager.id });
+      onDone(`${f.name} was added under ${manager.name}. The change is logged.`);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  const move = async () => {
+    if (!pick) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/hr/people/${pick.id}/manager`, { manager_id: manager.id });
+      onDone(`${pick.name} now reports to ${manager.name}, no longer to ${byId.get(pick.manager_id!)?.name}. The change is logged.`);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  const oldBoss = pick?.manager_id ? byId.get(pick.manager_id) : undefined;
+  return (
+    <Modal title={`Add a direct report to ${manager.name}`} onClose={onClose}>
+      <div className="seg modeseg" role="tablist">
+        <button role="tab" aria-selected={mode === "new"} className={mode === "new" ? "on" : ""} onClick={() => { setMode("new"); setPick(null); setError(null); }}>New person</button>
+        <button role="tab" aria-selected={mode === "existing"} className={mode === "existing" ? "on" : ""} onClick={() => { setMode("existing"); setError(null); }}>Existing person</button>
+      </div>
+      {mode === "existing" && !pick && (
+        <>
+          <p className="muted small">Pick someone who already reports to another manager. You confirm before anything changes.</p>
+          <PersonPicker people={candidates} byId={byId} onPick={setPick} note={blockedNote} />
+        </>
+      )}
+      {mode === "existing" && pick && (
+        <div className="confirmbox">
+          <p><b>{pick.name}</b> ({pick.title}) reports to <b>{oldBoss?.name ?? "nobody"}</b> today.</p>
+          <p>Move them to <b>{manager.name}</b>? They will stop reporting to {oldBoss?.name}.</p>
+          {pick.department !== manager.department && <p className="warnbox">Their department changes from {pick.department} to {manager.department}.</p>}
+          {pick.direct_reports > 0 && <p className="muted small">Their own {pick.direct_reports} direct report{pick.direct_reports > 1 ? "s" : ""} move with them.</p>}
+          {error && <p className="error">{error}</p>}
+          <div className="row right">
+            <button onClick={() => setPick(null)}>Back</button>
+            <button className="primary" disabled={busy} onClick={move}>{busy ? "Moving…" : `Yes, move to ${manager.name}`}</button>
+          </div>
+        </div>
+      )}
+      {mode === "new" && (<>
+      <p className="muted small">Sample data for the demo. The new person reports to {manager.name} ({manager.title}).</p>
+      <div className="formgrid">
+        <label>Full name<input autoFocus value={f.name} maxLength={80} placeholder="e.g. Asha Demo" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <label>Job title<input value={f.title} maxLength={120} placeholder="e.g. Software Engineer" onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+        <label>Department<select value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>{departments.map((d) => <option key={d}>{d}</option>)}</select></label>
+        <label>Team<input value={f.team} maxLength={80} onChange={(e) => setF({ ...f, team: e.target.value })} /></label>
+        <label>Location<select value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })}>{LOCATIONS.map((l) => <option key={l}>{l}</option>)}</select></label>
+        <label>Start date<input type="date" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} /></label>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="row right">
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={busy || f.name.trim().length < 2 || !f.title.trim()} onClick={save}>{busy ? "Adding…" : "Add person"}</button>
+      </div>
+      </>)}
+    </Modal>
+  );
+}
+
+/**
+ * Remove a person. For a manager: "Yes" moves all their reports to the removed person's own manager;
+ * "No" lets HR choose another manager (a direct report can be chosen to take the removed person's place).
+ */
+function RemovePerson({ p, byId, onClose, onDone }: { p: OrgPerson; byId: Map<number, OrgPerson>; onClose: () => void; onDone: (text: string) => void }) {
+  const [step, setStep] = useState<"ask" | "pick" | "confirm">(p.direct_reports > 0 ? "ask" : "confirm");
+  const [successor, setSuccessor] = useState<OrgPerson | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const boss = p.manager_id ? byId.get(p.manager_id) : undefined;
+  const reports = [...byId.values()].filter((x) => x.manager_id === p.id);
+  const deeper = below(p.id, byId);
+  reports.forEach((r) => deeper.delete(r.id));
+  const candidates = [...byId.values()].filter((x) => x.id !== p.id && !deeper.has(x.id));
+  const target = successor ?? boss;
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.del<{ reports_moved: number }>(`/hr/people/${p.id}${successor ? `?new_manager_id=${successor.id}` : ""}`);
+      const promoted = successor && successor.manager_id === p.id;
+      onDone(`${p.name} was removed.${r.reports_moved ? promoted
+        ? ` ${successor!.name} takes their place; the other ${r.reports_moved - 1} report${r.reports_moved - 1 === 1 ? "" : "s"} now report to ${successor!.name}.`
+        : ` ${r.reports_moved} report${r.reports_moved > 1 ? "s" : ""} moved to ${target?.name}.` : ""} Their records are kept and the change is logged.`);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title={`Remove ${p.name}?`} onClose={onClose}>
+      <p>{p.name} ({p.title}, {p.department}) will leave the organisation chart and the cycle figures. Their goals, appraisal and history are kept.</p>
+      {step === "ask" && (
+        <div className="confirmbox">
+          <p><b>{p.name} manages {p.direct_reports} {p.direct_reports > 1 ? "people" : "person"}.</b> Move all of them to <b>{boss?.name}</b> ({boss?.title}), {p.name}'s manager?</p>
+          <div className="row right">
+            <button onClick={() => setStep("pick")}>No, choose another manager</button>
+            <button className="primary" onClick={() => { setSuccessor(null); setStep("confirm"); }}>Yes, move to {boss?.name}</button>
+          </div>
+        </div>
+      )}
+      {step === "pick" && (
+        <>
+          <p className="muted small">Choose the new manager for {p.name}'s {p.direct_reports} report{p.direct_reports > 1 ? "s" : ""}. Picking one of them promotes that person into {p.name}'s place.</p>
+          <PersonPicker people={candidates} byId={byId} onPick={(x) => { setSuccessor(x); setStep("confirm"); }} />
+          <div className="row right"><button onClick={() => setStep("ask")}>Back</button></div>
+        </>
+      )}
+      {step === "confirm" && (
+        <div className="confirmbox">
+          {p.direct_reports > 0 && (successor && successor.manager_id === p.id
+            ? <p className="warnbox">{successor.name} takes {p.name}'s place under {boss?.name}; the other {p.direct_reports - 1} report{p.direct_reports - 1 === 1 ? "" : "s"} will report to {successor.name}.</p>
+            : <p className="warnbox">All {p.direct_reports} direct report{p.direct_reports > 1 ? "s" : ""} ({reports.slice(0, 3).map((r) => r.name).join(", ")}{reports.length > 3 ? ", …" : ""}) will report to <b>{target?.name}</b>.</p>)}
+          <p className="muted small">The change is logged.</p>
+          {error && <p className="error">{error}</p>}
+          <div className="row right">
+            {p.direct_reports > 0 && <button onClick={() => setStep(successor ? "pick" : "ask")}>Back</button>}
+            <button onClick={onClose}>Cancel</button>
+            <button className="danger solid" disabled={busy} onClick={remove}>{busy ? "Removing…" : "Remove"}</button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const REASONS = ["Appraisal cycle support", "Calibration", "Employee request", "Manager request", "Other HR case"];
+
+/** The employee record: opened only with a stated reason, and every opening is logged. */
+function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
+  const leadership = p.department === "Leadership";  // HR sees only the profile of the Leadership team
+  const [reason, setReason] = useState(REASONS[0]);
+  const [rec, setRec] = useState<HrRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const open = async () => {
+    setError(null);
+    try { setRec(await api.get<HrRecord>(`/hr/people/${p.id}/record?reason=${encodeURIComponent(reason)}`)); } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <Modal title={`Employee record · ${p.name}`} onClose={onClose} wide>
+      <p className="muted">{p.title} · {p.department}{rec?.person.manager ? ` · reports to ${rec.person.manager}` : ""}</p>
+      {!rec && (
+        <div className="reasonbox">
+          <label>Why are you opening this record?
+            <select value={reason} onChange={(e) => setReason(e.target.value)}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select>
+          </label>
+          <p className="muted small">{leadership
+            ? "Leadership team: you will see the profile only. Their goals, evidence, appraisal and rating are not shown to HR. Your reason and this view are logged."
+            : "The record includes the self-appraisal, the manager's feedback and any rating. Your reason and this view are logged."}</p>
+          {error && <p className="error">{error}</p>}
+          <button className="primary" onClick={open}>{leadership ? "Open profile" : "Open record"}</button>
+        </div>
+      )}
+      {rec && rec.profile_only && (
+        <div className="record">
+          <p className="okbox small">Opened for: <b>{rec.reason}</b>. This view is logged.</p>
+          <h3>Profile</h3>
+          <dl className="facts">
+            <dt>Name</dt><dd>{rec.person.name}</dd>
+            <dt>Job title</dt><dd>{rec.person.title ?? "—"}</dd>
+            <dt>Department</dt><dd>{rec.person.department ?? "—"}</dd>
+            <dt>Reports to</dt><dd>{rec.person.manager ?? "Nobody (top of the organisation)"}</dd>
+            <dt>Location</dt><dd>{rec.person.location ?? "—"}</dd>
+            <dt>Start date</dt><dd>{rec.person.start_date ? fullDay(rec.person.start_date) : "—"}</dd>
+          </dl>
+          <p className="warnbox small">{rec.note}</p>
+        </div>
+      )}
+      {rec && !rec.profile_only && (
+        <div className="record">
+          <p className="okbox small">Opened for: <b>{rec.reason}</b>. This view is logged.</p>
+          <h3>Goals and evidence <small className="muted">{rec.goals.length}</small></h3>
+          {rec.goals.length === 0 && <p className="muted small">No goals in {rec.cycle.replace("-", " ")}.</p>}
+          {rec.goals.map((g) => (
+            <div key={g.id} className="recgoal">
+              <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} pts</span>{statusChip(g.status)}</div>
+              {g.jira.length > 0 && <ul className="reclist">{g.jira.map((j) => (
+                <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {j.contribution_role}</span></li>))}</ul>}
+              {g.other.length > 0 && <ul className="reclist">{g.other.map((o) => (
+                <li key={o.id}><span className="src employee_provided">{label(o.evidence_type)}</span>{o.description}</li>))}</ul>}
+              {g.jira.length + g.other.length === 0 && <p className="muted small">No evidence linked yet.</p>}
+            </div>
+          ))}
+          <h3>Self-appraisal</h3>
+          {!rec.appraisal ? <p className="muted small">Not started.</p> : (
+            <>
+              <p className="small">{label(rec.appraisal.status)} · version {rec.appraisal.version}{rec.appraisal.summary ? ` · ${rec.appraisal.summary}` : ""}</p>
+              {rec.appraisal.goals.flatMap((g) => g.claims.map((c, i) => (
+                <div key={`${g.goal_id}-${i}`} className="claim small">{c.text}
+                  <div>{c.evidence_refs.map((r) => <code key={r}>{r}</code>)}<span className={`src ${c.source_type}`}>{label(c.source_type)}</span>
+                    {c.label === "unverified" && <span className="chip warn">Unverified</span>}</div>
+                </div>)))}
+            </>
+          )}
+          <h3>Manager review and rating</h3>
+          {!rec.review ? <p className="muted small">No review yet.</p> : (
+            <dl className="facts">
+              <dt>Status</dt><dd>{label(rec.review.status)}{rec.review.acknowledged ? " · acknowledged by the employee" : ""}</dd>
+              <dt>Rating</dt><dd>{rec.review.rating ?? <span className="muted">No rating entered</span>}</dd>
+              <dt>Feedback</dt><dd>{rec.review.feedback || <span className="muted">None yet</span>}</dd>
+            </dl>
+          )}
+          <p className="muted small">{rec.note}</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- documents
+
+/** Minimal, safe Markdown: headings, paragraphs, lists, task lists, tables, quotes and **bold**. No raw HTML. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : part));
+}
+
+function Markdown({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  const lines = text.split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.startsWith("## ")) { out.push(<h3 key={i}>{inline(line.slice(3))}</h3>); i++; continue; }
+    if (line.startsWith("> ")) { out.push(<p key={i} className="docnote">{inline(line.slice(2))}</p>); i++; continue; }
+    if (line.startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].startsWith("|")) {
+        if (!/^\|\s*-/.test(lines[i])) rows.push(lines[i].split("|").slice(1, -1).map((c) => c.trim()));
+        i++;
+      }
+      out.push(<table key={`t${i}`} className="doctable"><thead><tr>{rows[0].map((c, j) => <th key={j}>{inline(c)}</th>)}</tr></thead>
+        <tbody>{rows.slice(1).map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c)}</td>)}</tr>)}</tbody></table>);
+      continue;
+    }
+    if (/^(- |\d+\. )/.test(line)) {
+      const ordered = /^\d+\. /.test(line);
+      const items: string[] = [];
+      while (i < lines.length && /^(- |\d+\. )/.test(lines[i])) { items.push(lines[i].replace(/^(- |\d+\. )/, "")); i++; }
+      const li = items.map((t, k) => t.startsWith("[ ] ") ? <li key={k} className="task"><span className="box" />{inline(t.slice(4))}</li> : <li key={k}>{inline(t)}</li>);
+      out.push(ordered ? <ol key={`l${i}`}>{li}</ol> : <ul key={`l${i}`}>{li}</ul>);
+      continue;
+    }
+    const para: string[] = [];
+    while (i < lines.length && lines[i].trim() && !/^(## |> |\||- |\d+\. )/.test(lines[i])) { para.push(lines[i]); i++; }
+    out.push(<p key={`p${i}`}>{inline(para.join(" "))}</p>);
+  }
+  return <div className="doc">{out}</div>;
+}
+
+export function HrDocuments() {
+  const list = useLoad<HrDoc[]>("/hr/documents");
+  const [slug, setSlug] = useState<string | null>(null);
+  const [doc, setDoc] = useState<HrDoc | null>(null);
+  useEffect(() => { if (!slug && list.data?.length) setSlug(list.data[0].slug); }, [list.data]);
+  useEffect(() => { if (slug) api.get<HrDoc>(`/hr/documents/${slug}`).then(setDoc).catch(() => setDoc(null)); }, [slug]);
+  if (list.error) return <p className="error">{list.error}</p>;
+  return (
+    <>
+      <PageHead title="HR documents" sub="Guides, checklists and templates for the appraisal cycle · sample documents for the demo" />
+      <div className="grid docs">
+        <div className="doclist">
+          {list.data?.map((x) => (
+            <button key={x.slug} className={`doccard ${slug === x.slug ? "on" : ""}`} onClick={() => setSlug(x.slug)}>
+              <span className="tag">{x.category}</span>
+              <b>{x.title}</b>
+              <small className="muted">{x.summary}</small>
+              {x.updated && <small className="muted">Updated {day(x.updated)}</small>}
+            </button>
+          ))}
+        </div>
+        <section className="card docview">
+          {!doc && <p className="muted">Pick a document.</p>}
+          {doc && (
+            <>
+              <div className="dochead"><span className="tag">{label(doc.category)}</span>{doc.updated && <span className="muted small">Updated {fullDay(doc.updated)}</span>}
+                <button className="right" onClick={() => window.print()}>Print</button></div>
+              <h2 className="plain doctitle">{doc.title}</h2>
+              <Markdown text={doc.body ?? ""} />
+            </>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

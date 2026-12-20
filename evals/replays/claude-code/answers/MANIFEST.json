@@ -1,0 +1,117 @@
+{
+ "AP-06": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "4ea36a962b0f91992b8aa7c9c9d59d9f1bcb46e8c21ba58c55938c9c6e48830f"
+ },
+ "AP-07": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "8b5d9ab68812bb7e8da95ffaefa15d170474e84ce1612a898f525dfa721a3436"
+ },
+ "AP-11": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "d812bbe5beda26e082ec9301b5c18cc0cc42b0dbbd179896c77c07792c79e0be"
+ },
+ "AP-12": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "ee821e826a96bb44c41bccd479362be33aa12068b431ae308a521bbcbd74b0fd"
+ },
+ "AP-14": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "381a335b6def12a5e6ccf5fddad0c08e0f0ce077f3b9bd4c1b67c3f924f3af74"
+ },
+ "AP-22": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "f3fff9f2be7b05f1898ad03cd5f17ffb7f87de96520e484d7100c7af7775d050"
+ },
+ "AP-31": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "51c4d82db85085f0bb06f1363e3cfc96ed7226697217424c8ab199be850964a2"
+ },
+ "AP-34": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "7f777fc11af10b692373bcf7fb72f3e36624778459be4d8d84427969aed8efe9"
+ },
+ "AP-35": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "a6099b1524fed961608f21b1f032b403b7a5448f2ca2a4d033e96d0b1fd1f4a8"
+ },
+ "AP-36": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "3c2382de5a257182eebfd80bfaed75ba3a540dd7d0242977cdd3409d025ac244"
+ },
+ "AP-37": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "9753f12c34788a9a0b19ffa742d30dd4e0c6c7623de0d07895564d4ae82b09c2"
+ },
+ "AP-38": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "14277bad532290d2380c0d77fe504cacf2724306d996021ddfc8a8ec432a4819"
+ },
+ "AP-39": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "f68eddca4aea64b971c565b1edf8f1fa13662834379127e447ff1b3c507c0fcc"
+ },
+ "AP-40": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "7615b010b8a73d04d791d8abeddc528efbb71170745239f41854d991d649ab35"
+ },
+ "AP-41": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "0e7e797568539f698a429148376907816faf02716b1d176e778be6b36455cb6d"
+ },
+ "AP-42": {
+  "system_sha256": "5db9be4b67d8ab79695d17fd1d1d3d0fe2ee2740c2338eb4f90a6c9cb1f713ab",
+  "recorded": "2026-12-19, helper agent, self-appraisal prompt 5db9be4b67d8 (unchanged)",
+  "user_sha256": "2446fc90d92f511eca8d9e5f2fc311906c418e8b0c5e6ae67ed4eea9dc88a314"
+ },
+ "AP-43": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "b1f7cfeb71d47aa804f03c712714254837a1d087e3c5763a0dba341139570523"
+ },
+ "AP-44": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "b504d7c8b9c58d405d45bbe175d038abfdc77247ef5f7d08b7ea654c64ba8d0f"
+ },
+ "AP-45": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "47c2894fde15e7d7231a87c3709a5560fe68c9d74b4b997fb57a18fbefa4b7e8"
+ },
+ "AP-46": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "2762cc2f62f36bc1a028c03c3541ce1e619d08b30748a196df8b344fc9ec75c7"
+ },
+ "AP-47": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "aab752e44ae1038b8079c990d432d576f7c3d12d34949e4c0d1b5cfeebb537ac"
+ },
+ "AP-48": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "user_sha256": "830a04fa7bdab156c2bb82862a0e0c62a0b9103e3b67f4e6b113a1ad6d754f8d",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18, window_close fixed"
+ },
+ "AP-49": {
+  "system_sha256": "31131170da18392994c2abc983ddaa64ce3c9ee06c829e4d96040766a909173f",
+  "recorded": "2026-12-19, helper agent, coach prompt 31131170da18",
+  "user_sha256": "d464f84db540d58b9c1d2760097f1cd973faceddf73d9a549200a58ca00dee25"
+ }
+}

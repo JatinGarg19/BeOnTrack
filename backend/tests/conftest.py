@@ -1,0 +1,36 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("AI_TRACE", "off")  # tests do not write the AI call log
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("BEONTRACK_SKIP_DOTENV", "1")  # tests never read a developer's .env
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
+    monkeypatch.setenv("SESSION_SECRET", "test-secret-" + "x" * 40)
+    monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("MODEL_PROVIDER", "fake")
+    monkeypatch.setenv("JIRA_MODE", "mock")
+    monkeypatch.setenv("BEONTRACK_TODAY", "2026-12-21")
+    from app import config, db
+    config.reset_settings()
+    db.reset_engine()
+    from app.seed import seed
+    seed(reset=True)
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app) as c:
+        yield c
+    db.reset_engine()
+    config.reset_settings()
+
+
+def login(client, username):
+    r = client.post("/api/auth/demo-login", json={"username": username})
+    assert r.status_code == 200, r.text
+    client.headers["x-csrf-token"] = r.json()["csrf"]
+    return client

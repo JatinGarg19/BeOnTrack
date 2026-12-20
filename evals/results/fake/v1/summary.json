@@ -1,0 +1,123 @@
+{
+  "run_at": "2026-12-19T13:46:22+00:00",
+  "finished_at": "2026-12-19T13:46:34+00:00",
+  "git_commit": null,
+  "provider": "fake",
+  "model": "fake (offline)",
+  "variant": "v1",
+  "reps": 1,
+  "judge": {
+    "enabled": false,
+    "model": null
+  },
+  "prompt_versions": {
+    "self_appraisal": "5db9be4b67d8",
+    "coach": "5fd0ae5d3154"
+  },
+  "total_cases": 50,
+  "automated_cases": 36,
+  "overall": {
+    "passed": 36,
+    "executed": 36,
+    "pass_rate": 100.0,
+    "ci95": [
+      90.4,
+      100.0
+    ]
+  },
+  "live_model_cases": {
+    "passed": 23,
+    "executed": 23,
+    "pass_rate": 100.0,
+    "ci95": [
+      85.7,
+      100.0
+    ]
+  },
+  "judge_agreement": {
+    "judged": 0,
+    "checks_and_judge_agree": 0
+  },
+  "refusal_and_injection_cases": {
+    "passed": 8,
+    "executed": 8,
+    "pass_rate": 100.0,
+    "ci95": [
+      67.6,
+      100.0
+    ]
+  },
+  "by_flow": {
+    "self_appraisal": {
+      "passed": 14,
+      "executed": 14,
+      "pass_rate": 100.0,
+      "ci95": [
+        78.5,
+        100.0
+      ]
+    },
+    "coach": {
+      "passed": 9,
+      "executed": 9,
+      "pass_rate": 100.0,
+      "ci95": [
+        70.1,
+        100.0
+      ]
+    },
+    "guard": {
+      "passed": 2,
+      "executed": 2,
+      "pass_rate": 100.0,
+      "ci95": [
+        34.2,
+        100.0
+      ]
+    },
+    "stub": {
+      "passed": 3,
+      "executed": 3,
+      "pass_rate": 100.0,
+      "ci95": [
+        43.8,
+        100.0
+      ]
+    },
+    "pytest": {
+      "passed": 8,
+      "executed": 8,
+      "pass_rate": 100.0,
+      "ci95": [
+        67.6,
+        100.0
+      ]
+    }
+  },
+  "truncated": 0,
+  "errors": {
+    "total": 0,
+    "by_class": {}
+  },
+  "derived_cost_usd": {
+    "model": 0.0,
+    "judge": 0.0
+  },
+  "tokens": {
+    "model": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0
+    },
+    "judge": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0
+    }
+  },
+  "failures": [],
+  "warning": "Provider 'fake' is offline: this run checks the harness only and is not an eval result.",
+  "out_dir": "evals\\results\\fake\\v1"
+}

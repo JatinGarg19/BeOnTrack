@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "beontrack-postgres": {
+      "type": "stdio",
+      "command": "E:/BeOnTrack/backend/.venv/Scripts/python.exe",
+      "args": ["-I", "E:/BeOnTrack/tools/pg_mcp/server.py"]
+    }
+  }
+}

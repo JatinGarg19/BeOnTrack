@@ -1,0 +1,102 @@
+// Thin client for the BeOnTrack API. Cookies carry the session; writes send the CSRF token.
+
+function csrf(): string {
+  return document.cookie.split("; ").find((c) => c.startsWith("bot_csrf="))?.split("=")[1] ?? "";
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(method === "GET" ? {} : { "x-csrf-token": csrf() }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => call<T>("GET", path),
+  post: <T>(path: string, body: unknown = {}) => call<T>("POST", path, body),
+  put: <T>(path: string, body: unknown = {}) => call<T>("PUT", path, body),
+  del: <T>(path: string) => call<T>("DELETE", path),
+};
+
+export type Me = { id: number; name: string; username: string; department: string | null; title: string | null; photo: string | null; capabilities: string[];
+  goals_optional?: boolean };  // executives: goals and the self-appraisal are optional
+export type ProfileFields = { name: string; title: string; location: string; phone: string; photo: string };
+export type ProfileReq = {
+  id: number; status: string; requested: Partial<ProfileFields>; previous: Partial<ProfileFields>; applied: Partial<ProfileFields> | null;
+  decision_note: string | null; created_at: string; decided_at: string | null;
+  person?: { id: number; name: string; title: string | null; department: string | null; photo: string | null }; current?: ProfileFields; decided_by?: string | null;
+};
+export type MyProfile = { profile: ProfileFields & { department: string | null }; pending: ProfileReq | null; recent: ProfileReq[] };
+export type Milestone = { label: string; date: string; end?: string; by?: boolean };
+export type Cycle = { code: string; start: string; end: string; window_open: string; window_close: string; today: string; milestones: Milestone[] };
+/** Target vs actual for a goal: pct = (current - start) / (target - start), capped 0-100. Null = no measurable target. */
+export type Metric = {
+  label: string; unit: string; start: number; target: number; current: number; recorded: boolean;
+  pct: number; exceeded: boolean; direction: "up" | "down"; updated_at: string | null;
+};
+/** One of the four goal types; a goal's `category` holds its label. */
+export type GoalType = { key: "customer_success" | "company" | "own" | "future"; label: string; hint: string };
+export type ProgressHistory = { goal_id: number; metric: Metric | null; history: { value: number; note: string; by: string; at: string }[] };
+export type Goal = {
+  id: number; title: string; category: string; weight: number; status: string; success_criteria: string;
+  linked_jira: number; linked_jira_done: number; other_evidence: number; coverage: string; metric: Metric | null;
+};
+export type Issue = {
+  key: string; summary: string; issue_type: string; status: string; resolved: string | null; updated: string | null;
+  assignee: string | null; flagged: string | null; assigned_to_me: boolean; relation: string; involvement: string[];
+  linked_goal_id: number | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null;
+  suggested_goal_id: number | null;
+};
+export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string; refreshed_at?: string; issues: Issue[] };
+export type GoalEvidence = {
+  goal: Goal;
+  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string }[];
+  other: { id: number; evidence_type: string; description: string; reference_url: string | null }[];
+};
+export type Claim = { text: string; source_type: string; evidence_refs: string[]; label: string };
+export type Appraisal = {
+  id: number; cycle: string; status: string; version: number; summary: string; questions: string[];
+  goals: { goal_id: number; title: string; weight: number; outcome: string; metric: Metric | null; claims: Claim[] }[];
+};
+export type Coach = {
+  status: {
+    today: { resolved_to_link: number; evidence_added: number };
+    week: { evidence_added: number; resolved_to_link: number; goals_without_recent_evidence: number; goals_at_risk: number };
+    days_left: number; window_close: string; jira_available: boolean;
+  };
+  reminders: { kind: string; text: string; action: { tab: string; issue?: string; addOther?: boolean; label: string } }[];
+  tips: { goal_id: number; goal_number: number | null; goal_type: string | null; text: string }[];
+  tips_source: "ai" | "rules"; tips_provider: string | null; tips_note: string | null;
+};
+export type OrgPerson = {
+  id: number; name: string; title: string | null; department: string; team: string | null; manager_id: number | null;
+  location: string | null; photo: string | null; start_date: string | null; direct_reports: number; goals: number | null; stage: string;  // goals null and stage "not_shown" for Leadership
+};
+export type Org = {
+  cycle: string; root_id: number; note: string; people: OrgPerson[];
+  departments: { name: string; people: number; head_id: number | null; reports_to_id: number | null; teams: { name: string; member_ids: number[] }[] }[];
+};
+export type HrRecord = {
+  person: { id: number; name: string; title: string | null; manager: string | null; department?: string | null; location?: string | null; start_date?: string | null };
+  cycle: string; reason: string; note: string; profile_only: boolean;  // Leadership team: profile only
+  goals: (Goal & {
+    jira: { key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string }[];
+    other: { id: number; evidence_type: string; description: string }[];
+  })[];
+  appraisal: Appraisal | null;
+  review: { status: string; feedback: string; rating: string | null; submitted_at: string | null; acknowledged: boolean } | null;
+};
+export type HrDoc = { slug: string; title: string; category: string; updated: string | null; summary: string; body?: string };
+export type Activity = { at: string; action: string; text: string; goal: string | null };
+export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null };

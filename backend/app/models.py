@@ -1,0 +1,187 @@
+"""Data model (blueprint v2.2 section 8). PostgreSQL in Docker; SQLite for local tests."""
+from datetime import date, datetime
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def _now() -> datetime:
+    from .clock import now  # demo-aware clock (see clock.py)
+    return now()
+
+
+class Department(Base):
+    __tablename__ = "departments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    jira_account_id: Mapped[str | None] = mapped_column(String(80))
+    title: Mapped[str | None] = mapped_column(String(120))      # job title
+    team: Mapped[str | None] = mapped_column(String(80))        # team inside the department, e.g. Dev or QA
+    location: Mapped[str | None] = mapped_column(String(80))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    phone: Mapped[str | None] = mapped_column(String(30))       # work phone
+    photo: Mapped[str | None] = mapped_column(Text)              # small data-URL image, set only through an approved request
+    is_hr: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_executive: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ReviewCycle(Base):
+    __tablename__ = "review_cycles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True)  # e.g. Q4-2026, FY-2026
+    cycle_type: Mapped[str] = mapped_column(String(10))  # QUARTERLY | ANNUAL
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    window_open: Mapped[date] = mapped_column(Date)
+    window_close: Mapped[date] = mapped_column(Date)
+    milestones: Mapped[list] = mapped_column(JSON, default=list)  # [{label, date, end?, kind}] set by HR
+
+
+class Goal(Base):
+    __tablename__ = "goals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cycle_id: Mapped[int] = mapped_column(ForeignKey("review_cycles.id"))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(80))
+    success_criteria: Mapped[str] = mapped_column(Text, default="")
+    weight: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|pending_approval|active|at_risk|completed|closed
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
+    # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
+    metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"
+    metric_unit: Mapped[str | None] = mapped_column(String(12))       # short suffix shown after numbers, e.g. "%", "min"
+    metric_start: Mapped[float | None] = mapped_column(Float)         # baseline when the goal was agreed
+    metric_target: Mapped[float | None] = mapped_column(Float)
+    metric_current: Mapped[float | None] = mapped_column(Float)       # latest actual value (copy of the newest GoalProgress)
+    metric_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class GoalTypeRow(Base):
+    """Master data: the goal types employees choose from. Seeded from goal_types.GOAL_TYPES; a goal's `category` holds `label`."""
+    __tablename__ = "goal_types"
+    key: Mapped[str] = mapped_column(String(30), primary_key=True)
+    label: Mapped[str] = mapped_column(String(80), unique=True)
+    hint: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class GoalProgress(Base):
+    """Every actual value the employee recorded, oldest first: the history behind a goal's progress %."""
+    __tablename__ = "goal_progress"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
+    value: Mapped[float] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class JiraIssueSnapshot(Base):
+    __tablename__ = "jira_issue_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_key: Mapped[str] = mapped_column(String(40), unique=True)
+    project_key: Mapped[str] = mapped_column(String(20))
+    fields: Mapped[dict] = mapped_column(JSON)  # allowlisted fields only
+    flagged_reason: Mapped[str | None] = mapped_column(String(200))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class GoalJiraLink(Base):
+    __tablename__ = "goal_jira_links"
+    __table_args__ = (UniqueConstraint("goal_id", "snapshot_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
+    snapshot_id: Mapped[int] = mapped_column(ForeignKey("jira_issue_snapshots.id"))
+    linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
+    contribution_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class GoalEvidence(Base):
+    __tablename__ = "goal_evidence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
+    submitted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    evidence_type: Mapped[str] = mapped_column(String(30))  # mentoring|talk|design_review|certificate|other
+    description: Mapped[str] = mapped_column(Text)
+    reference_url: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class SelfAppraisal(Base):
+    __tablename__ = "self_appraisals"
+    __table_args__ = (UniqueConstraint("cycle_id", "employee_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cycle_id: Mapped[int] = mapped_column(ForeignKey("review_cycles.id"))
+    employee_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|submitted|reopened
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class AppraisalClaim(Base):
+    __tablename__ = "self_appraisal_claims"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    appraisal_id: Mapped[int] = mapped_column(ForeignKey("self_appraisals.id"))
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
+    claim_text: Mapped[str] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(String(30))  # jira_snapshot|employee_provided|manager_provided|ai_suggestion
+    evidence_refs: Mapped[list] = mapped_column(JSON, default=list)
+    label: Mapped[str] = mapped_column(String(20))  # verified | unverified
+
+
+class ManagerReview(Base):
+    __tablename__ = "manager_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    appraisal_id: Mapped[int] = mapped_column(ForeignKey("self_appraisals.id"), unique=True)
+    manager_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(30), default="draft")  # draft|clarification_requested|submitted
+    feedback: Mapped[str] = mapped_column(Text, default="")
+    rating: Mapped[str | None] = mapped_column(String(40))  # optional, human-entered only
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)  # set when the employee acknowledges the final review
+
+
+class ProfileRequest(Base):
+    """An employee's request to change their own profile. Nothing changes until HR approves it."""
+    __tablename__ = "profile_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | changed | rejected | withdrawn
+    requested: Mapped[dict] = mapped_column(JSON)          # only the fields the employee changed
+    previous: Mapped[dict] = mapped_column(JSON)           # those fields' values when the request was made
+    applied: Mapped[dict | None] = mapped_column(JSON)     # what HR applied (differs from `requested` when HR changed it)
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(60))
+    entity_type: Mapped[str] = mapped_column(String(40))
+    entity_id: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

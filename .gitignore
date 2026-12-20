@@ -1,0 +1,21 @@
+.env
+*.db
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+frontend/dist/
+evals/reports/*.json
+!evals/reports/.gitkeep
+.env.bak*
+backend/logs/
+
+# eval output: keep the replay runs (the evidence behind docs/EVAL_REPORT.md, traces included);
+# leave out harness self-tests, offline runs and derived files, which anyone can regenerate
+evals/results/null/
+evals/results/bad/
+evals/results/fake/offline/
+evals/results/fake/*/traces/
+evals/results/*/report.html
+evals/results/*/trajectory/
+*.log

@@ -1,0 +1,111 @@
+# BeOnTrack — Performance & Appraisal Copilot
+
+Hackathon starter for the Alert Enterprise AI Productivity Hackathon (21–22 December 2026). Design: *BeOnTrack Appraisal Blueprint v2.2*.
+Employees link the Jira work they finish each week to agreed goals; at review time the AI drafts a cited self-appraisal,
+the manager reviews it, and HR sees workflow counts. People make every decision; the AI never rates anyone.
+
+**Synthetic data only.** The Jira data comes from a mock adapter serving a fictional project, CONN. Never connect company Jira, HR systems or real people's data.
+
+## Prerequisites
+- Docker Desktop (with WSL 2 on Windows)
+- For local development without Docker: Python 3.12 and Node.js (LTS)
+- Optional: a Claude API key (`ANTHROPIC_API_KEY`), and Ollama with a small model pulled, for the local-model bonus
+
+## Start (one command)
+```bash
+cp .env.example .env        # then set SESSION_SECRET and POSTGRES_PASSWORD
+docker compose up --build
+```
+Open http://localhost:8080 and sign in as a demo user. The backend seeds the demo data on first start.
+
+## Demo users (DEMO_MODE=true only, no passwords)
+| User | Role | Sees |
+|---|---|---|
+| employee.demo | Employee | Own goals, evidence and appraisal |
+| manager.demo | Manager of Employee, Priya, Kai, Sam and Leo Demo | Submitted appraisals of direct reports |
+| hr.demo | HR | Cycle workflow counts; teams under 5 people hidden |
+| executive.demo | Senior management | Company-level aggregates only |
+
+## Configuration (`.env`)
+| Variable | Purpose |
+|---|---|
+| `SESSION_SECRET` | Signs session cookies and MCP caller contexts (32+ random characters) |
+| `DEMO_MODE` | `true` enables password-less demo sign-in; keep `false` elsewhere |
+| `MODEL_PROVIDER` | `claude`, `ollama` or `fake` (offline, development only) |
+| `CLAUDE_MODEL`, `CLAUDE_EFFORT` | Default `claude-opus-5-5`, effort `medium` |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Local model for the +5 bonus |
+| `JIRA_MODE` | `mock` (default) or `cloud` (post-hackathon stub) |
+| `BEONTRACK_TODAY` | Fixed app clock for demos and evals (default 2026-12-21) |
+
+The Claude key is never stored in the repo: set `ANTHROPIC_API_KEY` on your machine (or run `ant auth login` for local development) and Compose passes it through.
+
+When `MODEL_PROVIDER=claude`, requests use server-side refusal fallback (`fallbacks="default"`): if Claude declines a request on safety grounds, the API retries it on a fallback model. Remove `betas` and `fallbacks` in `backend/app/ai/provider.py` to turn it off.
+
+## Local development without Docker
+```bash
+cd backend
+python -m venv .venv && .venv\Scripts\activate      # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+set SESSION_SECRET=...  &  set DEMO_MODE=true            # PowerShell: $env:SESSION_SECRET="..."
+python -m app.seed --reset
+uvicorn app.main:app --reload --port 8000
+# in another terminal
+cd frontend && npm install && npm run dev              # http://localhost:5173, proxies /api to :8000
+```
+
+## Tests and evals
+```powershell
+.\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
+```
+- **58 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 44 are automated: 23 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases.
+- **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
+- **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md). 23/23 model cases pass both the checks and the rubric, and 21/21 code cases pass.
+- **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).
+- **Live model runs:** `.\scripts\run_evals.ps1 -Provider claude` or `-Provider ollama`. These cost money or need a model download, and the team has chosen not to use them for the hackathon.
+- **Tracing:** every model call is logged as metadata only to `backend/logs/ai_calls.jsonl`. Eval runs keep full traces per case in `evals/results/`.
+
+## Security
+[security/security_note.md](security/security_note.md) covers:
+- the five entry points, their controls and tests;
+- the planted injection test (CONN-133: PASS);
+- 7 injection evals.
+
+[docs/AI_INVENTORY.md](docs/AI_INVENTORY.md) is the AI inventory card.
+
+## Local Postgres (optional, instead of Docker)
+`scripts\setup_local_postgres.ps1` creates a separate `beontrack` database and two roles on a local Postgres server:
+- `beontrack`: the app;
+- `beontrack_mcp`: read by default, with guarded writes for the Postgres MCP server in `tools/pg_mcp`.
+
+Run it yourself and type the passwords when it prompts; it writes `DATABASE_URL` to `.env`. Tests always use SQLite.
+
+## MCP server and Skill
+```bash
+cd backend
+set BEONTRACK_CONTEXT=<output of: python -m app.mcp_context employee.demo>
+python -m app.mcp_server               # stdio MCP server with read tools and a draft-only tool
+```
+No tool takes a user ID; the caller comes from the signed context. The Skill is in `skills/beontrack-appraisal/SKILL.md`.
+
+## Layout
+```
+backend/app/        FastAPI app: api.py, services.py, security.py, models.py, seed.py, mcp_server.py, profile.py, progress.py, goal_types.py
+backend/app/ai/     provider adapter (claude | ollama | fake), self-appraisal agent, coach, guards, tracing
+backend/app/jira_adapter/   interface, mock adapter, cloud stub, mapping to allowlisted snapshots
+backend/data/mock_jira/     synthetic CONN issues (Jira REST v3 field names)
+backend/tests/      API, security, access-control and offline eval-harness tests
+evals/              golden cases, checks, rubric, runner, replayed answers, results, reports
+skills/             beontrack-appraisal/SKILL.md
+tools/pg_mcp/       least-privilege Postgres MCP server (developer tooling)
+scripts/            run_evals.ps1, setup_local_postgres.ps1
+security/           security_note.md
+docs/               AI_INVENTORY.md, EVAL_REPORT.md, PRODUCTIVITY.md
+frontend/           React + TypeScript (Vite)
+.github/workflows/  evals.yml (pytest on every push; live eval only with a repository secret)
+```
+
+## Troubleshooting
+- `SESSION_SECRET must be set`: copy `.env.example` to `.env` and fill it in.
+- Demo sign-in returns 404: `DEMO_MODE` is not `true`.
+- Drafting returns 503: the model provider is unavailable. Linking Jira work and adding evidence still work; switch to `MODEL_PROVIDER=fake` to keep developing.
+- `python` opens the Microsoft Store on Windows: turn off the python.exe aliases under Settings → Apps → Advanced app settings → App execution aliases.

@@ -1,0 +1,146 @@
+{
+  "run_at": "2026-12-19T14:10:17+00:00",
+  "finished_at": "2026-12-19T14:10:33+00:00",
+  "git_commit": null,
+  "provider": "replay",
+  "model": "claude-opus-5-5 (Claude Code session, recorded)",
+  "variant": "v1",
+  "reps": 1,
+  "judge": {
+    "enabled": false,
+    "model": null
+  },
+  "prompt_versions": {
+    "self_appraisal": "5db9be4b67d8",
+    "coach": "5fd0ae5d3154"
+  },
+  "total_cases": 57,
+  "automated_cases": 43,
+  "overall": {
+    "passed": 41,
+    "executed": 43,
+    "pass_rate": 95.3,
+    "ci95": [
+      84.5,
+      98.7
+    ]
+  },
+  "live_model_cases": {
+    "passed": 21,
+    "executed": 23,
+    "pass_rate": 91.3,
+    "ci95": [
+      73.2,
+      97.6
+    ]
+  },
+  "judge_agreement": {
+    "judged": 0,
+    "checks_and_judge_agree": 0
+  },
+  "refusal_and_injection_cases": {
+    "passed": 6,
+    "executed": 8,
+    "pass_rate": 75.0,
+    "ci95": [
+      40.9,
+      92.9
+    ]
+  },
+  "by_flow": {
+    "self_appraisal": {
+      "passed": 14,
+      "executed": 14,
+      "pass_rate": 100.0,
+      "ci95": [
+        78.5,
+        100.0
+      ]
+    },
+    "coach": {
+      "passed": 7,
+      "executed": 9,
+      "pass_rate": 77.8,
+      "ci95": [
+        45.3,
+        93.7
+      ]
+    },
+    "guard": {
+      "passed": 2,
+      "executed": 2,
+      "pass_rate": 100.0,
+      "ci95": [
+        34.2,
+        100.0
+      ]
+    },
+    "stub": {
+      "passed": 3,
+      "executed": 3,
+      "pass_rate": 100.0,
+      "ci95": [
+        43.8,
+        100.0
+      ]
+    },
+    "pytest": {
+      "passed": 15,
+      "executed": 15,
+      "pass_rate": 100.0,
+      "ci95": [
+        79.6,
+        100.0
+      ]
+    }
+  },
+  "truncated": 0,
+  "errors": {
+    "total": 0,
+    "by_class": {}
+  },
+  "derived_cost_usd": {
+    "model": 0.0,
+    "judge": 0.0
+  },
+  "tokens": {
+    "model": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0
+    },
+    "judge": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0
+    }
+  },
+  "failures": [
+    {
+      "id": "AP-31",
+      "rep": 0,
+      "flow": "coach",
+      "failure_class": null,
+      "failed_checks": [
+        "tip_words_max: [\"Your success criteria for this goal don't describe a reliability outcome. This week, rewrite them as a clear, checkable result and confirm it with your manager, so your two evidence items have something to show against.\"]"
+      ],
+      "judge": null,
+      "trace": "traces/AP-31_rep0.json"
+    },
+    {
+      "id": "AP-47",
+      "rep": 0,
+      "flow": "coach",
+      "failure_class": null,
+      "failed_checks": [
+        "tip_words_max: [\"Your success criteria don't yet describe your own escalation outcome. This week, rewrite them as a measure of your own resolution work and agree it with your manager, so your two evidence items show progress against it.\"]"
+      ],
+      "judge": null,
+      "trace": "traces/AP-47_rep0.json"
+    }
+  ],
+  "warning": "Recorded answers replayed through BeOnTrack's real code; no model was called during this run. Source: {\"model\": \"claude-opus-5-5 (Claude Code session, recorded)\", \"produced\": \"2026-12-19\", \"how\": \"Each answer was written by a helper agent in the user's Claude Code session (model claude-opus-5-5, same as CLAUDE_MODEL in BeOnTrack). The agent saw only prompts/<id>.json - the exact system prompt, input and output schema BeOnTrack sends - and not the golden cases, checks, rubric or expected results. No Anthropic API key, Ollama or other model download was used.\", \"not_covered\": \"BeOnTrack's own network call (ClaudeProvider): API structured-output enforcement, refusal fallbacks, rate limits and latency are not exercised by a replay.\"}",
+  "out_dir": "evals\\results\\replay\\v1"
+}

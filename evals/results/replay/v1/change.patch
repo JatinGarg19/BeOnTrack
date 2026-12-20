@@ -1,0 +1,14 @@
+--- a/backend/app/ai/coach.py
++++ b/backend/app/ai/coach.py
+@@ -42,8 +42,10 @@
+ }
+ 
+ # Output guard: anything that reads as a rating, ranking, pay outcome or a comparison with colleagues is dropped.
++# "compared with Q3" is fine; only comparisons with people are blocked (eval AP-49 caught the earlier pattern dropping a good tip).
++_PEOPLE = r"(your |other |the )?(colleagues|peers|teammates|team ?mates|others|other people|other engineers|the team|co-?workers)"
+ _BLOCKED = re.compile(r"\b(rating|rated|rank(ed|ing)?|promot\w*|salary|bonus|pay rise|performance tier|outstanding|"
+-                      r"compared (to|with)|than (your |other )?(colleagues|peers|teammates|others))\b", re.I)
++                      r"compared (to|with) " + _PEOPLE + r"|than " + _PEOPLE + r")\b", re.I)
+ MAX_TIPS = 3
+ MAX_CHARS = 280
+ 
