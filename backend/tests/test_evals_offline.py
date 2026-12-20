@@ -35,7 +35,7 @@ def test_golden_cases_are_well_formed():
     cases = json.load(open(os.path.join(EVALS, "golden_cases.json"), encoding="utf-8"))["cases"]
     ids = [c["id"] for c in cases]
     assert len(ids) == len(set(ids))
-    model = [c for c in cases if c.get("flow") in ("self_appraisal", "coach")]
+    model = [c for c in cases if c.get("type") == "ai" and c.get("flow") not in (None, "stub", "guard")]
     assert len(model) >= 20, "the brief asks for 20+ cases on a live model"
     assert any("refusal" in c.get("tags", []) for c in model)
     for c in cases:

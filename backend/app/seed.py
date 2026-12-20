@@ -24,7 +24,7 @@ from .db import Base, engine, session
 from .goal_types import FROM_OLD_CATEGORY, GOAL_TYPES
 from .jira_adapter.mapping import to_snapshot
 from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalEvidence, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, ManagerReview,
-                     ReviewCycle, SelfAppraisal, User)
+                     Reminder, ReviewCycle, SelfAppraisal, User)
 
 # department: (people, submitted, reviewed, acknowledged). Totals: 68 / 40 / 22 / 9.
 TEAM_TARGETS = {
@@ -452,6 +452,20 @@ def seed(reset: bool = False) -> None:
                                         description=f"Progress update on '{title}' shared at the team review.",
                                         created_at=datetime(2026, 11, 2 + (k + e) % 40 // 2, 9, 0)))
             k += 1
+
+    # ---- Reminders between people (in-app). One of each direction so every demo role has something in its inbox. ----
+    db.flush()
+    for sender, recipient, topic, msg, at, read in [
+        (hr, mgr, "review_appraisal", "Hi Manager, Priya's self-appraisal was submitted on 17 December and is waiting for your review. "
+         "The window closes on 8 January. Thanks, HR", datetime(2026, 12, 18, 9, 30), False),
+        (mgr, emp, "link_jira", "Hi Employee, please link the Jira issues you resolved this week to your goals before Friday's check-in. Thanks!",
+         datetime(2026, 12, 19, 16, 5), False),
+        (sam, mgr, "agree_goals", "Hi Manager, I proposed a new Own goal (Learn AI test-generation tools). Could you review and agree it? Thanks, Sam",
+         datetime(2026, 12, 18, 11, 20), True),
+        (hr, emp, "start_appraisal", "Hi Employee, the Q4 self-appraisal window is open until 8 January. You can start a draft any time. Thanks, HR",
+         datetime(2026, 12, 17, 10, 0), True),
+    ]:
+        db.add(Reminder(sender_id=sender.id, recipient_id=recipient.id, topic=topic, message=msg, created_at=at, read_at=at if read else None))
 
     db.commit()
     db.close()

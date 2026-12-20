@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, profile, progress, services
+from . import audit, learning, profile, progress, reminders, services
 from .ai.provider import get_provider
 from .config import settings
 from .db import get_db
@@ -348,3 +348,129 @@ def hr_document(slug: str, caller: Caller = Depends(current_caller), db: Session
 @router.get("/exec/overview")
 def exec_overview(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.exec_overview(db, caller)
+
+
+# ---------------- learning guide ----------------
+
+@router.get("/learning")
+def learning_overview(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.overview(db, caller)
+
+
+@router.get("/learning/library/{slug}")
+def learning_doc(slug: str, caller: Caller = Depends(current_caller)):
+    return learning.library_doc(slug)
+
+
+@router.post("/learning/goals/{goal_id}/plan")
+def learning_plan(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.make_plan(db, caller, goal_id, get_provider())
+
+
+class StepIn(BaseModel):
+    done: bool
+
+
+@router.put("/learning/plans/{plan_id}/steps/{week}")
+def learning_step(plan_id: int, week: int, body: StepIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.set_step(db, caller, plan_id, week, body.done)
+
+
+@router.get("/learning/plans/{plan_id}/steps/{week}/evidence-draft")
+def learning_evidence_draft(plan_id: int, week: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.evidence_draft(db, caller, plan_id, week)
+
+
+class LearningEvidenceIn(BaseModel):
+    description: str = Field(max_length=2000)
+
+
+@router.post("/learning/plans/{plan_id}/steps/{week}/evidence")
+def learning_evidence(plan_id: int, week: int, body: LearningEvidenceIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.confirm_evidence(db, caller, plan_id, week, body.description)
+
+
+class AskIn(BaseModel):
+    question: str = Field(max_length=2000)
+
+
+@router.post("/learning/ask")
+def learning_ask(body: AskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.ask(db, caller, body.question, get_provider())
+
+
+class QuizIn(BaseModel):
+    goal_id: int | None = None
+    topic: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/learning/quiz")
+def learning_quiz(body: QuizIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.make_quiz(db, caller, body.goal_id, body.topic, get_provider())
+
+
+class QuizAnswersIn(BaseModel):
+    answers: list[int] = Field(max_length=10)
+
+
+@router.post("/learning/quiz/{quiz_id}/answers")
+def learning_quiz_answers(quiz_id: int, body: QuizAnswersIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.submit_quiz(db, caller, quiz_id, body.answers)
+
+
+# ---------------- reminders ----------------
+
+@router.get("/reminders")
+def reminders_inbox(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.inbox(db, caller)
+
+
+@router.get("/reminders/unread")
+def reminders_unread(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"unread": reminders.unread_count(db, caller)}
+
+
+@router.get("/reminders/recipients")
+def reminders_recipients(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"recipients": reminders.recipients(db, caller), "topics": reminders.TOPICS}
+
+
+class ReminderDraftIn(BaseModel):
+    recipient_id: int
+    topic: str = Field(max_length=30)
+
+
+@router.post("/reminders/draft")
+def reminders_draft(body: ReminderDraftIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.draft(db, caller, body.recipient_id, body.topic, get_provider)
+
+
+class ReminderIn(BaseModel):
+    recipient_id: int
+    topic: str = Field(max_length=30)
+    message: str = Field(max_length=2000)
+    drafted_by_ai: bool = False
+
+
+@router.post("/reminders")
+def reminders_send(body: ReminderIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.send(db, caller, body.recipient_id, body.topic, body.message, body.drafted_by_ai)
+
+
+class ReminderActionIn(BaseModel):
+    action: str = Field(max_length=10)
+
+
+@router.post("/reminders/{reminder_id}/status")
+def reminders_mark(reminder_id: int, body: ReminderActionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.mark(db, caller, reminder_id, body.action)
+
+
+@router.get("/reminders/suggestions")
+def reminders_suggestions(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.suggestions(db, caller, get_provider)
+
+
+@router.get("/reminders/summary")
+def reminders_summary(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return reminders.summary(db, caller, get_provider)

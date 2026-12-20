@@ -623,3 +623,64 @@ textarea { min-height: 72px; resize: vertical; }
 }
 
 .emptyband { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 10px 8px 6px; color: #3c4b5c; }
+
+/* ---------- Learning guide (lg-) ---------- */
+.lg-goals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lg-new { margin-bottom: 4px; } .lg-new input { flex: 1; min-width: 200px; }
+.lg-goal { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 8px 10px; border: 1px solid #dde4ec;
+  border-radius: 10px; background: #fff; cursor: pointer; }
+.lg-goal b { font-size: 13.5px; line-height: 1.3; }
+.lg-goal.on { border-color: #0a7a87; box-shadow: 0 0 0 2px #0a7a8722; background: #f4fbfb; }
+.lg-steps { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 10px; }
+.lg-steps li { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 10px; border: 1px solid #e6ebf1; border-radius: 10px; }
+.lg-steps li.done { background: #f3faf6; border-color: #cfe9da; }
+.lg-steps li p { margin: 4px 0; }
+.lg-check input { width: 18px; height: 18px; margin-top: 2px; }
+.lg-basis { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.lg-basis.lib { background: #e2f6ef; color: #12684b; }
+.lg-basis.gen { background: #fff2d2; color: #875900; }
+.lg-basis.dec { background: #fde8e8; color: #9b1c1c; }
+.lg-srcs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.lg-src { font-size: 11.5px; border: 1px solid #c7dcf5; background: #f2f7fd; color: #1f5c99; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.lg-src:hover { background: #e5effa; }
+.lg-quiz { border-top: 1px solid #e6ebf1; margin-top: 12px; padding-top: 12px; }
+.lg-q { border: 1px solid #e6ebf1; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.lg-q legend { font-weight: 600; padding: 0 4px; }
+.lg-opt { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin: 4px 0; }
+.lg-score { font-size: 18px; margin: 8px 0; }
+.lg-res { border-left: 4px solid #cfe9da; padding: 6px 10px; margin: 8px 0; background: #f8fbf9; border-radius: 6px; }
+.lg-res.bad { border-left-color: #f3c0c0; background: #fdf7f7; }
+.lg-res p { margin: 3px 0; }
+.lg-part { margin-bottom: 8px; }
+.lg-part p { margin: 0 0 4px; }
+.lg-warn { color: #875900; }
+.lg-lib { padding-left: 18px; margin: 6px 0; }
+.lg-lib li { margin: 4px 0; }
+.lg-doc { max-width: 760px; max-height: 80vh; overflow: auto; }
+.lg-sec { padding: 8px 12px; border-radius: 8px; }
+.lg-sec.on { background: #fff8e1; outline: 2px solid #f1dca2; }
+.lg-sec h3 { margin: 4px 0; font-size: 15px; }
+.okchip { display: inline-block; font-size: 12px; font-weight: 600; color: #12684b; background: #e2f6ef; border-radius: 999px; padding: 2px 10px; }
+
+/* ---------- Reminders (rm-) ---------- */
+.rm-seg { margin-bottom: 10px; }
+.rm-item { display: grid; grid-template-columns: 36px 1fr; gap: 10px; padding: 10px; border-radius: 10px; border: 1px solid #e6ebf1; margin-bottom: 8px; cursor: default; }
+.rm-item.unread { border-color: #f6cdb7; background: #fffaf6; cursor: pointer; }
+.rm-item.done { opacity: .7; }
+.rm-item p { margin: 4px 0; }
+.rm-body .row { gap: 8px; }
+.rm-av { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.rm-av.ini { display: inline-flex; align-items: center; justify-content: center; background: #2370cd; color: #fff; font-size: 12px; font-weight: 700; }
+.rm-topic { font-size: 11.5px; font-weight: 600; background: #eef2f7; color: #334155; border-radius: 999px; padding: 2px 8px; }
+.rm-status { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: #eef2f7; color: #475569; }
+.rm-status.unread { background: var(--brand-orange); color: #0b0b0b; }
+.rm-status.done { background: #e2f6ef; color: #12684b; }
+.rm-tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+.rm-tag.ai { background: #f6f3ff; color: #5b3fd1; border: 1px solid #dcd2fa; }
+.rm-tag.rules { background: #eef2f7; color: #475569; }
+.rm-first ol { margin: 6px 0 0; padding-left: 20px; }
+.rm-first li { margin: 4px 0; }
+.rm-sugg { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid #eef2f7; }
+.rm-sugg p { margin: 2px 0 0; }
+.lg-ask textarea, .lg-full, .rm-form textarea, .rm-form select { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; }
+.rm-form label { display: block; margin-bottom: 6px; }

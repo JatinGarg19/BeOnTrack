@@ -5,6 +5,8 @@ import json
 import os
 import sys
 
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -16,7 +18,7 @@ def main(run_dir, replay_dir):
     n = 0
     for line in open(os.path.join(run_dir, "results.jsonl"), encoding="utf-8"):
         r = json.loads(line)
-        if r["tags"][0] not in ("self_appraisal", "coach"):
+        if r["tags"][0] not in MODEL_FLOWS:
             continue
         c = cases[r["prompt_id"]]
         prompt = json.load(open(os.path.join(replay_dir, "prompts", f"{c['id']}.json"), encoding="utf-8"))

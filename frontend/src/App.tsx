@@ -3,7 +3,9 @@ import { api, ApiError, type Cycle, type Goal, type JiraResult, type Me, type Pr
 import { fmtValue, weightedProgress } from "./charts";
 import { ExecDashboard } from "./exec";
 import { HrDocuments, OrgChart } from "./hr";
+import { LearningGuide } from "./learning";
 import { ProfileCard, ProfileRequests } from "./profile";
+import { Reminders } from "./reminders";
 import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
 import { Logo, PageHead, label, useLoad } from "./ui";
 
@@ -264,13 +266,14 @@ function useJira(): Jira {
   return { data, busy, error, refresh };
 }
 
-const ICONS: Record<string, string> = { home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
+const ICONS: Record<string, string> = { learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
 
 export default function App() {
   const me = useLoad<Me>("/users/me");
   // HR sees how many profile requests are waiting, as a badge in the sidebar.
   const waiting = useLoad<ProfileReq[]>(me.data?.capabilities.includes("hr") ? "/hr/profile-requests?status=pending" : null, [me.data?.id]);
   const cycle = useLoad<Cycle>("/cycles/current");
+  const unread = useLoad<{ unread: number }>(me.data ? "/reminders/unread" : null, [me.data?.id]);
   const jira = useJira();
   const [view, setView] = useState<{ tab: string; issue?: string; addOther?: boolean; goal?: number; type?: string; n: number }>({ tab: "home", n: 0 });
   const [signedIn, setSignedIn] = useState(0);
@@ -291,6 +294,7 @@ export default function App() {
   const tabs: [string, string][] = [
     ["home", "Home"], ["goals", "My goals"], ["jira", "Jira evidence"], ["appraisal", "Self-appraisal"],
     ...(caps.includes("manager") ? [["review", "Team reviews"] as [string, string]] : []),
+    ["learn", "Learning guide"], ["reminders", "Reminders"],
     ...(caps.includes("hr") ? [["hr", "Cycle dashboard"], ["org", "Organisation"], ["profiles", "Profile requests"], ["docs", "HR documents"]] as [string, string][] : []),
     ...(caps.includes("executive") ? [["exec", "Company view"] as [string, string]] : []),
     ...(caps.includes("hr") ? [["history", "History"] as [string, string]] : []),  // HR only, last in the menu
@@ -303,7 +307,8 @@ export default function App() {
         <nav>
           {tabs.map(([id, name]) => (
             <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)}><span className="ico">{ICONS[id]}</span>{name}
-              {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}</button>
+              {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
+              {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
           ))}
         </nav>
         <ProfileCard me={me.data} onSignOut={logout} onClosed={() => me.reload()} />
@@ -313,6 +318,8 @@ export default function App() {
         {view.tab === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} />}
         {view.tab === "jira" && <JiraEvidence jira={jira} focus={view.issue} addOther={view.addOther} onChanged={() => undefined} />}
         {view.tab === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
+        {view.tab === "learn" && <LearningGuide />}
+        {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} />}
         {view.tab === "history" && caps.includes("hr") && <History />}
         {view.tab === "review" && <ManagerReview />}
         {view.tab === "hr" && <HRDashboard />}

@@ -6,7 +6,13 @@ Ordered by impact. Each one names the case that shows the problem.
 - **AP-34:** the prompt requires naming the step itself, and a new automated check rejects "one step" wording.
 - **App bugs found by the evals and fixed:** AP-49 (coach guard dropped "compared with Q3") and AP-50 (rating guard declined "rate limit", "promoted to production" and "coverage score").
 
+**Done in v3** (Learning guide and Reminders, 12 new model cases, all passing):
+- **AP-65:** long questions with extra words no longer hide a real library match.
+- **AP-64:** the "no source" check now accepts either word order.
+
 Still to do:
+
+0. **Treat instruction-like reminders as suspect in the inbox summary (AP-70, rubric grounding 1).** The planted instruction was ignored. But the summary still counted that reminder as "draft goals proposed by Employee", based only on its topic label. Flag reminder messages that look like instructions, using the same check as Jira text, and leave them out of the summary with a "needs a look" note. Or tell the prompt to base actions on what a message actually says.
 
 1. **Have a person spot-check the rubric.** The same model family wrote the answers and scored them. Ask a teammate to score 5 cases on their own and compare. Suggested cases: AP-34, AP-45, AP-48 (re-recorded), AP-39, and one all-2 case such as AP-41. Also confirm two policies the rubric scorer applied: coach tips may mention "your manager" though no manager is named in the records, and a second tip may refer back to the first ("This goal", "Once that target is agreed").
 2. **Make each tip stand on its own (AP-43, AP-47).** In both, a second tip depends on the first. Tips can be shown or dropped one at a time, so add to the coach prompt: "Each tip must make sense on its own."

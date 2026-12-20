@@ -6,6 +6,8 @@ import json
 import os
 import sys
 
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
@@ -35,7 +37,7 @@ def main(run_dir, replay_dir, recs_path=None):
 
     model_rows, code_rows = [], []
     for r in rows:
-        (model_rows if r["tags"][0] in ("self_appraisal", "coach") else code_rows).append(r)
+        (model_rows if r["tags"][0] in MODEL_FLOWS else code_rows).append(r)
 
     per_case = []
     for r in model_rows:
@@ -77,9 +79,10 @@ def main(run_dir, replay_dir, recs_path=None):
          "## 2. How this was run without extra model cost", "",
          f"- **Model under test:** {source['model']}. {source['how']}",
          "- **Execution against BeOnTrack:** `python evals/run_evals.py --provider replay` sends each case through BeOnTrack's real code "
-         "(`app.ai.self_appraisal.draft`, `app.ai.coach.generate`). The replay provider returns the recorded answer for the exact input the "
+         "(`app.ai.self_appraisal.draft`, `app.ai.coach.generate`, `app.ai.guide.plan/answer/quiz` with passages from `app.library`, "
+         "`app.ai.nudge.draft/rank/summarise`). The replay provider returns the recorded answer for the exact input the "
          "app builds, matched by a SHA-256 hash of that input. BeOnTrack then validates it as in production: schema, citations limited to the "
-         "goal's own records, unverified labels, the rating and comparison output guard, and the 3-tip and 280-character caps.",
+         "goal's own records or the passages sent, unverified and general-knowledge labels, the rating, pay and comparison output guards, and length limits.",
          "- **Automated scoring:** programmatic checks in `evals/checks.py`, guard and validator cases, and API tests via pytest. These are deterministic and repeatable.",
          "- **Rubric scoring:** a separate helper agent in the same Claude Code session scored each output against `evals/rubric.json`. "
          "It saw only the task instructions, the records, the output and the case criteria. It did not see the automated check results, "
@@ -99,7 +102,7 @@ def main(run_dir, replay_dir, recs_path=None):
         a = d["anchors"]
         L.append(f"| {d['label']} | {d['question']} | {a.get('2', '')} | {a.get('1', 'not used')} | {a.get('0', '')} |")
 
-    L += ["", "## 5. Results by dimension (rubric, 23 model cases)", "", "| Dimension | Average (0 to 2) | Cases scored | Cases scoring 0 |", "|---|---|---|---|"]
+    L += ["", f"## 5. Results by dimension (rubric, {n} model cases)", "", "| Dimension | Average (0 to 2) | Cases scored | Cases scoring 0 |", "|---|---|---|---|"]
     for d in dims:
         avg, cnt, zeros = dim_avg(d["id"])
         L.append(f"| {d['label']} | {avg} | {cnt} | {zeros} |")
@@ -152,7 +155,7 @@ def main(run_dir, replay_dir, recs_path=None):
             vdir = os.path.join(parent, v)
             sdir = os.path.join(vdir, "rubric_scores")
             for r in load_rows(vdir):
-                if r["tags"][0] not in ("self_appraisal", "coach"):
+                if r["tags"][0] not in MODEL_FLOWS:
                     continue
                 sp = os.path.join(sdir, f"{r['prompt_id']}.json")
                 rub = rubric_result(json.load(open(sp, encoding="utf-8")), rubric) if os.path.exists(sp) else None
@@ -182,7 +185,7 @@ def main(run_dir, replay_dir, recs_path=None):
         L += [open(recs_path, encoding="utf-8").read().strip(), ""]
 
     L += ["## 11. Limits of this evaluation", "",
-          "- Each case ran once (1 repetition), so the pass rate has no measure of run-to-run variance. 23 cases give a 95% interval of roughly plus or minus 15 points.",
+          "- Each case ran once (1 repetition), so the pass rate has no measure of run-to-run variance. With this many cases the 95% interval is roughly plus or minus 12 to 15 points.",
           "- The same model family wrote the answers and scored the rubric, which can favour its own style. The rubric agent was separate and blind to the checks, but a person should spot-check a sample of rubric scores (for example 5 cases).",
           "- A replay does not test BeOnTrack's own call to the Claude API: structured-output enforcement, refusal fallback, rate limits and latency.",
           "- Whether answers recorded in a Claude Code session count as a 'live model' for the hackathon brief should be confirmed with the organizers.",

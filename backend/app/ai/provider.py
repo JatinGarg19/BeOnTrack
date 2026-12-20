@@ -108,7 +108,12 @@ class FakeProvider:
     last_call = {"model": "fake (offline)", "stop_reason": "end_turn", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
     def complete_json(self, system: str, user: str, schema: dict, context: dict | None = None) -> dict:
-        if "tips" in schema.get("properties", {}):  # coach tips: one per goal that needs attention
+        props = schema.get("properties", {})
+        for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
+                        ("picks", _fake_rank), ("first", _fake_summary)):
+            if key in props:
+                return fn(context or {})
+        if "tips" in props:  # coach tips: one per goal that needs attention
             tips = []
             ctx = context or {}
             goals = ctx.get("goals", [])
@@ -135,6 +140,69 @@ class FakeProvider:
                 questions.append(f"What impact did the work on '{g['title']}' have? Add a source if you can.")
             goals.append({"goal_id": g["goal_id"], "summary": f"Progress on {g['title']}.", "claims": claims, "questions": questions})
         return {"goals": goals}
+
+
+def _first_sentence(text: str) -> str:
+    return text.split(". ")[0].rstrip(".") + "."
+
+
+def _fake_plan(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    if not ps:
+        goal = ctx.get("request", "").removeprefix("Learning goal: ")
+        return {"note": "The library has no material on this goal yet.", "steps": [
+            {"week": 1, "title": "Find approved material", "activity": f"Ask your manager or team for approved material on {goal}.", "sources": []},
+            {"week": 2, "title": "Try a small exercise", "activity": "Pick one small task from your own work and try what you learned.", "sources": []},
+            {"week": 3, "title": "Write down what you learned", "activity": "Note what worked and what you would do next time.", "sources": []}]}
+    return {"note": "", "steps": [{"week": i + 1, "title": p["section"], "activity": f"Read '{p['section']}' in {p['title']} and try it on a small example.",
+                                   "sources": [p["id"]]} for i, p in enumerate(ps[:5])]}
+
+
+def _fake_answer(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    if not ps:
+        return {"in_library": False, "parts": [{"text": "The library has no source for this question yet.", "sources": []},
+                                               {"text": "Start with the official documentation and one small practice task.", "sources": []}]}
+    from ..library import tokens  # covered = every substantial question word appears in the passages found
+    found = {t[:5] for p in ps for t in tokens(f"{p['title']} {p['section']} {p['text']}")}
+    covered = all(t[:5] in found for t in tokens(ctx.get("request", "")) if len(t) >= 5)
+    cited = [{"text": _first_sentence(p["text"]), "sources": [p["id"]]} for p in ps[:2]]
+    if covered:
+        return {"in_library": True, "parts": cited}
+    return {"in_library": False, "parts": [{"text": "The library does not cover this question directly.", "sources": []}, *cited[:1]]}
+
+
+def _fake_quiz(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    facts = [_first_sentence(p["text"]) for p in ps]
+    quiz = []
+    for i, p in enumerate(ps[:4]):
+        wrong = [f for j, f in enumerate(facts) if j != i][:2]
+        if len(wrong) < 2:
+            continue
+        options = wrong[:]
+        options.insert(i % 3, facts[i])
+        quiz.append({"question": f"Which statement comes from '{p['section']}'?", "options": options, "answer_index": i % 3,
+                     "source": p["id"], "explanation": facts[i]})
+    return {"quiz": quiz}
+
+
+def _fake_draft(ctx: dict) -> dict:
+    facts = "; ".join(ctx.get("facts", [])) or "please check your goals"
+    return {"message": f"Hi {ctx.get('recipient_first_name', 'there')}, a quick reminder about {ctx.get('topic_label', 'your goals').lower()}: {facts}. Thank you!"}
+
+
+def _fake_rank(ctx: dict) -> dict:
+    return {"picks": [{"candidate_id": c["candidate_id"], "reason": " ".join((c["facts"] or [c["topic_label"]])[0].split()[:20])}
+                      for c in ctx.get("candidates", [])[:5]]}
+
+
+def _fake_summary(ctx: dict) -> dict:
+    groups: dict = {}
+    for r in ctx.get("open_reminders", []):
+        groups.setdefault(r["topic_label"], []).append(r["reminder_id"])
+    return {"first": [{"reminder_ids": ids, "action": f"{label}." if len(ids) == 1 else f"{label} ({len(ids)} reminders)."}
+                      for label, ids in list(groups.items())[:3]]}
 
 
 def get_provider() -> Provider:

@@ -25,7 +25,7 @@ from .progress import metric_out
 from .security import Caller, is_leadership, own_goal, visible_appraisal, visible_goal
 
 ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"}
-EVIDENCE_TYPES = {"mentoring", "talk", "design_review", "certificate", "other"}
+EVIDENCE_TYPES = {"mentoring", "talk", "design_review", "certificate", "learning", "other"}
 MIN_COHORT = 5
 
 

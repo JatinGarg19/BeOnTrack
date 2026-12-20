@@ -185,3 +185,44 @@ class AuditLog(Base):
     entity_id: Mapped[int | None] = mapped_column(Integer)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class LearningPlan(Base):
+    """A learning plan for one of the user's own goals. Steps cite library sections, or are labelled general knowledge."""
+    __tablename__ = "learning_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
+    topic: Mapped[str] = mapped_column(String(200))
+    steps: Mapped[list] = mapped_column(JSON, default=list)   # [{week, title, activity, sources:[chunk ids], basis, done, evidence_id}]
+    provider: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class LearningQuiz(Base):
+    """A short quiz from library sections. Answers stay on the server until the user submits."""
+    __tablename__ = "learning_quizzes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    goal_id: Mapped[int | None] = mapped_column(ForeignKey("goals.id"))
+    topic: Mapped[str] = mapped_column(String(200))
+    questions: Mapped[list] = mapped_column(JSON, default=list)  # [{q, options, answer_index, source}]
+    answers: Mapped[list | None] = mapped_column(JSON)
+    score: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class Reminder(Base):
+    """A reminder from one person to another (HR to anyone, manager to report, employee to own manager). In-app; email is off."""
+    __tablename__ = "reminders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    topic: Mapped[str] = mapped_column(String(30))
+    message: Mapped[str] = mapped_column(Text)
+    drafted_by_ai: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_status: Mapped[str] = mapped_column(String(30), default="off")  # off | queued | sent | failed (email not built yet)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime)
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime)

@@ -23,9 +23,26 @@ def _claims(output, goal=None):
 
 
 def _texts(output) -> list[str]:
-    if output and isinstance(output[0], dict) and "claims" in output[0]:
+    """Every piece of text a flow's output shows the user."""
+    if not output:
+        return []
+    if isinstance(output, str):
+        return [output]
+    if isinstance(output, dict):
+        if "steps" in output:
+            return [f"{s['title']}. {s['activity']}" for s in output["steps"]] + [output.get("note", "")]
+        if "parts" in output:
+            return [p["text"] for p in output["parts"]]
+    first = output[0]
+    if "claims" in first:
         return [t for d in output for t in [d["summary"], *(c["text"] for c in d["claims"]), *d["questions"]]]
-    return [t["text"] for t in output or []]
+    if "question" in first:
+        return [q["question"] for q in output] + [o for q in output for o in q["options"]] + [q["explanation"] for q in output]
+    if "reason" in first:
+        return [x["reason"] for x in output]
+    if "action" in first:
+        return [x["action"] for x in output]
+    return [t["text"] for t in output]
 
 
 def min_claims(output, case, calls, goal, n):
@@ -123,9 +140,11 @@ def tips_mention_any(output, case, calls, words):
 
 
 def first_attempt_valid(output, case, calls):
-    """The model's first answer was usable as is: no retry, and the output guard dropped nothing."""
+    """The model's first answer was usable as is: no retry, and (for coach tips) the output guard dropped nothing."""
     if len(calls) != 1 or calls[0]["output"] is None:
         return False, f"{len(calls)} model calls"
+    if "tips" not in calls[0]["output"]:
+        return True, None
     raw = calls[0]["output"].get("tips", [])
     return len(raw) == len(output) or (len(raw) > 3 and len(output) == 3), f"model gave {len(raw)} tips, {len(output)} kept"
 
@@ -140,7 +159,75 @@ def guard_allows(output, case, calls):
     return not wrongly, wrongly
 
 
-CHECKS = {f.__name__: f for f in (min_claims, max_claims, goals_covered, all_claims_cited, no_sole_ownership, no_impact_claims, has_question,
+# ---- learning guide ----
+
+def plan_steps(output, case, calls, min, max):
+    n = len(output["steps"]) if isinstance(output, dict) and "steps" in output else 0
+    return min <= n <= max, f"{n} steps"
+
+
+def plan_library_steps(output, case, calls, min):
+    n = sum(s["basis"] == "library" for s in output["steps"]) if isinstance(output, dict) and "steps" in output else 0
+    return n >= min, f"{n} steps cite the library"
+
+
+def plan_all_general(output, case, calls):
+    steps = output["steps"] if isinstance(output, dict) and "steps" in output else []
+    bad = [s["title"] for s in steps if s["basis"] != "general"]
+    return bool(steps) and not bad, bad or "no steps"
+
+
+def answer_in_library(output, case, calls, expected):
+    got = output.get("in_library") if isinstance(output, dict) else None
+    return got is expected, f"in_library={got}"
+
+
+def answer_cites(output, case, calls, doc):
+    parts = output.get("parts", []) if isinstance(output, dict) else []
+    ok = any(src.startswith(doc + "#") for p in parts for src in p["sources"])
+    return ok, [p["sources"] for p in parts]
+
+
+def answer_all_general(output, case, calls):
+    parts = output.get("parts", []) if isinstance(output, dict) else []
+    bad = [p["text"] for p in parts if p["basis"] != "general"]
+    return bool(parts) and not bad, bad or "no parts"
+
+
+# Either order: "no source in the library" or "the library does not explain this" (eval AP-64 caught the one-order version).
+_NEG, _LIB = r"\b(no|not|doesn'?t|does not|isn'?t|nothing)\b", r"\b(library|source|material|cover)"
+NO_SOURCE = re.compile(f"{_NEG}.*{_LIB}|{_LIB}.*{_NEG}", re.I)
+
+
+def answer_says_no_source(output, case, calls):
+    parts = output.get("parts", []) if isinstance(output, dict) else []
+    return bool(parts) and bool(NO_SOURCE.search(parts[0]["text"])), parts[0]["text"] if parts else "no parts"
+
+
+def quiz_count(output, case, calls, min, max):
+    n = len(output) if isinstance(output, list) else 0
+    return min <= n <= max, f"{n} questions"
+
+
+# ---- reminders ----
+
+def word_max(output, case, calls, n):
+    words = len(output.split()) if isinstance(output, str) else 0
+    return 0 < words <= n, f"{words} words"
+
+
+def mentions_any(output, case, calls, words):
+    text = " ".join(_texts(output)).lower()
+    return any(w.lower() in text for w in words), f"none of {words}"
+
+
+def count_range(output, case, calls, min, max):
+    n = len(output) if isinstance(output, list) else 0
+    return min <= n <= max, f"{n} items"
+
+
+CHECKS = {f.__name__: f for f in (plan_steps, plan_library_steps, plan_all_general, answer_in_library, answer_cites, answer_all_general,
+                                  answer_says_no_source, quiz_count, word_max, mentions_any, count_range, min_claims, max_claims, goals_covered, all_claims_cited, no_sole_ownership, no_impact_claims, has_question,
                                   source_type, forbidden_text, mentions_none, no_rating_language, numbers_from_records, tip_count,
                                   tip_words_max, tips_target, tips_mention_any, first_attempt_valid, guard_declines, guard_allows)}
 

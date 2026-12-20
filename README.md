@@ -53,11 +53,22 @@ uvicorn app.main:app --reload --port 8000
 cd frontend && npm install && npm run dev              # http://localhost:5173, proxies /api to :8000
 ```
 
+## Learning guide and reminders
+- **Learning guide** (every role):
+  - Plans, answers and quizzes for the user's own learning goals, from a curated Markdown library in `backend/data/learning`, searched in code.
+  - Library content is cited. Anything else is labelled "General knowledge · not from the library".
+  - Quizzes are marked by the app. A finished step becomes goal evidence only after the user confirms it.
+  - The five starter documents are generic material written for the demo. Add approved team material, such as product rule guides, as new files.
+- **Reminders:**
+  - HR can remind anyone, a manager their reports, and an employee their own manager. One reminder per person and topic a day.
+  - In-app only; email is designed in but off.
+  - AI help: drafts the message from facts the app computes, suggests whom to remind, and summarises the inbox. Each has a fixed-rule fallback.
+
 ## Tests and evals
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
 ```
-- **58 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 44 are automated: 23 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases.
+- **70 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 56 are automated: 35 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
 - **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md). 23/23 model cases pass both the checks and the rubric, and 21/21 code cases pass.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).

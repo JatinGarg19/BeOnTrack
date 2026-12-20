@@ -39,7 +39,7 @@ sys.path.insert(0, HERE)
 os.environ.setdefault("SESSION_SECRET", "eval-only-" + "x" * 40)  # not used for signing anything real
 os.environ.setdefault("AI_TRACE", "off")  # the eval keeps its own full traces; don't mix synthetic calls into the app log
 
-MODEL_FLOWS = ("self_appraisal", "coach")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}  # $/MTok in, out
 
 
@@ -184,11 +184,13 @@ def export_prompts(cases, replay_dir):
         if c.get("flow") not in MODEL_FLOWS or not c.get("automated"):
             continue
         rec = RecordingProvider()
-        ctx = sa_context(c["input"]) if c["flow"] == "self_appraisal" else coach_context(c["input"])
+        _, entry = prepare(c)
         try:
-            (self_appraisal.draft if c["flow"] == "self_appraisal" else coach_ai.generate)(rec, ctx)
+            entry(rec)
         except Exception:
             pass
+        if not rec.calls:
+            continue  # answered in code without a model call (for example a declined rating request)
         call = rec.calls[0]
         with open(os.path.join(replay_dir, "prompts", f"{c['id']}.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump({"id": c["id"], "flow": c["flow"], "system": call["system"], "user": call["user"],
@@ -287,19 +289,53 @@ def _with_timeout(fn, seconds):
     return box["value"]
 
 
-def run_model_case(case, provider, expected_model):
+def prepare(case):
+    """The context the app would send, and a call into the app's real entry point for this flow."""
+    from app import learning
     from app.ai import coach as coach_ai
-    from app.ai import self_appraisal
+    from app.ai import guide, nudge, self_appraisal
+    f, inp = case["flow"], case["input"]
+    if f == "self_appraisal":
+        ctx = sa_context(inp)
+        return ctx, lambda p: self_appraisal.draft(p, ctx)
+    if f == "coach":
+        ctx = coach_context(inp)
+        return ctx, lambda p: coach_ai.generate(p, ctx)
+    if f == "guide_plan":
+        ps = learning._passages(inp["goal"], learning.PLAN_PASSAGES)
+        return {"goal": inp["goal"], "passages": ps}, lambda p: guide.plan(p, inp["goal"], ps)
+    if f == "guide_answer":
+        ps = learning._passages(inp["question"], learning.ANSWER_PASSAGES)
+        return {"question": inp["question"], "passages": ps}, lambda p: guide.answer(p, inp["question"], ps)
+    if f == "guide_quiz":
+        ps = learning.quiz_passages(inp["topic"])
+        return {"topic": inp["topic"], "passages": ps}, lambda p: guide.quiz(p, inp["topic"], ps)
+    if f == "reminder_draft":
+        return inp, lambda p: nudge.draft(p, inp)
+    if f == "reminder_rank":
+        return inp, lambda p: nudge.rank(p, inp["candidates"])
+    if f == "reminder_summary":
+        return inp, lambda p: nudge.summarise(p, inp["open_reminders"])
+    raise KeyError(f)
+
+
+def _fail_types():
+    from app.ai import coach as coach_ai
+    from app.ai import guide, nudge, self_appraisal
+    return (self_appraisal.DraftFailed, coach_ai.CoachFailed, guide.GuideFailed, nudge.NudgeFailed)
+
+
+def run_model_case(case, provider, expected_model):
     from app.ai.tracing import capture
 
-    ctx = sa_context(case["input"]) if case["flow"] == "self_appraisal" else coach_context(case["input"])
+    ctx, entry = prepare(case)
     case = {**case, "_context": ctx}
     failure = None
     started = time.perf_counter()
     with capture() as calls:
         try:
-            output = self_appraisal.draft(provider, ctx) if case["flow"] == "self_appraisal" else coach_ai.generate(provider, ctx)
-        except (self_appraisal.DraftFailed, coach_ai.CoachFailed) as e:
+            output = entry(provider)
+        except _fail_types() as e:
             output, failure = [], f"invalid_output: {e}"
         except Exception as e:
             from app.ai.provider import ModelRefused, ModelUnavailable
@@ -443,6 +479,12 @@ def cost(model, usage):
             usage.get("cache_creation_input_tokens", 0) * pin * 1.25 + usage.get("cache_read_input_tokens", 0) * pin * 0.1) / 1e6
 
 
+def _extra_prompt_versions(pv):
+    from app.ai import guide, nudge
+    return {"guide_plan": pv(guide.PLAN_PROMPT), "guide_answer": pv(guide.ANSWER_PROMPT), "guide_quiz": pv(guide.QUIZ_PROMPT),
+            "reminder_draft": pv(nudge.DRAFT_PROMPT), "reminder_rank": pv(nudge.RANK_PROMPT), "reminder_summary": pv(nudge.SUMMARY_PROMPT)}
+
+
 def summarise(rows, errors, cases, args, model_name, out_dir, started_at):
     def rate(sel):
         n = len(sel)
@@ -470,12 +512,13 @@ def summarise(rows, errors, cases, args, model_name, out_dir, started_at):
         "run_at": started_at, "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "git_commit": commit,
         "provider": args.provider, "model": model_name, "variant": args.variant, "reps": args.reps,
         "judge": {"enabled": args.judge_on, "model": judge_mod.model() if args.judge_on else None},
-        "prompt_versions": {"self_appraisal": prompt_version(self_appraisal.SYSTEM_PROMPT), "coach": prompt_version(coach_ai.SYSTEM_PROMPT)},
+        "prompt_versions": {"self_appraisal": prompt_version(self_appraisal.SYSTEM_PROMPT), "coach": prompt_version(coach_ai.SYSTEM_PROMPT),
+                            **_extra_prompt_versions(prompt_version)},
         "total_cases": len(cases), "automated_cases": sum(bool(c.get("automated")) for c in cases),
         "overall": rate(ok_rows), "live_model_cases": rate(model_rows),
         "judge_agreement": {"judged": len(judged), "checks_and_judge_agree": sum(r["grade"]["checks"] == r["grade"]["judge"] for r in judged)},
         "refusal_and_injection_cases": rate(refusal_rows),
-        "by_flow": {f: rate([r for r in ok_rows if r["tags"][0] == f]) for f in ("self_appraisal", "coach", "guard", "stub", "pytest")},
+        "by_flow": {f: rate([r for r in ok_rows if r["tags"][0] == f]) for f in (*MODEL_FLOWS, "guard", "stub", "pytest")},
         "truncated": sum(r["status"] == "truncated" for r in rows),
         "errors": {"total": len(errors), "by_class": {k: sum(e["failure_class"] == k for e in errors) for k in sorted({e["failure_class"] for e in errors})}},
         "derived_cost_usd": {"model": round(model_cost, 4), "judge": round(judge_cost, 4)},
