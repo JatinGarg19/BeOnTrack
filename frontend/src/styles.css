@@ -24,7 +24,10 @@ h1, h2, h3 { margin: 0; }
 
 .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
 aside { background: linear-gradient(180deg, var(--brand-navy) 0%, var(--brand-navy-deep) 100%); color: #d4def0; padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
-aside nav { display: flex; flex-direction: column; gap: 4px; }
+aside nav { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: thin; scrollbar-color: rgba(212, 222, 240, .25) transparent; margin-right: -6px; padding-right: 6px; }
+aside > :not(nav) { flex-shrink: 0; }  /* logo and profile card (with Sign out) always stay visible; only the menu scrolls */
+@media (max-height: 820px) { aside { padding: 12px 12px; } aside nav { gap: 2px; } .nav { padding: 7px 12px; } }
 .nav { text-align: left; background: transparent; border: 0; color: #d4def0; padding: 9px 12px; display: flex; gap: 10px; align-items: center; border-radius: 9px; position: relative; transition: background .2s, color .2s; }
 .nav:hover { background: rgba(47, 211, 214, .08); color: #fff; }
 .nav.on { background: rgba(47, 211, 214, .14); color: #fff; font-weight: 600; }
