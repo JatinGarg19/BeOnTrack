@@ -33,7 +33,7 @@ def get_my_goals() -> list[dict]:
 
 @mcp.tool()
 def get_goal_evidence(goal_id: int) -> dict:
-    """Linked Jira snapshots and other evidence for one goal the caller may see. Returns an error for any other goal."""
+    """Linked Jira snapshots for one goal the caller may see. Returns an error for any other goal."""
     with session() as db:
         return services.goal_evidence(db, _caller(db), goal_id)
 

@@ -4,6 +4,8 @@ Run: 2026-12-20T15:10:10+00:00 UTC. Variant `v3`. Prompt versions: self_appraisa
 
 All data is synthetic. No Anthropic API billing, Ollama or downloaded model was used for this report.
 
+> **Update, 21 December 2026:** non-Jira evidence was removed from the product. AP-12 was deleted, and AP-36, AP-37 and AP-42 were rebuilt on Jira evidence, so their recorded answers below are out of date until re-recorded. The 69 cases and counts elsewhere reflect this.
+
 ## 1. Headline
 
 | Measure | Result | How it is scored |

@@ -103,7 +103,7 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
 ```
-- **70 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 56 are automated: 35 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
+- **69 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 55 are automated: 34 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
 - **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) (replay run v3, 20 December 2026). 35/35 model cases pass both the checks and the rubric, and 21/21 code cases pass. The Learning guide tools added on 21 December 2026 (study notes, flashcards, practice feedback, next steps, AI search keywords) have unit tests but no golden cases yet.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).

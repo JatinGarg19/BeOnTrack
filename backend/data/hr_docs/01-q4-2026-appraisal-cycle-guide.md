@@ -18,7 +18,7 @@ summary: Dates, steps and who does what in the Q4 2026 cycle.
 
 ## Steps for employees
 
-1. Link your Jira work and other contributions to your goals each week.
+1. Check each week that your Jira work is linked to the right goals.
 2. When the window opens, draft your self-appraisal. Check every claim and its source.
 3. Answer the follow-up questions, then submit. Submitting locks a version.
 4. Read your manager's review and acknowledge it.

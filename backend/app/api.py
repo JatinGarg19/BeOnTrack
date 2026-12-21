@@ -1,7 +1,7 @@
 """REST API (blueprint v2.2 section 9). All routes live under /api; identity comes from the session cookie."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -189,33 +189,49 @@ def evidence(goal_id: int, caller: Caller = Depends(current_caller), db: Session
     return services.goal_evidence(db, caller, goal_id)
 
 
-class EvidenceIn(BaseModel):
-    evidence_type: str
-    description: str = Field(max_length=2000)
-    reference_url: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/goals/{goal_id}/evidence")
-def add_evidence(goal_id: int, body: EvidenceIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.add_evidence(db, caller, goal_id, body.evidence_type, body.description, body.reference_url)
-
-
 # ---------------- Jira (through the adapter; mock by default) ----------------
 
+class JqlIn(BaseModel):
+    jql: str = Field(default="", max_length=1000)
+
+
 @router.post("/jira/issues/search")
-def jira_search(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.search_jira_candidates(db, caller)
+def jira_search(body: JqlIn | None = None, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.search_jira_candidates(db, caller, body.jql if body else None, get_provider)
+
+
+@router.post("/jira/issues/{issue_key}/suggest-goal")
+def jira_suggest_goal(issue_key: str = Path(pattern=r"^[A-Z][A-Z0-9]+-\d+$", max_length=40), caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.suggest_goal_for_issue(db, caller, issue_key, get_provider)
 
 
 class LinkIn(BaseModel):
     issue_key: str = Field(max_length=40, pattern=r"^[A-Z][A-Z0-9]+-\d+$")
     contribution_role: str
     contribution_note: str = Field(default="", max_length=2000)
+    weightage: int = Field(ge=1, le=100)  # required: how much this issue counts toward the goal, in percent
 
 
 @router.post("/goals/{goal_id}/jira-links")
 def jira_link(goal_id: int, body: LinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note)
+    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note, body.weightage)
+
+
+@router.get("/jira/links")
+def jira_links(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.list_my_links(db, caller)
+
+
+class LinkEditIn(BaseModel):
+    goal_id: int | None = None
+    contribution_role: str
+    contribution_note: str = Field(default="", max_length=2000)
+    weightage: int = Field(ge=1, le=100)
+
+
+@router.patch("/goal-jira-links/{link_id}")
+def jira_link_edit(link_id: int, body: LinkEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note, body.weightage)
 
 
 @router.delete("/goal-jira-links/{link_id}")
@@ -375,20 +391,6 @@ class StepIn(BaseModel):
 @router.put("/learning/plans/{plan_id}/steps/{week}")
 def learning_step(plan_id: int, week: int, body: StepIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return learning.set_step(db, caller, plan_id, week, body.done)
-
-
-@router.get("/learning/plans/{plan_id}/steps/{week}/evidence-draft")
-def learning_evidence_draft(plan_id: int, week: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return learning.evidence_draft(db, caller, plan_id, week)
-
-
-class LearningEvidenceIn(BaseModel):
-    description: str = Field(max_length=2000)
-
-
-@router.post("/learning/plans/{plan_id}/steps/{week}/evidence")
-def learning_evidence(plan_id: int, week: int, body: LearningEvidenceIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return learning.confirm_evidence(db, caller, plan_id, week, body.description)
 
 
 class AskIn(BaseModel):

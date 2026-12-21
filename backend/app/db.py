@@ -57,6 +57,17 @@ def ensure_schema() -> None:
     if "linked_as_done" not in cols:
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE goal_jira_links ADD COLUMN linked_as_done BOOLEAN"))
+    if "weightage" not in cols:
+        with eng.begin() as conn:
+            conn.execute(text("ALTER TABLE goal_jira_links ADD COLUMN weightage INTEGER"))
+    if "auto_linked" not in cols:
+        with eng.begin() as conn:
+            conn.execute(text("ALTER TABLE goal_jira_links ADD COLUMN auto_linked BOOLEAN DEFAULT FALSE"))
+    if "auto_reason" not in cols:
+        with eng.begin() as conn:
+            conn.execute(text("ALTER TABLE goal_jira_links ADD COLUMN auto_reason VARCHAR(300)"))
+    with eng.begin() as conn:  # non-Jira contributions were removed from the product: drop their table and rows
+        conn.execute(text("DROP TABLE IF EXISTS goal_evidence"))
     _backfill_linked_as_done()
 
 

@@ -111,7 +111,7 @@ class FakeProvider:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
-                        ("task", _fake_practice), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next)):
+                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -130,11 +130,8 @@ class FakeProvider:
         for g in (context or {}).get("goals", []):
             claims, questions = [], []
             for ev in g["evidence"]:
-                if ev["type"] == "jira_snapshot":
-                    role = ev.get("contribution_role") or "contributor"
-                    claims.append({"text": f"As {role}, I worked on {ev['key']}: {ev['summary']}.", "evidence_refs": [ev["ref"]]})
-                else:
-                    claims.append({"text": f"{ev['evidence_type'].replace('_', ' ').capitalize()}: {ev['description']}", "evidence_refs": [ev["ref"]]})
+                role = ev.get("contribution_role") or "contributor"
+                claims.append({"text": f"As {role}, I worked on {ev['key']}: {ev['summary']}.", "evidence_refs": [ev["ref"]]})
             if not g["evidence"]:
                 questions.append(f"No evidence is linked to '{g['title']}'. What did you complete, and can you add a source?")
             else:
@@ -196,6 +193,20 @@ def _fake_draft(ctx: dict) -> dict:
 def _fake_rank(ctx: dict) -> dict:
     return {"picks": [{"candidate_id": c["candidate_id"], "reason": " ".join((c["facts"] or [c["topic_label"]])[0].split()[:20])}
                       for c in ctx.get("candidates", [])[:5]]}
+
+
+def _fake_goal_suggest(ctx: dict) -> dict:
+    from .goal_suggest import rule_based  # lazy: goal_suggest imports this module
+    return {"suggestions": rule_based(ctx.get("issue", {}), ctx.get("goals", []))}
+
+
+def _fake_goal_assign(ctx: dict) -> dict:
+    from .goal_suggest import rule_based
+    out = []
+    for issue in ctx.get("issues", []):
+        top = rule_based(issue, ctx.get("goals", []))[:1]
+        out += [{"issue_key": issue["key"], **t} for t in top]
+    return {"assignments": out}
 
 
 def _fake_summary(ctx: dict) -> dict:

@@ -1,8 +1,7 @@
-"""Learning Guide services: plans, questions and quizzes for the caller's own goals, and turning finished steps into evidence.
+"""Learning Guide services: plans, questions and quizzes for the caller's own goals, and marking steps done.
 
 Only the goal owner can make or change a plan or quiz. Library search runs in code; the model sees only the passages
-picked for the request. Finished steps become goal evidence only when the owner confirms the text.
-"""
+picked for the request. """
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -116,41 +115,9 @@ def set_step(db: Session, caller: Caller, plan_id: int, week: int, done: bool) -
     step = next((s for s in steps if s["week"] == week), None)
     if not step:
         raise HTTPException(404, "Not found")
-    if not done and step.get("evidence_id"):
-        raise HTTPException(409, "This step is already logged as evidence")
     step["done"] = done
     p.steps = steps
     audit.record(db, caller.id, "learning.step", "learning_plan", p.id, week=week, done=done)
-    db.commit()
-    return _plan_out(p)
-
-
-def evidence_draft(db: Session, caller: Caller, plan_id: int, week: int) -> dict:
-    p = _own_plan(db, caller, plan_id)
-    step = next((s for s in p.steps if s["week"] == week), None)
-    if not step:
-        raise HTTPException(404, "Not found")
-    if not step["done"]:
-        raise HTTPException(409, "Mark the step as done first")
-    srcs = [source_info(x) for x in step["sources"]]
-    where = "; ".join(f"{s['doc_title']}: {s['section']}" for s in srcs) or "general knowledge, not from the library"
-    return {"goal_id": p.goal_id, "evidence_type": "learning",
-            "description": f"Completed learning step {week} for '{p.topic}': {step['title']}. {step['activity']} Source: {where}."}
-
-
-def confirm_evidence(db: Session, caller: Caller, plan_id: int, week: int, description: str) -> dict:
-    p = _own_plan(db, caller, plan_id)
-    steps = [dict(s) for s in p.steps]
-    step = next((s for s in steps if s["week"] == week), None)
-    if not step:
-        raise HTTPException(404, "Not found")
-    if not step["done"]:
-        raise HTTPException(409, "Mark the step as done first")
-    if step.get("evidence_id"):
-        raise HTTPException(409, "This step is already logged as evidence")
-    ev = services.add_evidence(db, caller, p.goal_id, "learning", description, None)  # owner check and audit happen here
-    step["evidence_id"] = ev["id"]
-    p.steps = steps
     db.commit()
     return _plan_out(p)
 

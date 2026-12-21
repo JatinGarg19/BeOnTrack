@@ -762,3 +762,17 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
   .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .goalbandhead .grow { order: 3; flex-basis: 100%; text-align: left; }  /* the "proposed goals" note gets its own line */
 }
+.jqledit { flex: 1 1 420px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; border: 1px solid #dde4ec; min-height: 44px; }
+.linkback { position: fixed; inset: 0; z-index: 30; background: rgba(6, 23, 58, .45); display: flex; align-items: center; justify-content: center; padding: 16px; animation: fadein .15s; }
+.linkmodal { position: relative; width: min(560px, 96vw); max-height: 90vh; overflow-y: auto; margin: 0; box-shadow: 0 24px 60px rgba(6, 23, 58, .3); }
+.linkclose { position: absolute; top: 12px; right: 14px; font-size: 16px; }
+.linkmodal > h2 { padding-right: 36px; }
+.aisuggest { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 4px 0 10px; padding: 10px 12px; border: 1px dashed #c9b8f0; background: #faf7ff; border-radius: 12px; }
+.aisuggest > * { max-width: 100%; }
+.aiitem { display: flex; gap: 10px; align-items: center; width: 100%; background: #fff; border: 1px solid #e4dcf5; border-radius: 10px; padding: 8px 10px; }
+.aiitem.on { border-color: #1a8a8a; background: #f0faf9; }
+.aibanner { background: #faf7ff; border: 1px solid #e4dcf5; border-radius: 10px; padding: 8px 12px; font-size: 13px; color: #3b2f63; margin: 0 0 8px; }
+.queryhint { flex: 1 1 100%; }
+.freeup { border: 1px solid #f1d9a8; background: #fffaf0; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.freerow { display: flex; gap: 8px; align-items: center; }
+.freerow input { width: 64px; }

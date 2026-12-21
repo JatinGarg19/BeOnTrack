@@ -33,7 +33,7 @@ Screenshots are in [`docs/screens`](screens) and are re-taken with `node scripts
 
 - **Name:** BeOnTrack, Performance & Appraisal Copilot. It was called GoalPilot AI until 17 December 2026.
 - **One-sentence pitch:** employees link the Jira work they finish each week to agreed goals, so that at review time the AI drafts a cited self-appraisal, the manager reviews it with an evidence brief, and HR and leaders see progress, while people make every decision and the AI never rates anyone.
-- **The weekly habit:** two minutes a week on Home ("This week's work") to link finished Jira issues and non-Jira contributions to goals. When the cycle closes, the appraisal is almost ready.
+- **The weekly habit:** two minutes a week on Home ("This week's work") to check that finished Jira issues are linked to the right goals (they are linked automatically). When the cycle closes, the appraisal is almost ready.
 - **Principles:**
   - People decide; the AI drafts, summarises, suggests and explains. It never rates, ranks, compares people, promotes or sets pay.
   - Every AI claim shows its evidence or is labelled unverified or general knowledge.
@@ -134,13 +134,13 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
   - Unlinked this week: resolved Jira issues not yet linked, with the % linked.
   - Self-appraisal: state and steps done (1/4 …), with open follow-up questions.
 - **Stay on track:** today and this week counts; **follow-ups** (fixed rules: link resolved issues, answer follow-up questions, at-risk goals, goals not updated for 14+ days), each with a button; **AI tips** (up to three, labelled AI suggestion, with a fixed-rule fallback; "New tips" refreshes).
-- **This week's work:** resolved Jira issues assigned to you this week, each with **Link**; "+ Add a non-Jira contribution".
+- **This week's work:** resolved Jira issues assigned to you this week, each linked automatically; click one to change its goal.
 - **Cycle timeline:** the five steps with dates and progress.
 - **Sidebar:** menu, unread reminder badge, profile card (✎ to request a profile change, DEMO MODE marker, Sign out). Only the menu scrolls, so Sign out is always visible.
 
 ### 6.3 My goals
 ![My goals](screens/03_my_goals.png)
-- Goals grouped by type with weight, progress against target, metric (baseline → target, actual), status (active, at risk, completed, draft) and evidence (linked Jira issues and non-Jira contributions).
+- Goals grouped by type with weight, progress against target, metric (baseline → target, actual), status (active, at risk, completed, draft) and evidence (the linked Jira issues, with role and weightage).
 - Propose a draft goal per type; record a new actual value; set a target while the goal is a draft; remove a draft.
 
 ### 6.4 Jira evidence
@@ -148,7 +148,7 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 - Left: issues you worked on (assignee now or before, commented, logged work, changed status, reporter, watcher), with status, type and a suggested goal. Jira Bugs and Stories are suggested for Customer Success.
 - Right: link pane: pick the goal, your contribution role (owner, implementer, reviewer, investigator, coordinator or mentor) and an optional note. Linking records whether the issue was done at the time (`linked_as_done`).
 - Issues with text that looks like an instruction to the AI are flagged and kept out of AI input (see CONN-133 in [section 8](#8-security-privacy-and-fairness)).
-- If Jira is unavailable, the page says so and non-Jira evidence still works.
+- If Jira is unavailable, the page says so; goals and progress updates still work.
 
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
@@ -319,7 +319,7 @@ MCP server (stdio) ── same services, signed caller context
 
 ## 10. Data model
 
-19 tables: `departments`, `users`, `review_cycles`, `goals`, `goal_types`, `goal_progress`, `jira_issue_snapshots`, `goal_jira_links`, `goal_evidence`, `self_appraisals`, `self_appraisal_claims`, `manager_reviews`, `profile_requests`, `audit_logs`, `learning_plans`, `learning_quizzes`, `learning_cards`, `learning_practice`, `reminders`.
+18 tables: `departments`, `users`, `review_cycles`, `goals`, `goal_types`, `goal_progress`, `jira_issue_snapshots`, `goal_jira_links`, `jira_auto_link_skips`, `self_appraisals`, `self_appraisal_claims`, `manager_reviews`, `profile_requests`, `audit_logs`, `learning_plans`, `learning_quizzes`, `learning_cards`, `learning_practice`, `reminders`.
 
 | Table | Key points |
 |---|---|
@@ -328,7 +328,7 @@ MCP server (stdio) ── same services, signed caller context
 | `goal_progress` | history of actual values |
 | `jira_issue_snapshots` | allowlisted fields only, fetch time, `flagged_reason` for instruction-like text |
 | `goal_jira_links` | goal, issue, contribution role and note, `linked_as_done` |
-| `goal_evidence` | non-Jira contributions (employee-provided label) |
+| `jira_auto_link_skips` | issues an employee removed, so automatic linking leaves them alone |
 | `self_appraisals`, `self_appraisal_claims` | draft and submitted text; claims with citations or unverified label |
 | `manager_reviews` | manager feedback, status, rating decided by the manager |
 | `learning_*` | plans (weekly steps), quizzes (questions, answers, score), cards (cards with new/knew/review), practice (task, attempt, feedback); all owner-only, removed with a draft goal |
@@ -344,12 +344,12 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Health and sign-in | `GET /health` · `POST /auth/demo-login` · `POST /auth/logout` · `GET /users/me` · `GET /users/me/activity` · `GET /cycles/current` |
 | Profile | `GET /profile` · `POST /profile/requests` · `DELETE /profile/requests/{id}` · `GET /hr/profile-requests` · `POST /hr/profile-requests/{id}/decision` |
 | Goals and progress | `GET /goal-types` · `GET /goals` · `POST /goals` · `DELETE /goals/{id}` (draft only) · `POST /goals/{id}/agree` · `GET/POST /goals/{id}/progress` · `PUT /goals/{id}/target` · `GET /manager/reports/{user_id}/goals` |
-| Evidence and Jira | `GET/POST /goals/{id}/evidence` · `POST /jira/issues/search` · `POST /goals/{id}/jira-links` · `DELETE /goal-jira-links/{id}` · `GET /jira/reopened?refresh=` |
+| Evidence and Jira | `GET /goals/{id}/evidence` (linked Jira issues) · `GET /jira/links` · `POST /jira/issues/search` · `POST /goals/{id}/jira-links` · `DELETE /goal-jira-links/{id}` · `GET /jira/reopened?refresh=` |
 | Appraisal and review | `POST /appraisals/draft` · `GET /appraisals/mine` · `GET /appraisals/{id}` · `POST /appraisals/{id}/submit` · `POST /appraisals/{id}/acknowledge` · `GET /manager/reviewees` · `POST /ai/manager-brief/{id}` · `POST /reviews/{id}` |
 | Coach | `GET /coach` · `POST /coach/refresh` |
 | HR | `GET /hr/cycle-dashboard` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
 | Executive | `GET /exec/overview` |
-| Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `GET /learning/plans/{id}/steps/{week}/evidence-draft` · `POST /learning/plans/{id}/steps/{week}/evidence` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
+| Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
 | Reminders | `GET /reminders` · `GET /reminders/unread` · `GET /reminders/recipients` · `POST /reminders/draft` · `POST /reminders` · `POST /reminders/{id}/status` · `GET /reminders/suggestions` · `GET /reminders/summary` |
 
 73 routes in total (`backend/app/api.py`).
@@ -374,6 +374,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | `CLAUDE_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
 | `JIRA_MODE` | `mock` | `mock` (synthetic CONN project) or `cloud` (stub) |
+| `AUTO_LINK` | `true` | Link Jira issues to goals automatically on refresh, using the skill file; the employee can edit or remove each link |
 | `COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `BEONTRACK_ALLOWED_HOSTS` | empty | Extra host names the dev frontend answers to |
 | `AI_TRACE` | on | `off` disables the AI call log |
@@ -396,7 +397,7 @@ npm run dev
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
-- **70 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 56 automated (35 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
+- **69 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 55 automated (34 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
 - **Latest report:** `docs/EVAL_REPORT.md`, replay run v3 (20 December 2026): 35/35 model cases, 132/132 checks, rubric average 99.5%, 21/21 code cases.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
@@ -426,6 +427,15 @@ node scripts/mockups/shoot.mjs docs/screens
 3. Sign in as each demo user once; Home shows the CONN-115 reopened notice for Employee and Manager.
 4. If something was changed during rehearsal, reset or restore the demo data (CONN-115 must be linked and reopened).
 5. Keep `DEMO_MODE=true` only on a trusted network; remove any firewall rule afterwards.
+
+### Automatic linking and AI suggestions (Jira evidence screen)
+- **Jira only:** evidence comes from Jira. Non-Jira contributions (mentoring, talks and similar), the "Other evidence" card, and logging Learning guide steps as evidence were removed on 21 December 2026, together with their table and data. A finished learning goal with no Jira work therefore shows as "unverified".
+- **Automatic linking:** every time Jira evidence is refreshed (opening the screen, **Refresh**, **Run query**), each issue that is not linked yet and is not flagged is linked to one of the employee's open goals, in one model call, using the skill file. The link starts with the role taken from how the employee worked on the issue and a weightage of 10%. Issues the model says fit no goal stay unlinked ("Needs a goal"). Set `AUTO_LINK=false` to turn this off.
+- **The employee stays in control:** click any issue to open its popup and change the goal type, goal, weightage, role or note, then **Save changes**, or **Remove link**. Editing marks the link as reviewed. An issue the employee removes is never auto-linked again; they can still link it by hand from its popup. Auto-links are tagged "auto" in the table and show the AI's reason in the popup.
+- **Weightage cap:** the weightages of all Jira issues linked to all of an employee's goals (this cycle) add up to at most 80%, one shared pool, not 80% per goal. A link, edit or auto-link that would go over is refused with the amount left; an auto-link takes at most what is left and an issue stays "Needs a goal" when the pool is used up. The popup shows the percent left and, when there is not enough, lists every other linked issue with an editable percentage so an older one can be lowered to free room (`GET /api/jira/links`, `PATCH /api/goal-jira-links/{id}`).
+- **✦ AI suggestions** in the popup proposes up to three goals with a confidence and a reason; **Use this** only fills the form until the employee saves.
+- **Teaching the AI:** edit `backend/data/skills/goal-linking/SKILL.md` (type definitions, signal words, worked examples, hard rules). It is read on every request and re-read when the file changes, so no restart is needed. Override the path with `GOAL_SKILL_FILE`. A changed skill file changes the prompt version hash in the trace log, so re-record any evals for these flows (`goal_assign`, `goal_suggest`).
+- **Safeguards:** only the employee's own open goals can be chosen; the issue must be visible to them in Jira; issues flagged for instruction-like text are never sent or linked; only allowlisted issue fields go to the model; at most 25 issues per model call (the rest on the next refresh); if the model is unavailable or its output fails twice, fixed keyword rules answer. Endpoints: `POST /api/jira/issues/search` (links on refresh), `POST /api/jira/issues/{key}/suggest-goal`, `PATCH /api/goal-jira-links/{id}`.
 
 ## 13. Switching to the real Claude model (new API key)
 
