@@ -32,6 +32,47 @@ function goalNo(goals: Goal[] | null, id: number | null): number | null {
 
 // ---------------------------------------------------------------- Home
 
+type ReopenedItem = { link_id: number; key: string; summary: string; status: string; updated: string | null; goal_id: number; goal_type: string;
+  goal_title: string; owner: { id: number; name: string }; mine: boolean; linked_on: string };
+
+/** Linked Jira work that was done when linked and is open again in Jira. The employee and their manager both see it; whoever
+ *  unlinks it clears it for both, because the list is worked out from the live link. */
+function ReopenedNotice({ onChanged }: { onChanged: () => void }) {
+  const d = useLoad<{ available: boolean; items: ReopenedItem[]; note?: string }>("/jira/reopened");
+  const [confirm, setConfirm] = useState<number | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const items = d.data?.items ?? [];
+  const unlink = async (it: ReopenedItem) => {
+    try {
+      await api.del(`/goal-jira-links/${it.link_id}`);
+      setMsg({ ok: true, text: `Unlinked ${it.key} from ${it.mine ? "your" : `${it.owner.name}'s`} goal. The notice is cleared for ${it.mine ? "your manager" : it.owner.name.split(" ")[0]} too.` });
+      setConfirm(null); d.reload(); onChanged();
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  if (!items.length) return msg ? <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p> : null;
+  return (
+    <section className="card ro-card">
+      <h2>⟲ Reopened in Jira <small>{items.length === 1 ? "1 linked issue is" : `${items.length} linked issues are`} no longer done</small></h2>
+      {items.map((it) => (
+        <div key={it.link_id} className="ro-row">
+          <code>{it.key}</code>
+          <div className="grow">
+            <b>{it.summary}</b>
+            <div className="muted small">{it.mine ? `Your ${it.goal_type} goal` : `${it.owner.name}'s ${it.goal_type} goal`} · linked as done on {day(it.linked_on)}
+              {" "}· now <b>{it.status}</b>{it.updated ? ` since ${day(it.updated)}` : ""}</div>
+            <p className="small">It is not completely done, so unlink it from the goal until it is finished, then link it again.
+              {" "}{it.mine ? "Your manager sees this notice too." : `${it.owner.name.split(" ")[0]} sees this notice too.`} Whoever unlinks it clears it for both.</p>
+          </div>
+          {confirm === it.link_id
+            ? <div className="ro-acts"><button className="primary" onClick={() => unlink(it)}>Yes, unlink</button><button onClick={() => setConfirm(null)}>Cancel</button></div>
+            : <button className="ro-btn" onClick={() => setConfirm(it.link_id)}>Unlink</button>}
+        </div>
+      ))}
+      {msg && !msg.ok && <p className="error">{msg.text}</p>}
+    </section>
+  );
+}
+
 export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | null; jira: Jira; go: Nav }) {
   const goals = useLoad<Goal[]>("/goals");
   const mine = useLoad<{ appraisal: Appraisal | null }>("/appraisals/mine");
@@ -69,6 +110,7 @@ export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | n
         sub={cycle && <>{longDay(cycle.today)} · {cycle.code.replace("-", " ")} self-appraisal window open until {fullDay(cycle.window_close)}</>}
         right={cycle && <span className="pill">{cycle.code.replace("-", " ")} · FY {cycle.code.slice(-4)}</span>}
       />
+      <ReopenedNotice onChanged={() => { goals.reload(); jira.refresh(); }} />
       <GoalBand goals={g} loaded={!!goals.data} go={go} optional={!!me.goals_optional} />
       <StatTiles goals={g} jira={jira.data?.issues ?? null} today={cycle?.today ?? null} ap={ap ?? null} loaded={!!goals.data && !!mine.data}
         optional={!!me.goals_optional && !g.some(isAgreed)}

@@ -64,6 +64,21 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
   - In-app only; email is designed in but off.
   - AI help: drafts the message from facts the app computes, suggests whom to remind, and summarises the inbox. Each has a fixed-rule fallback.
 
+## Reopened Jira issues
+- **When it appears:** a Jira issue was linked to a goal while it was done, and Jira now shows it unresolved again. The employee and their manager both see a "Reopened in Jira" notice at the top of Home.
+- **How it's detected:** each link records whether its issue was done when linked, and Home checks the issue's current state with the goal owner's Jira access.
+- **Who can unlink:** the employee, or the manager, but the manager only while the issue is reopened. The notice is worked out from the live link, so it disappears for both once either of them unlinks, or once Jira shows the issue resolved again.
+- **In the demo:** CONN-115 (Employee Demo, Customer Success) is reopened.
+
+## Organisation import and export (HR only)
+- **Where:** HR → Organisation → **Export CSV** / **Import CSV**.
+- **What it's for:** keeping managers and basic details in sync with the HR system.
+- **Matching key:** `employee_id`, the BeOnTrack user name.
+- **Preview:** shows every change (manager moves, other updates, new, returning and leaving people) and blocks the import on any error: unknown managers or departments, reporting loops, duplicate IDs, protected accounts, bad dates.
+- **Apply:** applies everything in one go, only for the exact file that was previewed, and audit-logs each change.
+- **People not in the file** stay as they are.
+- **Sample files and the column reference:** [docs/samples/org](docs/samples/org/README.md).
+
 ## Tests and evals
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free

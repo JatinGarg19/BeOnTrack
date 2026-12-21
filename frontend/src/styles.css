@@ -687,3 +687,29 @@ textarea { min-height: 72px; resize: vertical; }
 .rm-sugg p { margin: 2px 0 0; }
 .lg-ask textarea, .lg-full, .rm-form textarea, .rm-form select { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; }
 .rm-form label { display: block; margin-bottom: 6px; }
+
+/* ---------- Reopened in Jira (ro-) ---------- */
+.ro-card { border-color: #f6cdb7; background: #fffaf6; }
+.ro-card h2 { color: #9a3d0c; }
+.ro-row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid #f6dccb; }
+.ro-row:first-of-type { border-top: 0; }
+.ro-row code { background: #fdeee6; color: #9a3d0c; border-radius: 6px; padding: 2px 8px; font-weight: 700; }
+.ro-row p { margin: 4px 0 0; }
+.ro-acts { display: flex; gap: 6px; }
+.ro-btn { border-color: #e9a47f; color: #9a3d0c; }
+
+/* ---------- Organisation import / export (os-) ---------- */
+.os-btns { display: inline-flex; gap: 6px; align-items: center; }
+.os-modal { width: min(860px, 94vw); max-height: 86vh; overflow: auto; }
+.os-file { display: flex; align-items: center; gap: 10px; border: 1px dashed #b9c6d6; border-radius: 10px; padding: 12px; margin: 8px 0; cursor: pointer; }
+.os-file input { max-width: 240px; }
+.os-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.os-count { font-size: 12.5px; border-radius: 999px; padding: 3px 10px; background: #eef2f7; color: #334155; }
+.os-count.manager { background: #e8f1fc; } .os-count.update { background: #fdf4dc; } .os-count.new { background: #e2f6ef; }
+.os-count.remove { background: #fdeee6; } .os-count.bad { background: #fde8e8; color: #9b1c1c; } .os-count.ok { background: #e2f6ef; color: #12684b; }
+.os-errors { border: 1px solid #f3c0c0; background: #fdf7f7; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.os-errors table, .os-group table { width: 100%; margin-top: 6px; }
+.os-group h3 { margin: 12px 0 4px; font-size: 15px; } .os-group h3 small { color: #64748b; font-weight: 600; }
+.os-group td { vertical-align: top; padding: 6px 8px; border-top: 1px solid #eef2f7; }
+.os-leave { color: #9a3d0c; font-size: 12.5px; }
+.os-count.rejoin { background: #f6f3ff; } .os-rejoin { color: #5b3fd1; margin-bottom: 2px; }

@@ -1,0 +1,11 @@
+﻿employee_id,name,title,department,team,location,manager_id,start_date,status
+kai.demo,Kai Demo,,,,,nobody.demo,,
+leo.demo,Leo Demo,,,,,sam.demo,,
+sam.demo,Sam Demo,,,,,leo.demo,,
+ravi.demo,Ravi Demo,,Customer Care,,,nina.demo,,
+ben.demo,Ben Demo,,,,,tom.demo,,
+ben.demo,Ben Demo,,,,,tom.demo,,
+nina.demo,Nina Demo,,,,,nora.demo,,inactive
+grace.demo,Grace Demo,,,,,,,
+employee.demo,Employee Demo,,,,,manager.demo,,inactive
+aisha.demo,Aisha Demo,,,,,tom.demo,21/12/2026,

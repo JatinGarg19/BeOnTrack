@@ -112,6 +112,8 @@ class GoalJiraLink(Base):
     contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
     contribution_note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    # Was the issue resolved when it was linked? If it was and Jira now shows it unresolved, it was reopened (see reopened.py).
+    linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class GoalEvidence(Base):

@@ -20,7 +20,7 @@ import re
 from datetime import date, datetime
 
 from .config import settings
-from .db import Base, engine, session
+from .db import ensure_schema, Base, engine, session
 from .goal_types import FROM_OLD_CATEGORY, GOAL_TYPES
 from .jira_adapter.mapping import to_snapshot
 from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalEvidence, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, ManagerReview,
@@ -98,7 +98,7 @@ STAGES = ["none", "draft", "submitted", "reviewed", "acknowledged"]
 def seed(reset: bool = False) -> None:
     if reset:
         Base.metadata.drop_all(engine())
-    Base.metadata.create_all(engine())
+    ensure_schema()
     db = session()
     if db.query(User).count():
         print("Data already present; use --reset to recreate.")
@@ -205,7 +205,11 @@ def seed(reset: bool = False) -> None:
 
     def link(g, key, role, note="", at=None):
         if key not in snaps:
-            fields, flagged = to_snapshot(fixture[key])
+            issue = fixture[key]
+            if issue.get("_resolved_before"):  # reopened since it was linked: store the snapshot as it was when linked
+                issue = {**issue, "fields": {**issue["fields"], "status": {"name": "Done"}, "resolutiondate": issue["_resolved_before"],
+                                             "updated": issue["_resolved_before"]}}
+            fields, flagged = to_snapshot(issue)
             s = JiraIssueSnapshot(issue_key=key, project_key=fields["project_key"], fields=fields, flagged_reason=flagged,
                                   fetched_at=datetime(2026, 12, 21, 9, 5))
             db.add(s)
@@ -213,7 +217,7 @@ def seed(reset: bool = False) -> None:
             snaps[key] = s
         when = at or datetime(2026, 12, 14, 9, 0)
         db.add(GoalJiraLink(goal_id=g.id, snapshot_id=snaps[key].id, linked_by=g.owner_id, contribution_role=role, contribution_note=note,
-                            created_at=when))
+                            created_at=when, linked_as_done=bool(snaps[key].fields.get("resolved"))))
         db.add(AuditLog(actor_id=g.owner_id, action="goal.jira_link", entity_type="goal", entity_id=g.id,
                         detail={"issue_key": key, "role": role}, created_at=when))
 

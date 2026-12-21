@@ -2,11 +2,12 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, learning, profile, progress, reminders, services
+from . import audit, learning, org_sync, profile, progress, reminders, reopened, services
 from .ai.provider import get_provider
 from .config import settings
 from .db import get_db
@@ -474,3 +475,38 @@ def reminders_suggestions(caller: Caller = Depends(current_caller), db: Session 
 @router.get("/reminders/summary")
 def reminders_summary(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return reminders.summary(db, caller, get_provider)
+
+
+# ---------------- reopened Jira issues ----------------
+
+@router.get("/jira/reopened")
+def jira_reopened(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """Linked issues reopened in Jira, for the caller's goals and their reports' goals (shown on Home)."""
+    return reopened.reopened_links(db, caller)
+
+
+# ---------------- HR: organisation export and import ----------------
+
+@router.get("/hr/org/export")
+def hr_org_export(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    body = org_sync.export_csv(db, caller)
+    name = f"beontrack-organisation-{settings().today.isoformat()}.csv"
+    return PlainTextResponse(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class OrgImportIn(BaseModel):
+    csv: str = Field(max_length=1_100_000)
+
+
+class OrgApplyIn(OrgImportIn):
+    file_sha256: str = Field(min_length=64, max_length=64)
+
+
+@router.post("/hr/org/import/preview")
+def hr_org_import_preview(body: OrgImportIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return org_sync.preview(db, caller, body.csv)
+
+
+@router.post("/hr/org/import/apply")
+def hr_org_import_apply(body: OrgApplyIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return org_sync.apply(db, caller, body.csv, body.file_sha256)

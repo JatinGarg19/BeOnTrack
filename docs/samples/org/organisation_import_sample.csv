@@ -1,0 +1,70 @@
+﻿employee_id,name,title,department,team,location,manager_id,start_date,status
+executive.demo,Executive Demo,Chief Operating Officer,Leadership,Leadership,London,,2019-03-04,active
+hr.demo,HR Demo,Head of People,HR,HR,London,executive.demo,2020-03-02,active
+nora.demo,Nora Demo,Chief Customer Officer,Leadership,Leadership,Dallas,executive.demo,2020-06-01,active
+victor.demo,Victor Demo,Chief Technology Officer,Leadership,Leadership,Bengaluru,executive.demo,2020-01-13,active
+sofia.demo,Sofia Demo,Sales and Marketing Manager,Sales & Marketing,Sales & Marketing,Dallas,executive.demo,2021-07-05,active
+nina.demo,Nina Demo,CS/PS Manager,CS/PS,CS/PS,Dallas,nora.demo,2021-04-12,active
+rahul.demo,Rahul Demo,Head of Development,Development,Development,Bengaluru,victor.demo,2020-09-07,active
+grace.demo,Grace Demo,HR Generalist,HR,People operations,London,hr.demo,2022-05-16,active
+hr1.demo,HR Demo 1,HR Coordinator,HR,People operations,Dallas,hr.demo,2023-02-06,active
+ivan.demo,Ivan Demo,Talent Acquisition Partner,HR,Talent,Pune,hr.demo,2023-09-11,active
+tom.demo,Tom Demo,IT Manager,IT,IT,London,victor.demo,2020-11-02,active
+ella.demo,Ella Demo,Marketing Specialist,Sales & Marketing,Marketing,London,sofia.demo,2023-10-02,active
+marco.demo,Marco Demo,Account Executive,Sales & Marketing,Sales,London,sofia.demo,2022-03-21,active
+noah.demo,Noah Demo,Sales Development Representative,Sales & Marketing,Sales,Dallas,sofia.demo,2025-05-12,active
+sales-marketing1.demo,Sales & Marketing Demo 1,Account Executive,Sales & Marketing,Sales,Dallas,sofia.demo,2022-02-06,active
+sales-marketing2.demo,Sales & Marketing Demo 2,Marketing Executive,Sales & Marketing,Marketing,Remote,sofia.demo,2025-03-11,active
+sales-marketing3.demo,Sales & Marketing Demo 3,Account Executive,Sales & Marketing,Sales,London,sofia.demo,2020-04-16,active
+sales-marketing4.demo,Sales & Marketing Demo 4,Marketing Executive,Sales & Marketing,Marketing,Bengaluru,sofia.demo,2023-05-21,active
+sales-marketing5.demo,Sales & Marketing Demo 5,Account Executive,Sales & Marketing,Sales,Pune,sofia.demo,2018-06-26,active
+sales-marketing6.demo,Sales & Marketing Demo 6,Marketing Executive,Sales & Marketing,Marketing,Dallas,sofia.demo,2021-07-04,active
+sales-marketing7.demo,Sales & Marketing Demo 7,Account Executive,Sales & Marketing,Sales,Remote,sofia.demo,2024-08-09,active
+cs-ps1.demo,CS/PS Demo 1,Customer Success Manager,CS/PS,Customer Success,Bengaluru,omar.demo,2018-02-06,active
+cs-ps2.demo,CS/PS Demo 2,Implementation Consultant,CS/PS,Professional Services,Pune,nina.demo,2021-03-11,active
+cs-ps3.demo,CS/PS Demo 3,Customer Success Manager,CS/PS,Customer Success,Dallas,omar.demo,2024-04-16,active
+cs-ps4.demo,CS/PS Demo 4,Implementation Consultant,CS/PS,Professional Services,Remote,nina.demo,2019-05-21,active
+cs-ps5.demo,CS/PS Demo 5,Customer Success Manager,CS/PS,Customer Success,London,nina.demo,2022-06-26,active
+cs-ps6.demo,CS/PS Demo 6,Implementation Consultant,CS/PS,Professional Services,Bengaluru,nina.demo,2025-07-04,active
+cs-ps7.demo,CS/PS Demo 7,Customer Success Manager,CS/PS,Customer Success,Pune,nina.demo,2020-08-09,active
+cs-ps8.demo,CS/PS Demo 8,Implementation Consultant,CS/PS,Professional Services,Dallas,nina.demo,2023-09-14,active
+lena.demo,Lena Demo,Professional Services Consultant,CS/PS,Professional Services,London,nina.demo,2023-02-06,active
+omar.demo,Omar Demo,Customer Success Lead,CS/PS,Customer Success,Dallas,nina.demo,2022-01-10,active
+ravi.demo,Ravi Demo,Support Engineer,CS/PS,Customer Success,Pune,nina.demo,2024-06-03,active
+development1.demo,Development Demo 1,Software Engineer,Development,Dev,Pune,rahul.demo,2024-02-06,active
+development10.demo,Development Demo 10,Software Engineer,Development,Dev,Bengaluru,rahul.demo,2019-11-24,active
+development11.demo,Development Demo 11,Software Engineer,Development,Dev,Pune,rahul.demo,2022-12-02,active
+development12.demo,Development Demo 12,QA Engineer,Development,QA,Dallas,manager.demo,2025-01-07,active
+development13.demo,Development Demo 13,Software Engineer,Development,Dev,Remote,rahul.demo,2020-02-12,active
+development14.demo,Development Demo 14,Software Engineer,Development,Dev,London,rahul.demo,2023-03-17,active
+development15.demo,Development Demo 15,QA Engineer,Development,QA,Bengaluru,rahul.demo,2018-04-22,active
+development16.demo,Development Demo 16,Software Engineer,Development,Dev,Pune,rahul.demo,2021-05-27,active
+development17.demo,Development Demo 17,Software Engineer,Development,Dev,Dallas,rahul.demo,2024-06-05,active
+development18.demo,Development Demo 18,QA Engineer,Development,QA,Remote,rahul.demo,2019-07-10,active
+development19.demo,Development Demo 19,Software Engineer,Development,Dev,London,rahul.demo,2022-08-15,active
+development2.demo,Development Demo 2,Software Engineer,Development,Dev,Dallas,rahul.demo,2019-03-11,active
+development20.demo,Development Demo 20,Software Engineer,Development,Dev,Bengaluru,rahul.demo,2025-09-20,active
+development21.demo,Development Demo 21,QA Engineer,Development,QA,Pune,rahul.demo,2020-10-25,active
+development22.demo,Development Demo 22,Software Engineer,Development,Dev,Dallas,rahul.demo,2023-11-03,active
+development23.demo,Development Demo 23,Software Engineer,Development,Dev,Remote,rahul.demo,2018-12-08,active
+development3.demo,Development Demo 3,QA Engineer,Development,QA,Remote,rahul.demo,2022-04-16,active
+development4.demo,Development Demo 4,Software Engineer,Development,Dev,London,rahul.demo,2025-05-21,active
+development5.demo,Development Demo 5,Software Engineer,Development,Dev,Bengaluru,rahul.demo,2020-06-26,active
+development6.demo,Development Demo 6,QA Engineer,Development,QA,Pune,rahul.demo,2023-07-04,active
+development7.demo,Development Demo 7,Software Engineer,Development,Dev,Dallas,rahul.demo,2018-08-09,active
+development8.demo,Development Demo 8,Software Engineer,Development,Dev,Pune,rahul.demo,2021-09-14,active
+development9.demo,Development Demo 9,QA Engineer,Development,QA,London,rahul.demo,2024-10-19,active
+manager.demo,Manager Demo,"Engineering Manager, Dev and QA",Development,Dev,London,rahul.demo,2021-02-15,active
+aisha.demo,Aisha Demo,Systems Administrator,IT,Infrastructure,Bengaluru,tom.demo,2022-09-05,active
+ben.demo,Ben Demo,IT Support Specialist,IT,Service desk,London,tom.demo,2025-01-06,active
+it1.demo,IT Demo 1,Systems Engineer,IT,Infrastructure,Dallas,tom.demo,2023-02-06,active
+it2.demo,IT Demo 2,IT Support Specialist,IT,Service desk,Remote,tom.demo,2018-03-11,active
+it3.demo,IT Demo 3,Systems Engineer,IT,Infrastructure,London,tom.demo,2021-04-16,active
+it4.demo,IT Demo 4,IT Support Specialist,IT,Service desk,Bengaluru,tom.demo,2024-05-21,active
+it5.demo,IT Demo 5,Systems Engineer,IT,Infrastructure,Pune,tom.demo,2019-06-26,inactive
+employee.demo,Employee Demo,Software Engineer,Development,Dev,London,manager.demo,2023-05-08,active
+kai.demo,Kai Demo,QA Engineer,Development,QA,Bengaluru,manager.demo,2022-08-22,active
+leo.demo,Leo Demo,Software Engineer,Development,Dev,Remote,manager.demo,2024-01-15,active
+priya.demo,Priya Demo,Lead Software Engineer,Development,Dev,Pune,manager.demo,2021-11-01,active
+sam.demo,Sam Demo,QA Engineer,Development,QA,Pune,manager.demo,2025-03-03,active
+anya.demo,Anya Demo,QA Engineer,Development,QA,Pune,manager.demo,2027-01-04,active

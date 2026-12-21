@@ -2,6 +2,7 @@
 // and the HR document library.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type HrDoc, type HrRecord, type Org, type OrgPerson } from "./api";
+import { OrgSyncButtons } from "./orgsync";
 import { PageHead, day, fullDay, label, statusChip, useLoad } from "./ui";
 
 /** HR actions shared by both org views and the profile panel. */
@@ -75,7 +76,8 @@ export function OrgChart() {
 
   return (
     <ActionsCtx.Provider value={actions}>
-      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · hover a person for + and −</>} />
+      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · hover a person for + and −</>}
+        right={<OrgSyncButtons onApplied={(t) => { setFlash(t); d.reload(); }} />} />
       {flash && <p className="okbox orgflash" role="status">{flash} <button className="linkbtn small" onClick={() => setFlash(null)}>Dismiss</button></p>}
       <div className="orgbar">
         <div className="chips">

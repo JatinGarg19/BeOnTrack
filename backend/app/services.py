@@ -264,7 +264,7 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
     if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id, GoalJiraLink.snapshot_id == snap.id)):
         raise HTTPException(409, "This issue is already linked to this goal")
     link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role,
-                        contribution_note=(note or "")[:2000])
+                        contribution_note=(note or "")[:2000], linked_as_done=bool(snap.fields.get("resolved")))
     db.add(link)
     db.flush()
     audit.record(db, caller.id, "goal.jira_link", "goal", goal.id, issue_key=issue_key, role=role)
@@ -273,12 +273,21 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
 
 
 def unlink_jira_issue(db: Session, caller: Caller, link_id: int) -> None:
+    """The goal owner can unlink any of their links. Their manager can unlink one only while it is reopened in Jira."""
+    from .reopened import is_reopened
+
     link = db.get(GoalJiraLink, link_id)
     if not link:
         raise HTTPException(404, "Not found")
-    own_goal(db, caller, link.goal_id)
+    goal = visible_goal(db, caller, link.goal_id)  # 404 for people who cannot see the goal
+    snap = db.get(JiraIssueSnapshot, link.snapshot_id)
+    reopened = is_reopened(link, snap)
+    if goal.owner_id != caller.id:
+        if not (goal.owner_id in caller.report_ids and reopened):
+            raise HTTPException(403, "Only the goal owner can unlink this. Managers can unlink an issue only when it was reopened in Jira.")
     db.delete(link)
-    audit.record(db, caller.id, "goal.jira_unlink", "goal", link.goal_id, link_id=link_id)
+    audit.record(db, caller.id, "goal.jira_unlink", "goal", link.goal_id, link_id=link_id, issue_key=snap.issue_key,
+                 reason="reopened" if reopened else None, owner_id=goal.owner_id)
     db.commit()
 
 
@@ -490,7 +499,8 @@ def my_appraisal(db: Session, caller: Caller) -> dict | None:
 _ACTIVITY = {
     "jira.refresh": lambda d: f"Refreshed Jira evidence ({d.get('count', 0)} candidate issues)",
     "goal.jira_link": lambda d: f"Linked {d.get('issue_key')} as {d.get('role')}",
-    "goal.jira_unlink": lambda d: "Removed a Jira link",
+    "goal.jira_unlink": lambda d: (f"Unlinked {d['issue_key']}" + (" because it was reopened in Jira" if d.get("reason") == "reopened" else ""))
+                                  if d.get("issue_key") else "Removed a Jira link",
     "goal.evidence_add": lambda d: "Added a non-Jira contribution",
     "goal.create": lambda d: "Created a goal",
     "appraisal.draft": lambda d: "Drafted the self-appraisal from evidence",
