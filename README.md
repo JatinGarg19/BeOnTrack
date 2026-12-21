@@ -1,6 +1,6 @@
 # BeOnTrack — Performance & Appraisal Copilot
 
-Hackathon starter for the Alert Enterprise AI Productivity Hackathon (21–22 December 2026). Design: *BeOnTrack Appraisal Blueprint v2.2*.
+Hackathon starter for the Alert Enterprise AI Productivity Hackathon (21–22 December 2026). Design: *BeOnTrack Appraisal Blueprint v2.4*. Everything about the app, down to small details, is in [docs/HANDBOOK.md](docs/HANDBOOK.md).
 Employees link the Jira work they finish each week to agreed goals; at review time the AI drafts a cited self-appraisal,
 the manager reviews it, and HR sees workflow counts. People make every decision; the AI never rates anyone.
 
@@ -105,7 +105,7 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```
 - **70 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 56 are automated: 35 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
-- **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md). 23/23 model cases pass both the checks and the rubric, and 21/21 code cases pass.
+- **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) (replay run v3, 20 December 2026). 35/35 model cases pass both the checks and the rubric, and 21/21 code cases pass. The Learning guide tools added on 21 December 2026 (study notes, flashcards, practice feedback, next steps, AI search keywords) have unit tests but no golden cases yet.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).
 - **Live model runs:** `.\scripts\run_evals.ps1 -Provider claude` or `-Provider ollama`. These cost money or need a model download, and the team has chosen not to use them for the hackathon.
 - **Tracing:** every model call is logged as metadata only to `backend/logs/ai_calls.jsonl`. Eval runs keep full traces per case in `evals/results/`.

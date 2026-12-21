@@ -86,3 +86,20 @@ def test_smarter_search_adds_terms_only_when_plain_search_misses(client):
     r = rewritten["retrieval"]
     assert "error" in r["added_terms"] and r["retrieved"], r  # the AI's keywords found material the words alone did not
     assert rewritten["in_library"] is not None
+
+
+def test_removing_a_draft_goal_removes_its_learning_material(client):
+    login(client, "employee.demo")
+    gid = _new_goal(client)
+    client.post(f"/api/learning/goals/{gid}/plan")
+    client.post("/api/learning/flashcards", json={"goal_id": gid})
+    client.post("/api/learning/practice", json={"goal_id": gid})
+    client.post("/api/learning/quiz", json={"goal_id": gid})
+    assert client.delete(f"/api/goals/{gid}").status_code == 200
+    # SQLite in tests does not enforce foreign keys (Postgres does), so check directly that nothing points at the goal any more.
+    from sqlalchemy import func, select
+    from app import db
+    from app.models import LearningCards, LearningPlan, LearningPractice, LearningQuiz
+    with db.session() as s:
+        assert all(s.scalar(select(func.count()).select_from(m).where(m.goal_id == gid)) == 0
+                   for m in (LearningPlan, LearningQuiz, LearningCards, LearningPractice))

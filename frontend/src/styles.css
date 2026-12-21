@@ -738,3 +738,27 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
 .lg-met { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .lg-met.yes { background: #e2f6ef; color: #12684b; } .lg-met.partly { background: #fff2d2; color: #875900; } .lg-met.no { background: #fde8e8; color: #9b1c1c; }
 .lg-weak { width: 100%; margin: 6px 0; } .lg-weak td, .lg-weak th { padding: 5px 6px; text-align: left; }
+
+/* Phones (up to 760 px wide): the sidebar becomes a top bar with a sideways-scrolling menu; the profile card keeps edit and Sign out. */
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); overflow-x: clip; }  /* clip, not hidden: keeps the sticky top bar working */
+  aside { position: sticky; top: 0; z-index: 30; height: auto; padding: 8px 10px 6px; display: grid; grid-template-columns: auto 1fr; grid-template-areas: "logo who" "nav nav"; align-items: center; gap: 6px 10px; }
+  aside > :first-child { grid-area: logo; }
+  aside .logo-side { height: 30px; width: auto; margin: 0; }
+  aside nav { grid-area: nav; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 2px; scrollbar-width: none; }
+  aside nav::-webkit-scrollbar { display: none; }
+  .nav { white-space: nowrap; flex-shrink: 0; padding: 7px 10px; }
+  .nav.on::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+  .who { grid-area: who; justify-self: end; margin: 0; flex-direction: row; align-items: center; gap: 6px; padding: 0; background: transparent; border: 0; }
+  .who .grow, .who .demo, .who .pendingchip { display: none; }
+  .who button { margin-top: 0; padding: 5px 10px; }
+  main { padding: 14px 12px 32px; }
+  .pagehead { flex-wrap: wrap; gap: 8px; }
+  .headright { flex-shrink: 1; flex-wrap: wrap; }
+  main .grid { grid-template-columns: minmax(0, 1fr) !important; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }  /* wide tables scroll sideways inside their card */
+  .typehead { flex-wrap: wrap; }
+  .statuslist { grid-template-columns: minmax(0, 1fr); }
+  .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .goalbandhead .grow { order: 3; flex-basis: 100%; text-align: left; }  /* the "proposed goals" note gets its own line */
+}

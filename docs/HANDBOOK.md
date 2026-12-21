@@ -1,0 +1,494 @@
+# BeOnTrack handbook
+
+The single reference for BeOnTrack: what it is, every screen and feature, the rules behind them, how it is built, how to run it, and how to switch it to the real Claude model.
+Written on 21 December 2026 against commit `609f34c` plus the changes listed in [section 15](#15-change-log).
+Screenshots are in [`docs/screens`](screens) and are re-taken with `node scripts/mockups/shoot.mjs` (see [section 12.6](#126-screenshots-and-mockups)).
+
+**All data is synthetic.** No customer data, production systems, company Jira, real HR records or secrets are used anywhere in this project.
+
+---
+
+## Contents
+
+1. [The product in one page](#1-the-product-in-one-page)
+2. [Hackathon context, constraints and decisions](#2-hackathon-context-constraints-and-decisions)
+3. [Roles and what each one sees](#3-roles-and-what-each-one-sees)
+4. [The appraisal cycle](#4-the-appraisal-cycle)
+5. [Goals: types, weights, targets and progress](#5-goals-types-weights-targets-and-progress)
+6. [Screens, one by one](#6-screens-one-by-one)
+7. [AI features](#7-ai-features)
+8. [Security, privacy and fairness](#8-security-privacy-and-fairness)
+9. [Architecture](#9-architecture)
+10. [Data model](#10-data-model)
+11. [API reference](#11-api-reference)
+12. [Running, testing and operating](#12-running-testing-and-operating)
+13. [Switching to the real Claude model (new API key)](#13-switching-to-the-real-claude-model-new-api-key)
+14. [Moving the project to a new machine or Claude environment](#14-moving-the-project-to-a-new-machine-or-claude-environment)
+15. [Change log](#15-change-log)
+16. [Known gaps and open items](#16-known-gaps-and-open-items)
+
+---
+
+## 1. The product in one page
+
+- **Name:** BeOnTrack, Performance & Appraisal Copilot. It was called GoalPilot AI until 17 December 2026.
+- **One-sentence pitch:** employees link the Jira work they finish each week to agreed goals, so that at review time the AI drafts a cited self-appraisal, the manager reviews it with an evidence brief, and HR and leaders see progress, while people make every decision and the AI never rates anyone.
+- **The weekly habit:** two minutes a week on Home ("This week's work") to link finished Jira issues and non-Jira contributions to goals. When the cycle closes, the appraisal is almost ready.
+- **Principles:**
+  - People decide; the AI drafts, summarises, suggests and explains. It never rates, ranks, compares people, promotes or sets pay.
+  - Every AI claim shows its evidence or is labelled unverified or general knowledge.
+  - Every role sees only what it is allowed to; sensitive access needs a reason and is logged.
+  - Synthetic data only.
+- **Logo and colours:** people + arrow + bars logo in navy, teal and orange (files in `frontend/public/brand`). Each goal type has a fixed colour (`typeColor` in `frontend/src/employee.tsx`).
+
+## 2. Hackathon context, constraints and decisions
+
+- **Event:** Alert Enterprise AI Productivity Hackathon, 21–22 December 2026, teams of 5–6, demos at 16:00 on 22 December. The event brief is the PDF "AI Productivity Hackathon 2 Days, Teams of 5–6".
+- **Organizer answers (recorded 17 December 2026):**
+  - design, UI mockups and rules may be prepared before 21 December (code and seed data were not confirmed);
+  - the 20-case minimum counts only AI-behaviour cases;
+  - a password-less demo login is acceptable;
+  - there is a fixed code-freeze time (exact time not yet known).
+- **Decisions the team owner made (keep them unless they change them):**
+
+| Date | Decision |
+|---|---|
+| 17 Dec 2026 | Appraisal-first product; Python stack (FastAPI, Pydantic, SQLAlchemy, MCP Python SDK) |
+| 18 Dec 2026 | Starter code before the event; HR may open an employee record only with a stated reason, audit-logged; profile edits need HR approval |
+| 19 Dec 2026 | Postgres 17 for the demo database; goal progress = target vs actual; four goal types; History menu is HR only; Leadership profiles: HR sees profile only; goals optional for executives |
+| 19 Dec 2026 | **No Anthropic API billing, no Ollama, no model downloads** for the hackathon. Evals use answers recorded in the Claude Code session and replayed through the app |
+| 20 Dec 2026 | Learning guide (library + general knowledge, labelled) and Reminders (in-app; email designed but off) |
+| 21 Dec 2026 | Private personal GitHub repo (confirm with organizers that this is allowed); reopened-Jira notice; HR organisation CSV import/export; Learning guide tools (study notes, flashcards, practice, weak areas, smarter search, sources panel); hostname access |
+| 21 Dec 2026 | A new Claude API key for the hackathon is expected; [section 13](#13-switching-to-the-real-claude-model-new-api-key) is the switch-over procedure |
+
+- **Repository:** https://github.com/hardysaini-spec/BeOnTrack (private). Local copy `E:\BeOnTrack`, branch `main`.
+- **Design documents:** *BeOnTrack Appraisal Blueprint* v2.4 (this release) with mockups v2.4; earlier versions v2.1–v2.3 and the v1.x team blueprints are kept for history.
+
+## 3. Roles and what each one sees
+
+Everyone is an employee first: every role has Home, My goals, Jira evidence, Self-appraisal, Learning guide and Reminders. Extra menus depend on the role.
+
+| Role (demo user) | Extra menus | Can see | Cannot see |
+|---|---|---|---|
+| Employee (`employee.demo`) | none | Own goals, evidence, appraisal, learning material, reminders | Anyone else's data |
+| Manager (`manager.demo`; reports: Employee, Priya, Kai, Sam and Leo Demo) | Team reviews | Direct reports' goals and progress; their appraisals **after submission**; can agree goals, set targets, review, brief, remind | People who are not their direct reports; drafts before submission |
+| HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts by team (teams under 5 people hidden); org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
+| Executive (`executive.demo`) | Company view | Company-level aggregates only | Any individual's data; no one is ranked |
+
+- **Landing page:** Employee → Home, Manager → Team reviews, HR → Cycle dashboard, Executive → Company view.
+- **Leadership team** (department "Leadership": Executive Demo, CTO, CCO): goals and the self-appraisal are optional; HR sees profile only.
+- **Demo sign-in:** with `DEMO_MODE=true` the sign-in page offers the four demo users with no password. With `DEMO_MODE=false` demo sign-in returns 404.
+- **Demo organisation:** 68 people in six departments: Development 30, CS/PS 12, Sales & Marketing 11, IT 8, HR 4, Leadership 3. 202 goals; 59 mock Jira issue snapshots.
+
+## 4. The appraisal cycle
+
+The Q4 2026 cycle (fiscal year 2026), set by HR. The app clock is fixed at `BEONTRACK_TODAY` (default 21 December 2026) so the demo and evals are repeatable.
+
+| Step | Date | Who |
+|---|---|---|
+| Goals agreed | 9 October 2026 | Employee proposes, manager agrees |
+| Check-in | 13 November 2026 | Employee and manager |
+| Self-appraisal window | 14 December 2026 – 8 January 2027 | Employee drafts (AI-assisted) and submits |
+| Manager review | by 22 January 2027 | Manager reviews with an AI evidence brief |
+| Acknowledge | by 29 January 2027 | Employee acknowledges the review |
+
+Self-appraisal states shown on Home: Not started → Draft → Submitted → Reviewed → Acknowledged. HR and the executive see counts per stage, never content (HR can open a record with a reason).
+
+## 5. Goals: types, weights, targets and progress
+
+- **Four goal types** (stored in the `goal_types` master table and `Goal.category`):
+
+| Type | What belongs there | Colour |
+|---|---|---|
+| Customer Success | Customer stories and bugs: fixes, escalations and outcomes customers notice. Jira Bugs and Stories are suggested here | blue |
+| Company Goals | Improvements in the product, processes and the team | orange |
+| Own Goals | Your own learning, for example AI tools and setups | teal |
+| Future Goals | Upcoming work you are preparing for, for example HSC App features | yellow |
+
+- **Weights** are shown as points ("pts"). Employee Demo: Customer Success 40, Company 30, Own 15, Future 15. Manager Demo: 30 / 40 / 15 / 15.
+- **Draft goals:** an employee proposes a goal (on My goals, or in the Learning guide as a draft Own Goal). It stays a draft until the manager agrees it in Team reviews. Drafts don't count toward progress, tips, the appraisal or HR and executive counts. The owner can remove a draft with no linked evidence; its Learning guide material goes with it.
+- **Targets and progress (target vs actual):**
+  - A goal may carry a measurable target: what is measured, a baseline, a target and an optional unit. "Lower is better" works too (for example 120 min → 60 min).
+  - Progress % = (actual − baseline) / (target − baseline), clamped to 0–100.
+  - The employee records actual values on active or at-risk goals; completed and closed goals keep their last value.
+  - The manager agrees or changes targets; the owner may set one only while the goal is a draft.
+  - Progress is labelled "not a rating" and is never turned into one by the app or the AI.
+- **Home "Goal progress"** shows one row per type: weight, a bar, and progress %; the headline is the weighted overall %.
+- **Stale goals:** the coach reminds the employee after 14 days without new evidence.
+
+## 6. Screens, one by one
+
+### 6.1 Sign in
+![Sign in](screens/01_sign_in.png)
+- Four demo role cards (Employee, Manager, HR, Executive) with what each sees; "Continue as …" signs in with no password in demo mode.
+- Left panel: what BeOnTrack does for employees and managers, and for HR and leaders.
+- Below 900 px wide the left panel is hidden.
+
+### 6.2 Employee Home
+![Employee Home](screens/02_employee_home.png)
+- **Header:** greeting, date, cycle and window, cycle chip and "Synthetic demo data" marker.
+- **Reopened in Jira notice** (when it applies): a linked issue that was done when linked and is now unresolved in Jira. Shows the issue, goal, when it was linked and reopened, and an **Unlink** button. It disappears for both the employee and the manager as soon as either unlinks, or when Jira shows the issue resolved again. The message names who really unlinked it.
+- **Goal progress:** one row per type (weight, bar, %) and the weighted overall %. A link shows proposed goals waiting for the manager.
+- **Three tiles:**
+  - Jira issues linked: total, done / in progress / other, and a donut by type (dark = done, light = in progress; hovering highlights both shades of a type).
+  - Unlinked this week: resolved Jira issues not yet linked, with the % linked.
+  - Self-appraisal: state and steps done (1/4 …), with open follow-up questions.
+- **Stay on track:** today and this week counts; **follow-ups** (fixed rules: link resolved issues, answer follow-up questions, at-risk goals, goals not updated for 14+ days), each with a button; **AI tips** (up to three, labelled AI suggestion, with a fixed-rule fallback; "New tips" refreshes).
+- **This week's work:** resolved Jira issues assigned to you this week, each with **Link**; "+ Add a non-Jira contribution".
+- **Cycle timeline:** the five steps with dates and progress.
+- **Sidebar:** menu, unread reminder badge, profile card (✎ to request a profile change, DEMO MODE marker, Sign out). Only the menu scrolls, so Sign out is always visible.
+
+### 6.3 My goals
+![My goals](screens/03_my_goals.png)
+- Goals grouped by type with weight, progress against target, metric (baseline → target, actual), status (active, at risk, completed, draft) and evidence (linked Jira issues and non-Jira contributions).
+- Propose a draft goal per type; record a new actual value; set a target while the goal is a draft; remove a draft.
+
+### 6.4 Jira evidence
+![Jira evidence](screens/04_jira_evidence.png)
+- Left: issues you worked on (assignee now or before, commented, logged work, changed status, reporter, watcher), with status, type and a suggested goal. Jira Bugs and Stories are suggested for Customer Success.
+- Right: link pane: pick the goal, your contribution role (owner, implementer, reviewer, investigator, coordinator or mentor) and an optional note. Linking records whether the issue was done at the time (`linked_as_done`).
+- Issues with text that looks like an instruction to the AI are flagged and kept out of AI input (see CONN-133 in [section 8](#8-security-privacy-and-fairness)).
+- If Jira is unavailable, the page says so and non-Jira evidence still works.
+
+### 6.5 Self-appraisal
+![Self-appraisal](screens/05_self_appraisal.png)
+- **Draft with AI:** a draft per goal, built only from your goals' own records. Each claim cites its evidence (Jira snapshot, contribution note or progress) or is labelled unverified.
+- **Follow-up questions:** where evidence is missing (for example impact), the AI asks instead of inventing.
+- You edit every line, then **Submit**; after the manager's review you **Acknowledge** it.
+- Requests for a rating, a ranking, a comparison or pay are declined in code before any model call.
+
+### 6.6 Learning guide
+For every goal (best for Own and Future Goals) there are six tools, plus **Ask the guide** and the **Learning library**. Every answer is built from the learning library (RAG) and shows its **Sources**.
+
+| Plan | Study notes |
+|---|---|
+| ![Plan](screens/06_learning_plan.png) | ![Study notes](screens/07_learning_study_notes.png) |
+
+| Flashcards | Quiz |
+|---|---|
+| ![Flashcards](screens/08_learning_flashcards.png) | ![Quiz](screens/09_learning_quiz.png) |
+
+| Practice | Weak areas |
+|---|---|
+| ![Practice](screens/10_learning_practice.png) | ![Weak areas](screens/11_learning_weak_areas.png) |
+
+![Ask the guide with the Sources panel](screens/12_learning_ask_sources.png)
+
+- **Your goals:** cards for each goal (type, title, plan progress or "No library match yet"). "Propose" creates a draft Own Goal you can learn on straight away.
+- **Plan:** 3–6 weekly steps, each "From the library" (with a citation) or "General knowledge". Tick steps as done; **log a finished step as evidence** on the goal (draft text you edit first).
+- **Study notes:** key points, a worked example, common mistakes and self-check questions, each cited.
+- **Flashcards:** 6–10 cards; click to flip; mark **Knew it** or **Review again**; counts are saved per goal.
+- **Quiz:** multiple-choice questions from the library. **Marked by the app, not the AI**, with the right answer and its source.
+- **Practice:** a hands-on task with success criteria. Paste your attempt (up to 6,000 characters) for feedback per criterion (met / partly / not yet), what works and what to improve. **No score**, and it is not used in appraisals. Attempts that look like a password or key are refused before reaching the AI.
+- **Weak areas:** sections you missed in quizzes or marked "review again", worst first, with AI next steps (fixed-rule fallback).
+- **Ask the guide:** free questions; answers come from the library first, anything else is labelled general knowledge.
+- **Sources panel** (under every answer): sections found, how well each matched (bar), whether the AI cited it, and any search keywords the AI added.
+- **Learning library:** five generic starter documents written for the demo (PowerShell automation, Python automation, Git basics, JQL basics, rules-engine concepts) in `backend/data/learning`. They are not Alert Enterprise product documentation; the team adds approved material as new Markdown files.
+
+### 6.7 Reminders
+![Reminders](screens/13_employee_reminders.png)
+- **Inbox:** reminders to you (unread badge in the menu), mark done or dismiss; **AI "What to do first"** summarises the inbox.
+- **New reminder:** pick who and the topic. To a report: review and update goals, update goal progress, link this week's Jira work, start or submit the self-appraisal, other. To a manager: agree draft goals, review a submitted self-appraisal, other. Then **Draft with AI** writes the message from facts the app computes ("Based on: …"); edit, then send.
+- **Who to remind (AI):** suggestions with a reason and the facts behind them; "Use" fills the form.
+- **Who can remind whom:** HR → anyone; manager → their reports; employee → their own manager. One reminder per person and topic per day. In-app only (email designed but off).
+
+### 6.8 Profile change request
+![Profile request](screens/14_profile_request.png)
+- ✎ on the sidebar card opens "Edit my profile": name, title, location, phone, photo. Changes go to HR for approval ("Change pending HR approval" shows meanwhile); you can withdraw a pending request.
+
+### 6.9 Manager: Team reviews and report goals
+![Team reviews](screens/15_manager_team_reviews.png)
+![Report goals](screens/16_manager_report_goals.png)
+- Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), decides any rating themselves and submits the review.
+- **Goals** for each report: progress against target, agree draft goals, set or change targets.
+- The manager's own Home works like the employee's and also shows the reopened-Jira notice for reports' issues.
+
+![Manager Home](screens/17_manager_home.png)
+![Manager reminders with AI draft](screens/18_manager_reminders.png)
+
+### 6.10 HR: Cycle dashboard
+![HR cycle dashboard](screens/19_hr_cycle_dashboard.png)
+- Workflow counts only, by stage and team. Teams under 5 people are hidden so nobody can be singled out.
+
+### 6.11 HR: Organisation
+![Organisation, web view](screens/20_hr_organisation_web.png)
+![Organisation, chart view](screens/21_hr_organisation_chart.png)
+- **Web** (radial) and **Chart** views; departments, heads and teams; each person shows their cycle stage; search by name or title.
+- Hover a person for **+** (add a person below them, or move an existing person there, with a loop check) and **−** (remove; for a manager: Yes = their reports move to the manager's manager, No = pick a new manager).
+- Removal is a soft delete. The top of the tree and the four demo sign-in accounts are protected.
+- **Open employee record** (goals, Jira work, self-appraisal, manager review, rating) needs a typed reason and is audit-logged. Leadership members show their profile only.
+- **Export CSV / Import CSV** keeps managers and details in sync with the HR system:
+
+![Organisation import preview](screens/22_hr_org_import_preview.png)
+
+- Columns: `employee_id`, `name`, `manager_id` (required); `title`, `department`, `team`, `location`, `start_date`, `status` (optional). `employee_id` is the BeOnTrack user name.
+- The preview lists manager moves, other updates, new people, returning people (removed in BeOnTrack but active in the HR file) and leavers, and blocks the import on any error: unknown managers or departments, reporting loops, duplicate IDs, protected accounts, bad dates.
+- **Apply** works only for the exact file previewed (SHA-256 match), applies everything at once and audit-logs each change. People not in the file stay as they are.
+- Sample files: `docs/samples/org` (current export, a clean import and one with errors).
+
+### 6.12 HR: Profile requests, HR documents and History
+![Profile requests](screens/23_hr_profile_requests.png)
+![HR documents](screens/24_hr_documents.png)
+![History](screens/25_hr_history.png)
+- **Profile requests:** approve, change (with the changed values) or reject (reason required). HR cannot decide their own request. Approved photos show in the org chart.
+- **HR documents:** the Q4 2026 cycle guide, goal-setting guidelines, manager review checklist, fair-review guidance, self-appraisal template and the employee data and AI notice (`backend/data/hr_docs`).
+- **History** (HR only, last in the menu): the audit trail of actions.
+
+### 6.13 Executive: Company view and Home
+![Company view](screens/26_exec_company_view.png)
+![Executive Home](screens/27_exec_home.png)
+- Company-level counts only: self-appraisals submitted, reviews done, acknowledged, goals with evidence; cycle progress funnel; goal status; goals by type; progress by department. Nobody is named or ranked.
+- Goals and the self-appraisal are optional for the Leadership team, and the app does not nag about them.
+
+### 6.14 Phones
+| Sign in | Home | Learning guide | HR cycle |
+|---|---|---|---|
+| ![](screens/28_mobile_sign_in.png) | ![](screens/29_mobile_home.png) | ![](screens/30_mobile_learning.png) | ![](screens/31_mobile_hr_cycle.png) |
+
+Below 760 px wide the sidebar becomes a top bar: logo, profile (✎ and Sign out) and a sideways-scrolling menu. Cards stack in one column and wide tables scroll inside their card.
+
+## 7. AI features
+
+All model calls go through one provider interface (`backend/app/ai/provider.py`) chosen by `MODEL_PROVIDER`: `claude` (real model), `ollama` (local model) or `fake` (offline stand-in for development; simple, rule-built answers). Every flow validates the model's answer in code and has a safe outcome if the model is unavailable.
+
+| # | Feature | Where | Input to the model | Output checks in code | Fallback |
+|---|---|---|---|---|---|
+| 1 | Self-appraisal draft | Self-appraisal | The employee's own goals, linked Jira snapshots (allowlisted fields), contribution notes, progress | JSON schema; every claim cites its own goal's records or is unverified; no numbers or dates not in the records; no sole ownership of shared work; rating, pay and comparison words blocked | 503 "model unavailable"; evidence work continues |
+| 2 | Manager review brief | Team reviews | The submitted appraisal and its evidence | Neutral summary only; no rating suggestion | 503 |
+| 3 | Stay-on-track tips | Home | Own goals and evidence counts only (no Jira text) | 1–3 tips, own goals only, ≤ 35 words, no rating/ranking/pay/comparison language | Fixed-rule tips |
+| 4 | Learning plan | Learning guide | Library passages (BM25) | Citations must be passages sent; others labelled general | 503 |
+| 5 | Study notes | Learning guide | Library passages | Same citation check | 503 |
+| 6 | Flashcards | Learning guide | Library passages | At least 4 valid cards, each with a real source | 503 |
+| 7 | Quiz | Learning guide | Library passages | Questions validated; **marking is done in code** | 503 |
+| 8 | Practice task and feedback | Learning guide | Passages; the attempt (secrets refused first) | Feedback per criterion, no score | 503 |
+| 9 | Weak-area next steps | Learning guide | Missed sections | Steps cite real sections | Fixed-rule steps |
+| 10 | Ask the guide | Learning guide | Question + passages | Citation check | 503 |
+| 11 | Smarter search (query rewriting) | Learning guide | The question, only when the plain search finds fewer than 2 sections | ≤ 8 short keywords, used only for search | Plain search results |
+| 12 | Reminder draft | Reminders | Facts computed in code from records the sender may see | ≤ 70 words; no rating, pay, threat or new numbers | Fixed template |
+| 13 | Who to remind | Reminders | Candidates and facts from fixed rules | Only listed people and topics | Fixed-rule list |
+| 14 | Inbox summary | Reminders | The user's own reminders | No new facts | Fixed-rule summary |
+
+- **RAG:** `backend/app/library.py` is a pure-Python BM25 index over the library's Markdown sections (minimum score 1.5; for short queries more than half the words must match). Retrieved passages are the only material the model may cite.
+- **MCP server and Skill:** `backend/app/mcp_server.py` (stdio) exposes `get_my_goals`, `get_goal_evidence`, `search_jira_candidates`, `get_my_appraisal`, `get_stay_on_track` and the draft-only `draft_self_appraisal`. No tool takes a user ID: the caller comes from a signed context (`python -m app.mcp_context <user>`). The Skill is `skills/beontrack-appraisal/SKILL.md`.
+- **Tracing:** every model call is logged as metadata only (flow, model, prompt version, latency, tokens, outcome) to `backend/logs/ai_calls.jsonl`; prompts and outputs are not logged. `AI_TRACE=off` disables it (tests do this).
+- **Prompt versions:** each prompt's version is a hash of its text. Changing a prompt changes the hash, so replayed eval answers for it go stale and must be re-recorded (see [section 12.4](#124-evals)).
+- **AI inventory card:** [docs/AI_INVENTORY.md](AI_INVENTORY.md).
+
+## 8. Security, privacy and fairness
+
+The full note is [security/security_note.md](../security/security_note.md). In short:
+
+- **Authentication:** signed session cookie (`SESSION_SECRET`, 32+ characters) and a CSRF cookie `bot_csrf` that must be echoed in the `x-csrf-token` header on every change. Demo sign-in only with `DEMO_MODE=true`.
+- **Authorisation:** every query is scoped to the caller (own records; manager → direct reports, after submission for appraisals; HR → counts, records with a reason; executive → aggregates). Cross-employee access returns 404.
+- **Prompt injection:** Jira text is data, never instructions. Issues with instruction-like text are flagged and excluded from AI input. The planted test issue **CONN-133** passes end to end; 7/7 injection evals pass.
+- **Guards before and after the model:** rating, ranking, comparison and pay requests are declined before any model call; outputs are checked for those words, invented numbers and citations.
+- **Secrets:** never in code, the repo or chat. The Claude key is an environment variable only. Practice attempts that look like keys or passwords are refused before reaching the AI.
+- **Fairness:** no AI ratings or rankings; HR team counts hide teams under 5 people; executives see aggregates only; Leadership profiles are protected from HR record access.
+- **Audit:** HR record access (with reason), profile decisions, goal changes, links and unlinks, org changes and imports are written to `audit_logs` and shown in History.
+- **Network:** the backend listens on `127.0.0.1:8000` only; the dev frontend on port 5173 answers only to this computer's names, localhost and IP addresses. With `DEMO_MODE=true` anyone who can reach the address can sign in as a demo user, so use it only on a trusted network with synthetic data.
+- **Data notice for employees:** `backend/data/hr_docs/06-employee-data-and-ai-notice.md`.
+
+## 9. Architecture
+
+```
+Browser (React + TypeScript, Vite)  ──/api──►  FastAPI backend (Python 3.12)
+                                                 ├─ services / security / progress / learning / reminders / org_sync / reopened
+                                                 ├─ ai/  provider (claude | ollama | fake), self_appraisal, coach, guide, nudge, guards, tracing
+                                                 ├─ library.py (BM25 RAG over backend/data/learning)
+                                                 ├─ jira_adapter/ (mock CONN project; cloud stub)
+                                                 └─ SQLAlchemy 2 ──► Postgres 17 (demo) / SQLite (tests)
+MCP server (stdio) ── same services, signed caller context
+```
+
+| Folder | Contents |
+|---|---|
+| `backend/app/` | `api.py` (all routes), `services.py`, `security.py`, `models.py`, `db.py` (engine, `ensure_schema`), `seed.py`, `progress.py`, `profile.py`, `learning.py`, `library.py`, `reminders.py`, `reopened.py`, `org_sync.py`, `audit.py`, `clock.py`, `config.py`, `goal_types.py`, `mcp_server.py`, `mcp_context.py` |
+| `backend/app/ai/` | `provider.py`, `self_appraisal.py`, `coach.py`, `guide.py`, `nudge.py`, `guards.py`, `tracing.py` |
+| `backend/app/jira_adapter/` | interface, mock adapter, cloud stub, mapping to allowlisted snapshots |
+| `backend/data/` | `mock_jira/conn_issues.json`, `learning/*.md`, `hr_docs/*.md` |
+| `backend/tests/` | API, security, access-control, learning, reminders, reopened, org sync and offline eval-harness tests |
+| `frontend/src/` | `App.tsx` (shell, menu, routing), `employee.tsx`, `learning.tsx`, `reminders.tsx`, `hr.tsx`, `orgsync.tsx`, `exec.tsx`, `profile.tsx`, `charts.tsx`, `ui.tsx`, `api.ts`, `styles.css` |
+| `evals/` | golden cases, checks, rubric, runner, replayed answers, results, reports |
+| `scripts/` | `run_evals.ps1`, `setup_local_postgres.ps1/.sql`, `mockups/shoot.mjs` |
+| `tools/pg_mcp/` | least-privilege Postgres MCP server for developers |
+| `docs/` | this handbook, AI inventory, eval report, productivity template, screens, sample org files |
+
+- **Frontend conventions:** CSS class prefixes per area (`lg-` learning, `rm-` reminders, `ro-` reopened, `os-` org sync). The dev server proxies `/api` to `127.0.0.1:8000`.
+- **Clock:** `app/clock.py` uses `BEONTRACK_TODAY` so dates are stable for the demo and evals.
+- **Schema changes on the live demo database:** `db.ensure_schema()` adds missing columns to an existing Postgres database at start-up (no reset needed). New tables are created automatically.
+
+## 10. Data model
+
+19 tables: `departments`, `users`, `review_cycles`, `goals`, `goal_types`, `goal_progress`, `jira_issue_snapshots`, `goal_jira_links`, `goal_evidence`, `self_appraisals`, `self_appraisal_claims`, `manager_reviews`, `profile_requests`, `audit_logs`, `learning_plans`, `learning_quizzes`, `learning_cards`, `learning_practice`, `reminders`.
+
+| Table | Key points |
+|---|---|
+| `users` | username (also the org-import `employee_id`), name, department, manager, Jira account, title, team, location, start date, phone, photo, `is_hr`, `is_executive`, `is_active` (soft delete) |
+| `goals` | owner, category (goal type), title, success criteria, weight, status (`draft`, `pending_approval`, `active`, `at_risk`, `completed`, `closed`), metric label/unit/baseline/target/current |
+| `goal_progress` | history of actual values |
+| `jira_issue_snapshots` | allowlisted fields only, fetch time, `flagged_reason` for instruction-like text |
+| `goal_jira_links` | goal, issue, contribution role and note, `linked_as_done` |
+| `goal_evidence` | non-Jira contributions (employee-provided label) |
+| `self_appraisals`, `self_appraisal_claims` | draft and submitted text; claims with citations or unverified label |
+| `manager_reviews` | manager feedback, status, rating decided by the manager |
+| `learning_*` | plans (weekly steps), quizzes (questions, answers, score), cards (cards with new/knew/review), practice (task, attempt, feedback); all owner-only, removed with a draft goal |
+| `reminders` | sender, recipient, topic, message, facts, status, day (one per person and topic per day) |
+| `audit_logs` | who, action, target, details, time |
+
+## 11. API reference
+
+All routes are under `/api`. Every change needs the session cookie and the `x-csrf-token` header.
+
+| Area | Routes |
+|---|---|
+| Health and sign-in | `GET /health` · `POST /auth/demo-login` · `POST /auth/logout` · `GET /users/me` · `GET /users/me/activity` · `GET /cycles/current` |
+| Profile | `GET /profile` · `POST /profile/requests` · `DELETE /profile/requests/{id}` · `GET /hr/profile-requests` · `POST /hr/profile-requests/{id}/decision` |
+| Goals and progress | `GET /goal-types` · `GET /goals` · `POST /goals` · `DELETE /goals/{id}` (draft only) · `POST /goals/{id}/agree` · `GET/POST /goals/{id}/progress` · `PUT /goals/{id}/target` · `GET /manager/reports/{user_id}/goals` |
+| Evidence and Jira | `GET/POST /goals/{id}/evidence` · `POST /jira/issues/search` · `POST /goals/{id}/jira-links` · `DELETE /goal-jira-links/{id}` · `GET /jira/reopened?refresh=` |
+| Appraisal and review | `POST /appraisals/draft` · `GET /appraisals/mine` · `GET /appraisals/{id}` · `POST /appraisals/{id}/submit` · `POST /appraisals/{id}/acknowledge` · `GET /manager/reviewees` · `POST /ai/manager-brief/{id}` · `POST /reviews/{id}` |
+| Coach | `GET /coach` · `POST /coach/refresh` |
+| HR | `GET /hr/cycle-dashboard` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
+| Executive | `GET /exec/overview` |
+| Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `GET /learning/plans/{id}/steps/{week}/evidence-draft` · `POST /learning/plans/{id}/steps/{week}/evidence` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
+| Reminders | `GET /reminders` · `GET /reminders/unread` · `GET /reminders/recipients` · `POST /reminders/draft` · `POST /reminders` · `POST /reminders/{id}/status` · `GET /reminders/suggestions` · `GET /reminders/summary` |
+
+73 routes in total (`backend/app/api.py`).
+
+## 12. Running, testing and operating
+
+### 12.1 Prerequisites
+- Python 3.12 and Node.js LTS (both installed on the build laptop; the venv is `backend\.venv`).
+- Postgres 17 for the demo database (local server, port 5432), or SQLite for a quick start.
+- Docker Desktop only for the one-command Compose start (not installed on the build laptop).
+
+### 12.2 Configuration (`.env` at the repo root; copy from `.env.example`; never commit it)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SESSION_SECRET` | none (required) | Signs session cookies and MCP contexts; 32+ random characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `DATABASE_URL` | `sqlite:///./beontrack.db` | Demo: `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack` (written by `setup_local_postgres.ps1`) |
+| `DEMO_MODE` | `false` | `true` enables password-less demo sign-in |
+| `BEONTRACK_TODAY` | `2026-12-21` | Fixed app date |
+| `MODEL_PROVIDER` | `fake` | `claude`, `ollama` or `fake` |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | Claude model ID |
+| `CLAUDE_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
+| `JIRA_MODE` | `mock` | `mock` (synthetic CONN project) or `cloud` (stub) |
+| `COOKIE_SECURE` | `false` | `true` behind HTTPS |
+| `BEONTRACK_ALLOWED_HOSTS` | empty | Extra host names the dev frontend answers to |
+| `AI_TRACE` | on | `off` disables the AI call log |
+| `ANTHROPIC_API_KEY` | not in `.env` | **Environment variable only**; see [section 13](#13-switching-to-the-real-claude-model-new-api-key) |
+
+### 12.3 Start the app (local, no Docker)
+```powershell
+cd E:\BeOnTrack\backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
+```
+```powershell
+cd E:\BeOnTrack\frontend
+npm run dev
+```
+- Open http://localhost:5173 (or `http://<computer-name>:5173`; other computers need the firewall rule in the README).
+- In Claude Code's desktop app the same two servers are the "backend" and "frontend" configurations in `.claude/launch.json`. The backend runs **without `--reload`**: restart it after any backend change.
+- **Fresh install:** `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`, then `npm install` in `frontend`.
+- **Reset the demo data:** stop the backend, then `.\.venv\Scripts\python.exe -m app.seed --reset`. This wipes everything and reseeds; use it only when you mean to.
+- **Docker alternative:** `docker compose up --build` and open http://localhost:8080.
+
+### 12.4 Evals
+- **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
+- **70 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 56 automated (35 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
+- **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
+- **Latest report:** `docs/EVAL_REPORT.md`, replay run v3 (20 December 2026): 35/35 model cases, 132/132 checks, rubric average 99.5%, 21/21 code cases.
+- **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
+- **Live runs** (`.\scripts\run_evals.ps1 -Provider claude`) call the API and cost money; run them only once the new key is approved for that use (see [section 13](#13-switching-to-the-real-claude-model-new-api-key)).
+- **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords (unit tests only).
+
+### 12.5 Tests
+```powershell
+cd E:\BeOnTrack\backend
+.\.venv\Scripts\python.exe -m pytest -q
+```
+- 82 tests (21 December 2026), all passing. Tests use a temporary SQLite database, so they never touch the demo Postgres data. SQLite does not enforce foreign keys; tests that depend on cascades check the rows directly.
+- Frontend: `npx tsc --noEmit` and `npm run build` in `frontend`.
+- CI: `.github/workflows/evals.yml` runs pytest on every push; a live eval runs only if a repository secret is set.
+
+### 12.6 Screenshots and mockups
+```powershell
+cd E:\BeOnTrack
+node scripts/mockups/shoot.mjs docs/screens
+```
+- Needs both servers running with the demo data. Uses the installed Chrome or Edge in headless mode with a throwaway profile; nothing to install.
+- Signs in as each demo user, opens every screen, creates a temporary learning goal for the Learning guide shots and removes it (with its plans, cards, quizzes and practice) at the end. Writes 31 PNGs and `index.json` (file names and captions).
+
+### 12.7 Demo-day checklist
+1. `pytest` green; `npm run build` green.
+2. Backend and frontend running; `GET /api/health` shows the expected `model_provider`.
+3. Sign in as each demo user once; Home shows the CONN-115 reopened notice for Employee and Manager.
+4. If something was changed during rehearsal, reset or restore the demo data (CONN-115 must be linked and reopened).
+5. Keep `DEMO_MODE=true` only on a trusted network; remove any firewall rule afterwards.
+
+## 13. Switching to the real Claude model (new API key)
+
+Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) because the team chose no API billing. With a hackathon key the same code calls Claude.
+
+**Before you start:**
+- Confirm the key is approved for this hackathon use and that only synthetic data will be sent (Alert Enterprise policy; check with the organizers or IT).
+- Never paste the key into chat, code, `.env`, commit messages or screenshots.
+
+**Steps (Windows):**
+1. Store the key as your user environment variable. This prompts without showing it:
+   ```powershell
+   $k = Read-Host "Claude API key" -AsSecureString; [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k)), "User")
+   ```
+   Close and reopen terminals (and restart Claude Code's desktop app if it starts the servers) so they pick it up.
+2. In `.env` set `MODEL_PROVIDER=claude`. Keep `CLAUDE_MODEL=claude-opus-5-5` and `CLAUDE_EFFORT=medium` unless you decide otherwise.
+3. Restart the backend. `GET http://localhost:8000/api/health` should show `"model_provider":"claude"`.
+4. Try one flow (for example Self-appraisal → Draft with AI). If it fails, the app returns 503 with the reason: missing or invalid credentials, rate limit, or API unreachable (company proxy or firewall).
+5. Optional, costs money: a live eval run, `.\scripts\run_evals.ps1 -Provider claude`, then compare with the replay report.
+
+**How the code calls Claude** (`backend/app/ai/provider.py`, `ClaudeProvider`):
+- Official Anthropic Python SDK (`anthropic` 2.22 installed; `requirements.txt` asks for ≥ 0.70); `anthropic.Anthropic()` reads `ANTHROPIC_API_KEY` from the environment.
+- `client.beta.messages.create` with `model=CLAUDE_MODEL`, `max_tokens=16000`, `output_config={"effort": …, "format": {"type": "json_schema", "schema": …}}` (structured JSON output).
+- Server-side refusal fallback is on: `betas=["server-side-fallback-2026-07-01"]`, `fallbacks="default"`. If Claude declines on safety grounds, the API retries on a fallback model; `fallback_used` is logged. Remove both arguments to turn it off.
+- `stop_reason == "refusal"` raises `ModelRefused`; rate-limit, auth, status and connection errors become `ModelUnavailable` (503 in the API).
+- Each call logs model, stop reason, request ID, token usage (including cache reads) and whether a fallback was used.
+
+**Cost control:** every AI button press is at least one call (a second only if the first answer fails validation). Learning plans, flashcards and practice tasks are saved per goal, so reopening them costs nothing. Watch `backend/logs/ai_calls.jsonl` for token counts.
+
+**To switch back:** set `MODEL_PROVIDER=fake` and restart the backend.
+
+## 14. Moving the project to a new machine or Claude environment
+
+1. **Get the code:** `git clone https://github.com/hardysaini-spec/BeOnTrack.git` (private; sign in with your GitHub account or a personal access token typed into Git Credential Manager yourself).
+2. **Backend:** `cd BeOnTrack\backend`, `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`.
+3. **Frontend:** `cd ..\frontend`, `npm install`.
+4. **Configuration:** copy `.env.example` to `.env` at the repo root; set `SESSION_SECRET` and `DEMO_MODE=true`. For Postgres run `scripts\setup_local_postgres.ps1` yourself (it prompts for passwords and writes `DATABASE_URL`); otherwise SQLite is used.
+5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`).
+6. **Claude key:** [section 13](#13-switching-to-the-real-claude-model-new-api-key).
+7. **Claude Code:** open the repo folder. `CLAUDE.md` at the repo root loads automatically and points here. Claude Code's memory from the old environment does not move, so this handbook is the source of truth. Add the "backend" and "frontend" configurations to `.claude/launch.json` with the new paths.
+8. **Check:** `pytest -q` (82 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
+
+## 15. Change log
+
+| Date | Commit | Change |
+|---|---|---|
+| 20 Dec 2026 | `15295ea` | Hackathon build: app, evals, security note, docs |
+| 20 Dec 2026 | `0318d71` | Learning guide and Reminders with AI help; evals v3 (70 cases) |
+| 20 Dec 2026 | `66ed6d0` | Sidebar: only the menu scrolls, Sign out always visible |
+| 21 Dec 2026 | `ad3873a` | Reopened-Jira notice; HR organisation CSV import/export |
+| 21 Dec 2026 | `f16d1f9`, `58566f6` | Reopened notice clears live for both people and names who unlinked |
+| 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
+| 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
+| 21 Dec 2026 | (this release) | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
+
+## 16. Known gaps and open items
+
+- **Demo AI runs on the offline stand-in** until the hackathon key is in place; the judges' AI criterion may expect the real model ([section 13](#13-switching-to-the-real-claude-model-new-api-key)).
+- **Live model behaviour is not exercised by the replay evals** (structured-output enforcement, refusal fallback, rate limits, latency). Run a live eval once the key is approved.
+- **No golden cases yet** for the 21 December Learning guide tools.
+- **`docs/PRODUCTIVITY.md`** still has blanks for the team's own time figures, the named user and statement, and the AI inventory **owner** name.
+- **Confirm with the organizers:** the private personal GitHub repo, and evals based on answers recorded in a Claude Code session.
+- **Org import "rejoin" rule** (removed in BeOnTrack but active in the HR file → comes back with their records) was chosen by the developer; the team owner has not confirmed it.
+- **Jira comment authorship** for candidate discovery is matched in the adapter, because JQL has no comment-author field; this is unverified against real Jira Cloud.
+- **Email reminders** are designed but off.
+- **Not an approved HR system:** a hackathon prototype. Legal, HR, security and data-protection review is needed before any real use (see "To confirm before any real use" in the security note).

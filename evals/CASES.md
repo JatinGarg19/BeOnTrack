@@ -2,7 +2,7 @@
 
 Generated from `golden_cases.json` by `make_cases_md.py`. All data is synthetic.
 
-70 cases: 56 automated, 23 run on the model.
+70 cases: 56 automated, 35 run on the model.
 
 | Id | Flow | Tags | Scenario | Expected |
 |---|---|---|---|---|

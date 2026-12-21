@@ -17,8 +17,8 @@ from .ai.provider import ModelRefused, ModelUnavailable, Provider
 from .config import settings
 from .jira_adapter.interface import JiraUnavailable, get_adapter
 from .jira_adapter.mapping import involvement, to_snapshot
-from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalEvidence, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, ManagerReview,
-                     ReviewCycle, SelfAppraisal, User)
+from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalEvidence, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, LearningCards,
+                     LearningPlan, LearningPractice, LearningQuiz, ManagerReview, ReviewCycle, SelfAppraisal, User)
 from . import progress
 from .goal_types import CUSTOMER_ISSUE_TYPES, CUSTOMER_SUCCESS, GOAL_TYPES, NOT_AGREED
 from .progress import metric_out
@@ -108,6 +108,9 @@ def remove_draft_goal(db: Session, caller: Caller, goal_id: int) -> None:
     if has_links or has_evidence:
         raise HTTPException(409, "This draft already has evidence linked; unlink it first.")
     db.query(GoalProgress).filter(GoalProgress.goal_id == goal.id).delete()
+    # The owner's own Learning guide material for this goal goes with it; it is never shared or used in appraisals.
+    for model in (LearningPlan, LearningQuiz, LearningCards, LearningPractice):
+        db.query(model).filter(model.goal_id == goal.id).delete()
     audit.record(db, caller.id, "goal.remove_draft", "goal", goal.id, title=goal.title)
     db.delete(goal)
     db.commit()
