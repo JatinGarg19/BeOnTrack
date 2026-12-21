@@ -1,4 +1,4 @@
-"""Effort required (High / Medium / Low) follows the effort skill: work logs first, else the person's comments, with the
+"""Effort taken (High / Medium / Low) follows the effort skill: work logs first, else the person's comments, with the
 needs-more-info rule, corrected by history and pull requests. Hours are worked out inside and never shown."""
 from app.effort import estimate_hours, level
 

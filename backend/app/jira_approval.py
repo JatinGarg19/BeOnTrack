@@ -7,7 +7,7 @@ selects links and sends them for approval, which makes them "pending". The emplo
 - reject the link (this issue does not belong to this goal), with a reason. A rejected link is not evidence: it stays visible to the employee as
   "Rejected" until they remove it or move it to another goal (which makes it "not sent" again).
 Any later change by the employee to the goal or the role puts the link back to "not sent" (to be sent again). Only the direct manager acts here.
-Each issue also shows the effort required (High, Medium or Low, worked out by the effort skill). It is not a weightage.
+Each issue also shows the effort taken (High, Medium or Low, worked out by the effort skill). It is not a weightage.
 """
 from fastapi import HTTPException
 from sqlalchemy import select

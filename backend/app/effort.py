@@ -1,6 +1,6 @@
 """How much effort a person put into a Jira issue, as High / Medium / Low. Follows backend/data/skills/effort/SKILL.md.
 
-Hours are worked out inside and never shown: the screens only say "Effort required: High, Medium or Low".
+Hours are worked out inside and never shown: the screens only say "Effort taken: High, Medium or Low".
 1. Work logs by this person: their sum.
 2. No work log: read this person's own comments. Their first and last comment say what kind of work it was (code fix, config fix, a check, or
    "need more info"). While an issue waits for information no time counts; it starts again with the work after a colleague's reply.

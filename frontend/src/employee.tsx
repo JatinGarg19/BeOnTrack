@@ -28,7 +28,7 @@ export function unlinkedThisWeek(issues: Issue[], today: string): Issue[] {
 export function EffortLevel({ level, basis }: { level?: string | null; basis?: string | null }) {
   if (!level) return <span className="muted">—</span>;
   const text = level === "high" ? "High" : level === "medium" ? "Medium" : "Low";
-  return <span className={`effortlvl ${level}`} title={`Effort required: ${text}${basis ? `. Worked out from ${basis}.` : ""}`}>{text}</span>;
+  return <span className={`effortlvl ${level}`} title={`Effort taken: ${text}${basis ? `. Worked out from ${basis}.` : ""}`}>{text}</span>;
 }
 
 /** The manager's decision on a linked Jira issue. */
@@ -896,7 +896,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
           </div>
           <table className="issues">
             <thead><tr><th className="pickcol"><input type="checkbox" aria-label="Select all issues that can be sent" checked={allPicked} disabled={allSendable.length === 0}
-              onChange={() => setPicked(allPicked ? new Set() : new Set(allSendable.map((i) => i.key)))} /></th><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Effort required</th><th>Status</th><th>Manager status</th></tr></thead>
+              onChange={() => setPicked(allPicked ? new Set() : new Set(allSendable.map((i) => i.key)))} /></th><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Effort taken</th><th>Status</th><th>Manager status</th></tr></thead>
             <tbody>
               {issues.map((i) => (
                 <tr key={i.key} className={`clickable ${i.key === selected ? "sel" : ""}`} onClick={() => { setSelected(i.key); setMessage(null); }}>
@@ -981,7 +981,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   );
                 })()}
                 {issue.link_id != null && issue.effort && (
-                  <p className="effortbox">Effort required: <b>{issue.effort === "high" ? "High" : issue.effort === "medium" ? "Medium" : "Low"}</b>{issue.effort_basis ? ` (worked out from ${issue.effort_basis})` : ""}. Read-only, and not a weightage.</p>
+                  <p className="effortbox">Effort taken: <b>{issue.effort === "high" ? "High" : issue.effort === "medium" ? "Medium" : "Low"}</b>{issue.effort_basis ? ` (worked out from ${issue.effort_basis})` : ""}. Read-only, and not a weightage.</p>
                 )}
                 <label>Your role</label>
                 <div className="chips">

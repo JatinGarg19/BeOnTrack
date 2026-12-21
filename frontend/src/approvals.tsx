@@ -1,4 +1,4 @@
-// Manager: approve the Jira issues employees linked to their goals, or ask for changes. Each issue shows the effort required (High, Medium or Low).
+// Manager: approve the Jira issues employees linked to their goals, or ask for changes. Each issue shows the effort taken (High, Medium or Low).
 // Laid out as a tree: employee, then goal type, then goal, then the linked Jira issues.
 import { useState } from "react";
 import { api } from "./api";
@@ -78,7 +78,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
 
   return (
     <>
-      <PageHead title="Jira approvals" sub="Approve the Jira issues your team linked to their goals. Effort required shows how much work each issue took. Approved issues show as approved on the employee's dashboards." />
+      <PageHead title="Jira approvals" sub="Approve the Jira issues your team linked to their goals. Effort taken shows how much work each issue took. Approved issues show as approved on the employee's dashboards." />
       <section className="card">
         <div className="row">
           <h2>Linked Jira issues <small className="muted">{data.data ? `${data.data.pending} waiting for you` : ""}</small></h2>
@@ -125,7 +125,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
                           </div>
                           {gOpen && <div className="apv-table">
                             <div className="apv-row apv-cols muted small">
-                              <div className="apv-issue">Issue</div><div className="apv-role">Role</div><div className="apv-emp">Effort required</div>
+                              <div className="apv-issue">Issue</div><div className="apv-role">Role</div><div className="apv-emp">Effort taken</div>
                               <div className="apv-you">Based on</div><div className="apv-status">Status</div><div className="apv-act" />
                             </div>
                             {gl.map(row)}

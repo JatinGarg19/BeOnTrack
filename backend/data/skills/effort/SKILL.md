@@ -6,7 +6,7 @@ description: How BeOnTrack works out the effort a person put into a Jira issue, 
 # Effort skill
 
 Effort is worked out per person and per Jira issue: how much time did THIS person spend on it. Other people's time on the same
-issue is never counted for them. The screens show only **Effort required: High, Medium or Low**, never hours or a score. Hours are worked out inside and turned into a level:
+issue is never counted for them. The screens show only **Effort taken: High, Medium or Low**, never hours or a score. Hours are worked out inside and turned into a level:
 
 | Hours | Level |
 |---|---|
