@@ -81,6 +81,11 @@ class Goal(Base):
     modified_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     modified_ack: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Deleting a goal needs the other side's approval: the employee asks their manager, or the manager asks the employee.
+    delete_requested_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # user id of the person who asked, while it is pending
+    delete_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    delete_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    delete_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the other side declined, shown to the asker
     # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
     # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
     metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"

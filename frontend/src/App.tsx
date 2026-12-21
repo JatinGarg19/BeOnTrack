@@ -108,6 +108,20 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
       setEditing(null); data.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
+  // Deleting a goal needs the employee's approval (and the manager's, when the employee asks). Nothing is removed until the other side agrees.
+  const [del, setDel] = useState<{ id: number; title: string; mode: "ask" | "decline"; text: string } | null>(null);
+  const delCall = async (path: string, body: unknown, done: string) => {
+    try { const r = await api.post<{ deleted?: number }>(path, body); setMsg({ ok: true, text: done }); setDel(null); data.reload(); onChanged?.(); return r; }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  const deleteControls = (g: Goal) => {
+    const r = g.delete_request;
+    if (r?.by === "employee") return <>
+      <button className="danger solid" onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: true }, `Deleted “${g.title}”.`)}>Approve deletion</button>{" "}
+      <button onClick={() => setDel({ id: g.id, title: g.title, mode: "decline", text: "" })}>Decline…</button></>;
+    if (r?.by === "manager") return <button onClick={() => delCall(`/goals/${g.id}/delete-withdraw`, {}, "Deletion request withdrawn.")}>Withdraw deletion request</button>;
+    return <button className="danger" onClick={() => setDel({ id: g.id, title: g.title, mode: "ask", text: "" })}>Delete…</button>;
+  };
   const agree = async (g: Goal) => {
     try {
       const r = await api.post<Goal & { note: string | null }>(`/goals/${g.id}/agree`);
@@ -116,6 +130,7 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
   };
   if (!data.data) return null;
   const overall = weightedProgress(data.data.goals);
+  const empFirst = data.data.name.split(" ")[0];
   return (
     <section className="card">
       <h2>{data.data.name}: goals and targets <small>{overall != null ? `${overall}% overall progress · ` : ""}progress is not a rating</small>
@@ -130,18 +145,36 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
                 ? (g.awaiting === "employee" ? <b className="newgoal">Back with the employee · you recommended {g.recommended_weight}</b>
                   : <b className="newgoal">{g.manager_reason ? "Resubmitted · waiting for you" : "New · waiting for you"}</b>)
                 : label(g.status)}</div></td>
-              <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}</td>
+              <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}
+                {g.delete_request?.by === "employee" && <div className="delnote">{g.delete_request.by_name} asks to delete this goal: “{g.delete_request.reason}”</div>}
+                {g.delete_request?.by === "manager" && <div className="delnote">Deletion requested · waiting for {empFirst} to agree</div>}
+                {!g.delete_request && g.delete_declined && <div className="small muted">Deletion declined: “{g.delete_declined}”</div>}</td>
               <td>{g.weight} weightage</td>
               <td className="small">{g.metric ? <>{g.metric.label}<div className="muted">{fmtValue(g.metric.start, g.metric.unit)} → {fmtValue(g.metric.target, g.metric.unit)}</div></> : <span className="muted">Not set</span>}</td>
               <td><Meter m={g.metric} color={typeColor(g.category)} /></td>
               <td className="nowrap">
-                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee"}
+                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee" || !!g.delete_request}
                   title={g.awaiting === "employee" ? "Waiting for the employee to review your recommendation and resubmit" : editing?.id === g.id ? "Finish or cancel Modify first" : undefined} onClick={() => agree(g)}>Agree goal</button>}{" "}
-                <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button></td>
+                <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button>{" "}{deleteControls(g)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {del && (
+        <div className="confirmbox">
+          <p className="small"><b>{del.mode === "ask" ? `Ask ${empFirst} to delete “${del.title}”.` : `Decline deleting “${del.title}”.`}</b>{" "}
+            {del.mode === "ask" ? "The goal is only deleted if they agree." : "They will see your comment."}</p>
+          <label className="grow">{del.mode === "ask" ? "Reason (required)" : "Comment (required)"}<input value={del.text} maxLength={300} autoFocus
+            placeholder={del.mode === "ask" ? "Why should this goal be deleted?" : "Why is it staying?"} onChange={(e) => setDel({ ...del, text: e.target.value })} /></label>
+          <div className="row right">
+            <button onClick={() => setDel(null)}>Cancel</button>
+            <button className="primary" disabled={del.text.trim().length < 3}
+              onClick={() => del.mode === "ask" ? delCall(`/goals/${del.id}/delete-request`, { reason: del.text.trim() }, "Asked the employee to delete this goal. It is deleted only if they agree.")
+                : delCall(`/goals/${del.id}/delete-decision`, { approve: false, comment: del.text.trim() }, "Declined. The employee sees your comment.")}>
+              {del.mode === "ask" ? "Send request" : "Decline"}</button>
+          </div>
+        </div>
+      )}
       {editing && (
         <div className="confirmbox">
           <p className="small"><b>{editing.draft ? "Recommend a weightage for" : "Modify the weightage of"} “{editing.title}”.</b> It is {editing.current} now. {editing.draft
@@ -209,7 +242,8 @@ function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number;
             <div key={r.user_id} className="revrow">
               <span className="revname">{r.name}</span>
               <span>{(r.goals_to_agree ?? 0) > 0 && <span className="chip amberchip" title="Goals this person proposed that wait for you to agree">{r.goals_to_agree} new goal{r.goals_to_agree === 1 ? "" : "s"} to agree</span>}
-                {!(r.goals_to_agree ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
+                {(r.delete_requests ?? 0) > 0 && <span className="chip bad" title="The employee asked to delete a goal; you approve or decline">{r.delete_requests} deletion request{r.delete_requests === 1 ? "" : "s"}</span>}
+                {!(r.goals_to_agree ?? 0) && !(r.delete_requests ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
               <span><span className="chip info">{label(r.stage)}</span></span>
               <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals{(r.goals_to_agree ?? 0) > 0 && <span className="navbadge inline">{r.goals_to_agree}</span>}</button>
               {r.appraisal_id ? <button onClick={() => setSelected(r.appraisal_id)}>Open</button> : <span />}
@@ -410,7 +444,7 @@ export default function App() {
   // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
   // ...and how many goals and appraisals wait for them in Team reviews (re-checked every minute and when the tab regains focus).
   const team = useLoad<Reviewee[]>(me.data?.capabilities.includes("manager") ? "/manager/reviewees" : null, [me.data?.id]);
-  const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
+  const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.delete_requests ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
   // Everyone: how many of my goals the manager changed or sent back, as a badge on My goals.
   const myGoals = useLoad<Goal[]>(me.data ? "/goals" : null, [me.data?.id]);
   const goalsNeedYou = (myGoals.data ?? []).filter(needsEmployee).length;

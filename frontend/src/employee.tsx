@@ -464,7 +464,7 @@ function GoalProgressBox({ goal, color, onSaved }: { goal: Goal; color: string; 
 }
 
 /** A goal that needs the employee: the manager changed its weightage (not yet acknowledged), or sent a proposed goal back for resubmission. */
-export const needsEmployee = (g: Goal) => !!g.manager_change || (g.awaiting === "employee" && (g.status === "draft" || g.status === "pending_approval"));
+export const needsEmployee = (g: Goal) => !!g.manager_change || g.delete_request?.by === "manager" || (g.awaiting === "employee" && (g.status === "draft" || g.status === "pending_approval"));
 
 export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: Nav; focus?: number; focusType?: string; n?: number; optional?: boolean; onChanged?: () => void }) {
   const goals = useLoad<Goal[]>("/goals");
@@ -506,6 +506,13 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
   const seen = async (g: Goal) => {
     try { await api.post(`/goals/${g.id}/change-seen`); goals.reload(); onChanged?.(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
+  // Deleting a goal needs your manager's approval; if your manager asks to delete one, you approve or decline it here.
+  const [delAsk, setDelAsk] = useState<{ id: number; text: string } | null>(null);
+  const [delNo, setDelNo] = useState<{ id: number; text: string } | null>(null);
+  const delCall = async (path: string, body: unknown, done: string) => {
+    try { await api.post(path, body); setMsg({ ok: true, text: done }); setDelAsk(null); setDelNo(null); goals.reload(); onChanged?.(); }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => {
     if (!goals.data || (!focus && !focusType)) return;
@@ -534,7 +541,8 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
               <span className="goaltoggle" aria-hidden>{isOpen ? "▾" : "▸"}</span>
               <span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span>
               {!isOpen && <span className="goalline grow">{g.success_criteria || g.title}</span>}
-              {needsEmployee(g) && <span className="attnflag" title="Your manager changed this goal">{g.awaiting === "employee" && !g.manager_change ? "Needs your resubmission" : "Changed by your manager"}</span>}
+              {needsEmployee(g) && <span className="attnflag" title="Your manager changed this goal">{g.delete_request?.by === "manager" ? "Manager asks to delete" : g.awaiting === "employee" && !g.manager_change ? "Needs your resubmission" : "Changed by your manager"}</span>}
+              {g.delete_request?.by === "employee" && <span className="chip grey" title={g.delete_request.reason ?? undefined}>Deletion requested · waiting for your manager</span>}
               {g.manager_change && <span className="chip amberchip" title={g.manager_change.reason}>Manager changed weightage {g.manager_change.from} → {g.manager_change.to}</span>}
               <span className={`itemweight${isOpen ? " grow" : ""}`}><b>{g.weight}</b> weightage</span>
               {draft ? <>{g.awaiting === "employee"
@@ -550,6 +558,29 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
                 <div className="row"><button onClick={() => seen(g)}>Got it</button></div>
               </div>
             )}
+            {g.delete_request?.by === "manager" && (
+              <div className="recbox">
+                <p><b>Your manager asks to delete this goal.</b></p>
+                <p className="small">Reason: “{g.delete_request.reason}”</p>
+                <div className="row">
+                  <button className="danger solid" onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: true }, `Deleted “${g.success_criteria || g.title}”.`)}>Agree to delete</button>
+                  <button onClick={() => setDelNo({ id: g.id, text: "" })}>Keep this goal…</button>
+                </div>
+                {delNo?.id === g.id && (
+                  <div className="row">
+                    <input className="grow" value={delNo.text} maxLength={300} autoFocus placeholder="Why should it stay? (required)" onChange={(e) => setDelNo({ id: g.id, text: e.target.value })} />
+                    <button className="primary" disabled={delNo.text.trim().length < 3}
+                      onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: false, comment: delNo.text.trim() }, "Declined. Your manager sees your comment.")}>Send</button>
+                    <button onClick={() => setDelNo(null)}>Cancel</button>
+                  </div>
+                )}
+              </div>
+            )}
+            {g.delete_request?.by === "employee" && (
+              <p className="small"><b>You asked to delete this goal</b> (“{g.delete_request.reason}”). It is deleted only if your manager agrees.{" "}
+                <button className="linkbtn small" onClick={() => delCall(`/goals/${g.id}/delete-withdraw`, {}, "Deletion request withdrawn.")}>Withdraw</button></p>
+            )}
+            {!g.delete_request && g.delete_declined && <p className="small muted">Deletion was declined: “{g.delete_declined}”</p>}
             {draft && g.awaiting === "employee" && (
               <div className="recbox">
                 <p><b>Your manager sent this goal back.</b> Recommended weightage: <b>{g.recommended_weight}</b> (you proposed {g.weight}).</p>
@@ -581,6 +612,14 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
                 ))}
               </div>
             </div>
+            {!g.delete_request && !draft && (delAsk?.id === g.id ? (
+              <div className="row">
+                <input className="grow" value={delAsk.text} maxLength={300} autoFocus placeholder="Why should this goal be deleted? (required)" onChange={(e) => setDelAsk({ id: g.id, text: e.target.value })} />
+                <button className="primary" disabled={delAsk.text.trim().length < 3}
+                  onClick={() => delCall(`/goals/${g.id}/delete-request`, { reason: delAsk.text.trim() }, "Asked your manager to delete this goal. It is deleted only if they agree.")}>Ask my manager to delete</button>
+                <button onClick={() => setDelAsk(null)}>Cancel</button>
+              </div>
+            ) : <button className="linkbtn small danger" onClick={() => setDelAsk({ id: g.id, text: "" })}>Delete goal…</button>)}
             </>}
           </section>
     );

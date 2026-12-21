@@ -61,6 +61,7 @@ export type Goal = {
   id: number; title: string; category: string; weight: number; status: string; success_criteria: string;
   linked_jira: number; linked_jira_done: number; linked_jira_approved?: number; weightage_limit?: number; coverage: string; metric: Metric | null;
   awaiting?: string; recommended_weight?: number | null; manager_reason?: string | null;
+  delete_request?: { by: "employee" | "manager"; by_name: string; reason: string | null; at: string | null } | null; delete_declined?: string | null;
   manager_change?: { from: number; to: number; reason: string; at: string } | null;
 };
 export type Issue = {
@@ -109,4 +110,4 @@ export type HrRecord = {
 };
 export type HrDoc = { slug: string; title: string; category: string; updated: string | null; summary: string; body?: string };
 export type Activity = { at: string; action: string; text: string; goal: string | null };
-export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number };
+export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number };

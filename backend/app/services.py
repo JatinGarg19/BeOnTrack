@@ -75,6 +75,7 @@ def _goal_out(db: Session, goal: Goal) -> dict:
             "success_criteria": goal.success_criteria, "linked_jira": jira, "linked_jira_done": done, "linked_jira_approved": approved,
             "coverage": coverage, "metric": metric_out(goal), "weightage_limit": MAX_TOTAL_WEIGHTAGE,
             "awaiting": goal.awaiting or "manager", "recommended_weight": goal.recommended_weight, "manager_reason": goal.manager_reason,
+            "delete_request": _delete_request_out(db, goal), "delete_declined": goal.delete_response if not goal.delete_requested_by else None,
             "manager_change": ({"from": goal.modified_from, "to": goal.weight, "reason": goal.modified_reason, "at": goal.modified_at.isoformat()}
                                if goal.modified_at and not goal.modified_ack else None)}
 
@@ -151,6 +152,86 @@ def remove_draft_goal(db: Session, caller: Caller, goal_id: int) -> None:
     audit.record(db, caller.id, "goal.remove_draft", "goal", goal.id, title=goal.title)
     db.delete(goal)
     db.commit()
+
+
+def _delete_request_out(db: Session, goal: Goal) -> dict | None:
+    if not goal.delete_requested_by:
+        return None
+    who = db.get(User, goal.delete_requested_by)
+    return {"by": "employee" if goal.delete_requested_by == goal.owner_id else "manager", "by_name": who.name if who else "",
+            "reason": goal.delete_reason, "at": goal.delete_requested_at.isoformat() if goal.delete_requested_at else None}
+
+
+def _remove_goal_rows(db: Session, goal: Goal) -> None:
+    """Deletes the goal and what hangs off it. A goal that is part of a submitted self-appraisal cannot go: that record is locked."""
+    locked = db.scalar(select(func.count()).select_from(AppraisalClaim).join(SelfAppraisal, SelfAppraisal.id == AppraisalClaim.appraisal_id)
+                       .where(AppraisalClaim.goal_id == goal.id, SelfAppraisal.status == "submitted")) or 0
+    if locked:
+        raise HTTPException(409, "This goal is part of a submitted self-appraisal, so it cannot be deleted.")
+    db.query(AppraisalClaim).filter(AppraisalClaim.goal_id == goal.id).delete()
+    db.query(GoalJiraLink).filter(GoalJiraLink.goal_id == goal.id).delete()
+    db.query(GoalProgress).filter(GoalProgress.goal_id == goal.id).delete()
+    for model in (LearningPlan, LearningQuiz, LearningCards, LearningPractice):
+        db.query(model).filter(model.goal_id == goal.id).delete()
+    db.delete(goal)
+
+
+def request_goal_deletion(db: Session, caller: Caller, goal_id: int, reason: str) -> dict:
+    """The employee asks their manager to delete a goal, or the manager asks the employee. Nothing is deleted until the other side agrees."""
+    goal = visible_goal(db, caller, goal_id)
+    is_owner, is_manager = goal.owner_id == caller.id, goal.owner_id in caller.report_ids
+    if not (is_owner or is_manager):
+        raise HTTPException(403, "Only the goal's owner or their manager can ask to delete it")
+    cycles.require_open_id(db, goal.cycle_id)
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(422, "Give a reason for deleting this goal")
+    try:
+        reason = check_input(reason)[:300]
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if goal.delete_requested_by:
+        raise HTTPException(409, "A deletion request is already waiting for an answer")
+    goal.delete_requested_by, goal.delete_reason, goal.delete_requested_at, goal.delete_response = caller.id, reason, clock.now(), None
+    audit.record(db, caller.id, "goal.delete_request", "goal", goal.id, title=goal.title, by="employee" if is_owner else "manager", reason=reason,
+                 owner_id=goal.owner_id)
+    db.commit()
+    return _goal_out(db, goal)
+
+
+def decide_goal_deletion(db: Session, caller: Caller, goal_id: int, approve: bool, comment: str | None) -> dict:
+    """The other side answers a deletion request: approve (the goal and its evidence are deleted) or decline (with a comment)."""
+    goal = visible_goal(db, caller, goal_id)
+    if not goal.delete_requested_by:
+        raise HTTPException(409, "No deletion request is waiting")
+    asked_by_owner = goal.delete_requested_by == goal.owner_id
+    may_decide = (goal.owner_id in caller.report_ids) if asked_by_owner else (goal.owner_id == caller.id)
+    if not may_decide:
+        raise HTTPException(403, "The other side decides: the manager answers the employee's request, and the employee answers the manager's")
+    comment = (comment or "").strip()[:300] or None
+    if approve:
+        cycles.require_open_id(db, goal.cycle_id)
+        title, gid = goal.title, goal.id
+        _remove_goal_rows(db, goal)
+        audit.record(db, caller.id, "goal.delete_approve", "goal", gid, title=title, owner_id=goal.owner_id, comment=comment)
+        db.commit()
+        return {"deleted": gid}
+    if not comment or len(comment) < 3:
+        raise HTTPException(422, "Say why you are declining, so the other side knows")
+    goal.delete_requested_by, goal.delete_reason, goal.delete_requested_at, goal.delete_response = None, None, None, comment
+    audit.record(db, caller.id, "goal.delete_decline", "goal", goal.id, title=goal.title, comment=comment, owner_id=goal.owner_id)
+    db.commit()
+    return _goal_out(db, goal)
+
+
+def withdraw_goal_deletion(db: Session, caller: Caller, goal_id: int) -> dict:
+    goal = visible_goal(db, caller, goal_id)
+    if goal.delete_requested_by != caller.id:
+        raise HTTPException(409, "You have no deletion request on this goal to withdraw")
+    goal.delete_requested_by, goal.delete_reason, goal.delete_requested_at = None, None, None
+    audit.record(db, caller.id, "goal.delete_withdraw", "goal", goal.id, title=goal.title)
+    db.commit()
+    return _goal_out(db, goal)
 
 
 def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, reason: str) -> dict:
@@ -815,6 +896,10 @@ _ACTIVITY = {
     "goal.remove_draft": lambda d: f"Removed a draft goal: {d.get('title', '')}",
     "goal.agree": lambda d: f"Agreed a goal for {d.get('employee')}: {d.get('title')}",
     "goal.weightage": lambda d: f"Weightage of {d.get('title', 'a goal')} changed from {d.get('before')} to {d.get('after')}: {d.get('reason', '')}",
+    "goal.delete_request": lambda d: f"Asked to delete {d.get('title', 'a goal')}: {d.get('reason', '')}",
+    "goal.delete_approve": lambda d: f"Agreed to delete {d.get('title', 'a goal')}",
+    "goal.delete_decline": lambda d: f"Declined to delete {d.get('title', 'a goal')}: {d.get('comment', '')}",
+    "goal.delete_withdraw": lambda d: f"Withdrew the request to delete {d.get('title', 'a goal')}",
     "goal.change_seen": lambda d: f"Saw the manager's weightage change on {d.get('title', 'a goal')}",
     "goal.recommend": lambda d: f"Recommended weightage {d.get('after')} (was {d.get('before')}) for {d.get('title', 'a goal')}: {d.get('reason', '')}",
     "goal.resubmit": lambda d: f"Resubmitted {d.get('title', 'a goal')} with weightage {d.get('after')} (was {d.get('before')})",
@@ -882,8 +967,10 @@ def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
         with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
                                                                                Goal.awaiting == "employee")) or 0
         out.append({"user_id": u.id, "name": u.name, "stage": stage, "appraisal_id": ap.id if ap and ap.status == "submitted" else None,
-                    "goals_to_agree": to_agree, "goals_with_employee": with_employee})  # goals the person proposed that wait for the manager
-    out.sort(key=lambda r: (-(r["goals_to_agree"] + (r["stage"] == "submitted")), r["name"]))  # people who need you first
+                    "goals_to_agree": to_agree, "goals_with_employee": with_employee,
+                    "delete_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+                                                                                              Goal.delete_requested_by == u.id)) or 0})  # goals the person proposed that wait for the manager
+    out.sort(key=lambda r: (-(r["goals_to_agree"] + r["delete_requests"] + (r["stage"] == "submitted")), r["name"]))  # people who need you first
     return out
 
 

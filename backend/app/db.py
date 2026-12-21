@@ -64,7 +64,8 @@ def ensure_schema() -> None:
                 conn.execute(text(f"ALTER TABLE goal_jira_links ADD COLUMN {name} {sql_type}"))
     goal_cols = {c["name"] for c in inspect(eng).get_columns("goals")}
     for name, sql_type in {"awaiting": "VARCHAR(10) DEFAULT 'manager'", "recommended_weight": "INTEGER", "manager_reason": "VARCHAR(300)",
-                                 "modified_from": "INTEGER", "modified_reason": "VARCHAR(300)", "modified_at": "TIMESTAMP", "modified_ack": "BOOLEAN DEFAULT FALSE"}.items():
+                                 "modified_from": "INTEGER", "modified_reason": "VARCHAR(300)", "modified_at": "TIMESTAMP", "modified_ack": "BOOLEAN DEFAULT FALSE",
+                                 "delete_requested_by": "INTEGER", "delete_reason": "VARCHAR(300)", "delete_requested_at": "TIMESTAMP", "delete_response": "VARCHAR(300)"}.items():
         if name not in goal_cols:
             with eng.begin() as conn:
                 conn.execute(text(f"ALTER TABLE goals ADD COLUMN {name} {sql_type}"))

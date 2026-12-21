@@ -185,6 +185,30 @@ def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(c
     return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
 
 
+class DeleteAskIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class DeleteDecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/goals/{goal_id}/delete-request")
+def goal_delete_request(goal_id: int, body: DeleteAskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.request_goal_deletion(db, caller, goal_id, body.reason)
+
+
+@router.post("/goals/{goal_id}/delete-decision")
+def goal_delete_decision(goal_id: int, body: DeleteDecisionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.decide_goal_deletion(db, caller, goal_id, body.approve, body.comment)
+
+
+@router.post("/goals/{goal_id}/delete-withdraw")
+def goal_delete_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.withdraw_goal_deletion(db, caller, goal_id)
+
+
 @router.post("/goals/{goal_id}/change-seen")
 def goal_change_seen(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.acknowledge_goal_change(db, caller, goal_id)
