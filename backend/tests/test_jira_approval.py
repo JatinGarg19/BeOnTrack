@@ -74,3 +74,16 @@ def test_only_the_direct_manager_can_review_and_the_cap_holds(client):
     over = client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved", "weightage": 100})
     assert over.status_code == 422 and "at most 80%" in over.json()["detail"] or "up to 80%" in over.json()["detail"]
     assert client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "maybe"}).status_code == 422
+
+
+def test_review_reminder_points_at_the_submitted_appraisal(client):
+    login(client, "manager.demo")
+    box = client.get("/api/reminders").json()
+    rem = next(r for r in box["received"] if r["topic"] == "review_appraisal")
+    assert "Priya Demo" in [a["name"] for a in rem["appraisals"]]  # every report whose appraisal is waiting gets a button
+    # the id it carries is the one Team reviews opens
+    reviewees = client.get("/api/manager/reviewees").json()
+    assert all(a["appraisal_id"] in [r["appraisal_id"] for r in reviewees] for a in rem["appraisals"])
+    assert all(r["appraisals"] == [] for r in box["received"] if r["topic"] != "review_appraisal")
+    login(client, "hr.demo")  # the sender sees no button on their own sent copy
+    assert all(r["appraisals"] == [] for r in client.get("/api/reminders").json()["sent"])

@@ -19,12 +19,16 @@ docker compose up --build
 Open http://localhost:8080 and sign in as a demo user. The backend seeds the demo data on first start.
 
 ## Demo users (DEMO_MODE=true only, no passwords)
+The local database holds a small organisation (loaded by `python -m app.reorg --apply`, see the handbook):
+
 | User | Role | Sees |
 |---|---|---|
-| employee.demo | Employee | Own goals, evidence and appraisal |
-| manager.demo | Manager of Employee, Priya, Kai, Sam and Leo Demo | Submitted appraisals of direct reports |
-| hr.demo | HR | Cycle workflow counts; teams under 5 people hidden |
-| executive.demo | Senior management | Company-level aggregates only |
+| anshul.demo | Manager of Amit and Harpreet | Their goals, appraisals after submission, and the Jira issues they link (approve or re-rate) |
+| amit.demo | Employee (Jira account acc-employee) | Own goals, evidence and appraisal |
+| harpreet.demo | Employee (Jira account acc-kai) | Own goals, evidence and appraisal |
+| prerna.demo | HR | Cycle workflow counts; teams under 5 people hidden; organisation; profile requests |
+
+`python -m app.seed --reset` (and the automated tests) still create the larger original demo (employee.demo, manager.demo, hr.demo, executive.demo and about 60 others). The previous data of the local database is kept in `bak_<date>_<table>` tables.
 
 ## Configuration (`.env`)
 | Variable | Purpose |

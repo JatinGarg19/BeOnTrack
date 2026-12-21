@@ -68,6 +68,8 @@ Screenshots are in [`docs/screens`](screens) and are re-taken with `node scripts
 
 Everyone is an employee first: every role has Home, My goals, Jira evidence, Self-appraisal, Learning guide and Reminders. Extra menus depend on the role.
 
+> **Which demo users exist:** the local database was reorganised on 21 December 2026 into four people: Anshul Demo (manager, `anshul.demo`), Amit Demo and Harpreet Demo (his reports, Jira accounts acc-employee and acc-kai) and Prerna Demo (HR, `prerna.demo`, outside the reporting line so not drawn on the organisation chart). There is no executive. The table below describes the roles using the original names (`employee.demo`, `manager.demo`, `hr.demo`, `executive.demo`), which `python -m app.seed --reset` and the automated tests still create. See [Reorganising the local database](#reorganising-the-local-database).
+
 | Role (demo user) | Extra menus | Can see | Cannot see |
 |---|---|---|---|
 | Employee (`employee.demo`) | none | Own goals, evidence, appraisal, learning material, reminders | Anyone else's data |
@@ -454,6 +456,9 @@ node scripts/mockups/shoot.mjs docs/screens
 - If the employee later changes a link's goal, role or weightage, it goes back to Pending (a note-only edit keeps the approval). Auto-links are Pending until approved.
 - **On the employee's side:** the Manager status column on Jira evidence, the chip and re-rated weightage on My goals and Self-appraisal, "N approved by your manager" on Home, and a Home reminder when changes were requested. Endpoints: `GET /api/manager/jira-links`, `POST /api/manager/jira-links/{id}/review`. Columns on `goal_jira_links`: `approval_status`, `employee_weightage`, `manager_comment`, `approved_by`, `approved_at`.
 - Approval does not block submitting the self-appraisal; it shows the manager's view of the evidence.
+
+### Reorganising the local database
+`python -m app.reorg` shows the plan; `python -m app.reorg --apply [--tag NAME]` does it. It (1) copies every table into `bak_<tag>_<table>` (the tag defaults to today's date, e.g. `bak_20261221_users`) and, for SQLite, copies the database file to `beontrack.before-reorg-<tag>.db`; (2) empties people, goals, Jira links, appraisals, reviews, reminders, audit log, learning data and profile requests, keeping goal types, the review cycle and the Jira snapshots (CONN); (3) creates the four people above. Goals, links and appraisals start empty, so the employees add goals, the manager agrees them, and Jira issues then link to them as usual. To restore the old data, copy the backup tables back over the live ones (or restore the `.db` copy). Stop the backend first.
 
 ## 13. Switching to the real Claude model (new API key)
 

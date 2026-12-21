@@ -5,7 +5,7 @@ import { api, type Activity, type Appraisal, type Coach, type Cycle, type Goal, 
 import { Legend, Ring, SERIES, TRACK, fmtValue, tint, useCountUp, weightedProgress } from "./charts";
 import { PageHead, day, daysBetween, fullDay, label, longDay, stamp, statusChip, useLoad } from "./ui";
 
-export type Nav = (tab: string, opts?: { issue?: string; goal?: number; type?: string }) => void;
+export type Nav = (tab: string, opts?: { issue?: string; goal?: number; type?: string; appraisal?: number }) => void;
 export type Jira = { data: JiraResult | null; busy: boolean; error: string | null; refresh: (jql?: string) => Promise<void> };
 
 const ROLES = ["owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"];
@@ -994,10 +994,10 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
       {hasWork && <section className="card">
         <div className="row">
           <h2>Your self-appraisal <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
-          {!locked && <div className="right row">
+          {!locked && <div className="ap-actions">
             <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0}>
               {busy === "all" ? "Drafting…" : ap ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
-            {ap && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit self-appraisal"}</button>}
+            {ap && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
           </div>}
         </div>
         <p className="muted small">Laid out like My goals. The AI describes each linked Jira issue from its summary, status, your role and note, and the Jira comments (never the Jira description text); the first visit drafts it for you. Edit any line in your own words; the appraisal is drafted from them.</p>
