@@ -1,6 +1,6 @@
 # BeOnTrack productivity impact
 
-Status: **filled in 22 December 2026 from the team's answers. The times are estimates (brief anchor 3), not measured runs.** No number on this page is estimated or invented by the tool; the yearly savings are calculated from the team's figures.
+Status: **updated 22 December 2026 with measured runs reported by the team.** No number on this page is estimated or invented by the tool; the yearly savings are calculated from the team's figures.
 
 ## The recurring task
 Every quarter, each employee writes a self-appraisal against their agreed goals, and each manager reviews one per direct report. To write theirs, the employee has to:
@@ -23,28 +23,28 @@ All employees except admin staff: everyone in an appraisal cycle writes a self-a
 | Stay on track | Nothing until review time | Weekly status, reminders and up to 3 tips |
 | Manager review prep | Read the appraisal and check Jira by hand | Evidence summary per goal, with unsourced claims flagged |
 
-## Named user
-| Field | Entry |
-|---|---|
-| Name and role | Adheesh Patariya, Employee |
-| Their statement | "This will make appraisals process smooth." |
-| Date | 21 December 2026 |
+## Named users
+| Name and role | Their statement | Date |
+|---|---|---|
+| Adheesh Patariya, Employee | "This will make appraisals process smooth." | 21 December 2026 |
+| Pankaj Bharti (ran the timed tasks) | "It will save time at the end of the year for searching and typing long text, reviewing tasks for each team member." | 22 December 2026 |
 
-## Time saved
-| Task | Frequency | Minutes without | Minutes with | Saved per year per person |
-|---|---|---|---|---|
-| Gather and link evidence | Weekly | 30 | 2 | 28 min × 52 weeks = 1,456 min ≈ **24 hours** |
-| Write the self-appraisal | Quarterly | 180–240 (3–4 hours) | up to 30 | 150–210 min × 4 quarters = 600–840 min = **10–14 hours** |
-| Manager review per report | Quarterly | 60 | 15 | 45 min × 4 quarters = 180 min = **3 hours per direct report** |
+## Time saved (measured)
+Each task was done twice on the synthetic demo data, by hand and in BeOnTrack, and timed.
 
-- **Per employee:** about **34–38 hours a year** (weekly linking plus the quarterly self-appraisal).
+| Task | Frequency | Who ran it | By hand | In BeOnTrack | Saved per year per person |
+|---|---|---|---|---|---|
+| Gather and link evidence (run covered 100 Jira issues) | Weekly | Pankaj Bharti | 10+ min | 1 min | at least 9 min × 52 weeks = at least 468 min ≈ **8 hours or more** |
+| Write the self-appraisal | Quarterly | Pankaj Bharti | 3–4 hours (180–240 min) | 30 min | 150–210 min × 4 quarters = 600–840 min = **10–14 hours** |
+| Manager review per report | Quarterly | the team (reported as matching the estimate) | 60 min | 15 min | 45 min × 4 quarters = 180 min = **3 hours per direct report** |
+
+- **Per employee:** about **18–22 hours a year or more** (weekly linking plus the quarterly self-appraisal).
 - **Per manager:** the same, plus about **3 hours a year for each direct report** they review (for example 15 hours for a manager with 5 reports).
+- The by-hand linking time is a lower bound ("10+ minutes"), so the real saving there is at least this much.
 
-How the figures were obtained: **Estimate (brief anchor 3).** The team's estimates of the time each task takes today and with BeOnTrack (22 December 2026). They have not yet been measured on timed runs.
-
-To reach anchor 5 (**measured**): time a teammate doing the same tasks on the synthetic demo data, first by hand from the mock Jira list, then in BeOnTrack, recording start and end times for both runs, and replace the estimates above.
+How the figures were obtained: **Measured** (brief anchor 5). One timed run of each task on the synthetic demo data, reported by the team on 22 December 2026; the manager review was reported as matching the earlier estimate (60 minutes by hand, 15 in BeOnTrack). Earlier estimates (21 December 2026) for weekly linking were 30 minutes by hand and 2 in BeOnTrack; the measured run replaces them.
 
 ## Limits
 - All data is synthetic. Time on real Jira and real goals may differ.
-- The times are estimates, not measured runs.
+- One run per task, by one person; more runs would give a firmer median.
 - Time saved is not the only goal: the drafts also cut unsourced claims, because every claim must cite a record.

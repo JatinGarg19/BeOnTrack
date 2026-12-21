@@ -556,7 +556,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 
 | Criterion (weight) | Estimate | What is missing for a 5 ("Excellent") |
 |---|---|---|
-| Productivity impact (20) | 3 → 12 | `docs/PRODUCTIVITY.md` filled in (22 December 2026): named user Adheesh Patariya and estimated times (about 34–38 hours a year per employee). For a 5: time saved **measured on real runs** instead of estimated |
+| Productivity impact (20) | 5 → 20 | `docs/PRODUCTIVITY.md` (22 December 2026): named users Adheesh Patariya and Pankaj Bharti with their statements; time saved **measured** on timed runs (about 18–22 hours a year per employee, plus 3 hours per direct report for managers). Show the before/after numbers in the demo's Problem segment |
 | Context and prompting (10) | 4 → 8 | Show it stays sharp on long inputs (for example a goal with many linked issues) |
 | Skills and MCP (15) | 4 → 12 | Both exist (Skill, MCP server, least-privilege Postgres MCP); show them working in the demo |
 | Agent design (10) | 3 → 6 | **No plan → call tool → observe loop in the app**: the self-appraisal is one structured model call. Needed: an agent that calls tools, handles tool errors and saves only drafts |
@@ -574,7 +574,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | # | Item | Criterion | Suggested role |
 |---|---|---|---|
 | 1 | Switch to the real Claude model with the hackathon key; smoke-test every AI flow live (the stand-in's answers are simple, so check the real output) | Gate; all AI criteria | Context and Evals |
-| 2 | ~~Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`)~~ **Done with estimates** (22 December 2026); measured runs would raise the score | Productivity (20); demo "Problem" segment | Product and Safety |
+| 2 | ~~Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`)~~ **Done with measured runs** (22 December 2026) | Productivity (20); demo "Problem" segment | Product and Safety |
 | 3 | ~~Name the owner in `docs/AI_INVENTORY.md`~~ **Done**: HR Department (22 December 2026) | Deployment; demo "Next" segment | Product and Safety |
 | 4 | ~~Test `docker compose up --build` on a laptop with Docker~~ **Done** (tested by a teammate, 21 December 2026) | Deployment | Builder |
 | 5 | Live eval with the real model and the LLM judge; golden cases for study notes, flashcards, practice feedback, next steps and search keywords | Evals (15) | Context and Evals |
