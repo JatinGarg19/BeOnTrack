@@ -563,7 +563,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | Grounding and RAG (10) | 4 → 8 | "Says it doesn't know when retrieval misses": Ask the guide labels general knowledge but never says plainly "this is not in the library" |
 | Evals and tracing (15) | 4 → 12 | An LLM-judge run (`evals/judge.py` exists, unused), a live run on the real model, golden cases for the 21 December Learning guide tools |
 | Security and guardrails (15) | 5 → 15 | Met: planted injection blocked, output filter, five entry points covered |
-| Deployment and handover (5) | 3 → 3 | Docker one-command start **never tested** (Docker is not installed on the build laptop); **owner name blank** in the AI inventory card |
+| Deployment and handover (5) | 3 → 3 | Docker one-command start tested by a teammate (21 December 2026); **owner name blank** in the AI inventory card |
 | Bonus (+5) | 0 | Claude API and a local model switchable by configuration. Not claimed (team decision, 19 December 2026) |
 | **Total** | **≈ 76 / 100** | |
 
@@ -576,7 +576,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | 1 | Switch to the real Claude model with the hackathon key; smoke-test every AI flow live (the stand-in's answers are simple, so check the real output) | Gate; all AI criteria | Context and Evals |
 | 2 | Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`) | Productivity (20); demo "Problem" segment | Product and Safety |
 | 3 | Name the owner in `docs/AI_INVENTORY.md` | Deployment; demo "Next" segment | Product and Safety |
-| 4 | Test `docker compose up --build` on a laptop with Docker | Deployment | Builder |
+| 4 | ~~Test `docker compose up --build` on a laptop with Docker~~ **Done** (tested by a teammate, 21 December 2026) | Deployment | Builder |
 | 5 | Live eval with the real model and the LLM judge; golden cases for study notes, flashcards, practice feedback, next steps and search keywords | Evals (15) | Context and Evals |
 | 6 | Rehearse the demo against blueprint section 16; restore CONN-115 (linked and reopened) before the run | Demo | Everyone |
 | 7 | Confirm with the organizers: the private personal GitHub repo, evals based on answers recorded in Claude Code, the code-freeze time | Gates | Product and Safety |
