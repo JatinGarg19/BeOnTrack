@@ -158,7 +158,7 @@ export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | n
       {/* Stay on track | this week's work with a vertical cycle timeline, so both columns end at about the same height */}
       <div className="grid homeb">
         <CoachCard go={go} today={cycle?.today} />
-        <div className="sidecol"><div className="sideinner">{weekCard}{cycle && <Timeline cycle={cycle} vertical />}</div></div>
+        <div className="sidecol"><div className="sideinner">{weekCard}{cycle && <Timeline cycle={cycle} vertical goals={g} ap={ap ?? null} />}</div></div>
       </div>
     </>
   );
@@ -273,10 +273,10 @@ function GoalBand({ goals, loaded, go, optional }: { goals: Goal[]; loaded: bool
       <div className="goalrows">
         {types.map((t) => (
           <button key={t.key} className="goalrow" onClick={() => go("goals", { type: t.key })}
-            title={t.goals.length ? t.goals.map((g) => `• ${g.metric?.label ?? g.title}: ${g.metric ? `${g.metric.pct}%` : "no target"} (${g.weight} pts)`).join("\n") : "No agreed goals of this type yet"}
-            aria-label={`${t.label}. ${t.weight} points. ${t.pct == null ? "No measured progress yet" : `${t.pct}% of target`}. Open in My goals`}>
+            title={t.goals.length ? t.goals.map((g) => `• ${g.metric?.label ?? g.title}: ${g.metric ? `${g.metric.pct}%` : "no target"} (${g.weight} weightage)`).join("\n") : "No agreed goals of this type yet"}
+            aria-label={`${t.label}. ${t.weight} weightage. ${t.pct == null ? "No measured progress yet" : `${t.pct}% of target`}. Open in My goals`}>
             <span className="gtype"><i style={{ background: typeColor(t.label) }} />{t.label}</span>
-            <span className="gweight">{t.weight}<small> pts</small></span>
+            <span className="gweight">{t.weight}<small> weightage</small></span>
             <span className="gbar">
               {t.weight > 0
                 ? <span className="gtrack" style={{ width: `${(100 * t.weight) / maxWeight}%` }}>
@@ -367,21 +367,38 @@ export function Meter({ m, color }: { m: Goal["metric"]; color: string }) {
   );
 }
 
-function Timeline({ cycle, vertical }: { cycle: Cycle; vertical?: boolean }) {
+/** How far the person is on each milestone: from their own goals, activity and appraisal, not from the calendar.
+ *  Returns 0-100, or null for a milestone this screen does not know (then the calendar is used). */
+function milestoneProgress(label: string, goals: Goal[], ap: Appraisal | null): number | null {
+  const agreedGoals = goals.filter(isAgreed);
+  switch (label.toLowerCase()) {
+    case "goals agreed": return agreedGoals.length === 0 ? (goals.length > 0 ? 40 : 0) : goals.length > agreedGoals.length ? 70 : 100;
+    case "check-in": return agreedGoals.some((x) => x.metric?.recorded || x.linked_jira > 0) ? 100 : 0;
+    case "self-appraisal": return !ap ? 0 : ap.status === "submitted" ? 100 : 50;
+    case "manager review": return ap && ["reviewed", "acknowledged"].includes(ap.status) ? 100 : 0;
+    case "acknowledge": return ap?.status === "acknowledged" ? 100 : 0;
+    default: return null;
+  }
+}
+
+function Timeline({ cycle, vertical, goals, ap }: { cycle: Cycle; vertical?: boolean; goals: Goal[]; ap: Appraisal | null }) {
   return (
     <section className="card">
-      <h2>Cycle timeline <small>Set by HR for {cycle.code.replace("-", " ")}</small></h2>
+      <h2>Cycle timeline <small>Dates set by HR for {cycle.code.replace("-", " ")} · bars show your progress</small></h2>
       <div className={`timeline${vertical ? " vertical" : ""}`}>
         {cycle.milestones.map((m) => {
           const end = m.end ?? m.date;
-          const done = daysBetween(end, cycle.today) > 0;
+          const late = daysBetween(end, cycle.today) > 0;      // the date has passed
           const started = daysBetween(m.date, cycle.today) >= 0;
-          const pct = done ? 100 : started ? Math.max(8, Math.round((100 * daysBetween(m.date, cycle.today)) / Math.max(1, daysBetween(m.date, end)))) : 0;
+          const mine = milestoneProgress(m.label, goals, ap);
+          const pct = mine ?? (late ? 100 : started ? Math.max(8, Math.round((100 * daysBetween(m.date, cycle.today)) / Math.max(1, daysBetween(m.date, end)))) : 0);
+          const done = pct >= 100;
           return (
             <div key={m.label} className="milestone">
               <div className="bar"><i className={done ? "done" : "now"} style={{ width: `${pct}%` }} /></div>
               <b>{m.label}</b>
-              <span className="muted small">{m.by ? "by " : ""}{day(m.date)}{m.end ? ` – ${day(m.end)}` : ""}</span>
+              <span className="muted small">{m.by ? "by " : ""}{day(m.date)}{m.end ? ` – ${day(m.end)}` : ""}
+                {mine != null && <> · {done ? "Done" : pct > 0 ? "In progress" : late ? "Overdue" : "Not started"}</>}</span>
             </div>
           );
         })}
@@ -469,6 +486,18 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
   }, [focus, focusType, n, !!goals.data, !!types.data]);
   // Goals start closed; the arrow on a goal (or Expand all) opens it. Opening a goal from Home opens that goal (or every goal of that type).
   const [open, setOpen] = useState<Set<number>>(new Set());
+  // Proposed goals the manager sent back: the employee reviews the recommended weightage and resubmits.
+  const [resub, setResub] = useState<Record<number, string>>({});
+  const resubmit = async (g: Goal) => {
+    try {
+      await api.post(`/goals/${g.id}/resubmit`, { weight: Number(resub[g.id] ?? g.recommended_weight ?? g.weight) });
+      setMsg({ ok: true, text: `Resubmitted “${g.success_criteria || g.title}” to your manager with weightage ${resub[g.id] ?? g.recommended_weight ?? g.weight}.` });
+      goals.reload();
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  const seen = async (g: Goal) => {
+    try { await api.post(`/goals/${g.id}/change-seen`); goals.reload(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => {
     if (!goals.data || (!focus && !focusType)) return;
@@ -495,11 +524,32 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
               <span className="goaltoggle" aria-hidden>{isOpen ? "▾" : "▸"}</span>
               <span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span>
               {!isOpen && <span className="goalline grow">{g.success_criteria || g.title}</span>}
-              <span className={`itemweight${isOpen ? " grow" : ""}`}><b>{g.weight}</b> pts</span>
-              {draft ? <><span className="chip grey">Proposed · waiting for your manager</span><button className="linkbtn small" onClick={(e) => { e.stopPropagation(); removeDraft(g); }}>Remove draft</button></>
+              {g.manager_change && <span className="chip amberchip" title={g.manager_change.reason}>Manager changed weightage {g.manager_change.from} → {g.manager_change.to}</span>}
+              <span className={`itemweight${isOpen ? " grow" : ""}`}><b>{g.weight}</b> weightage</span>
+              {draft ? <>{g.awaiting === "employee"
+                  ? <span className="chip amberchip">Your manager recommends {g.recommended_weight} weightage · review</span>
+                  : <span className="chip grey">{g.manager_reason ? "Resubmitted · waiting for your manager" : "Proposed · waiting for your manager"}</span>}<button className="linkbtn small" onClick={(e) => { e.stopPropagation(); removeDraft(g); }}>Remove draft</button></>
                 : <>{coverageChip(g.coverage)} {goalChip(g.status)}</>}
             </div>
             {isOpen && <>
+            {g.manager_change && (
+              <div className="recbox">
+                <p><b>Your manager changed this goal's weightage</b> from {g.manager_change.from} to {g.manager_change.to}.</p>
+                <p className="small">Reason: “{g.manager_change.reason}”</p>
+                <div className="row"><button onClick={() => seen(g)}>Got it</button></div>
+              </div>
+            )}
+            {draft && g.awaiting === "employee" && (
+              <div className="recbox">
+                <p><b>Your manager sent this goal back.</b> Recommended weightage: <b>{g.recommended_weight}</b> (you proposed {g.weight}).</p>
+                {g.manager_reason && <p className="small">Reason: “{g.manager_reason}”</p>}
+                <div className="row">
+                  <label>Resubmit with weightage <input type="number" min={0} max={100} style={{ width: 90 }} value={resub[g.id] ?? String(g.recommended_weight ?? g.weight)}
+                    onChange={(e) => setResub({ ...resub, [g.id]: e.target.value })} /></label>
+                  <button className="primary" onClick={() => resubmit(g)}>Resubmit to manager</button>
+                </div>
+              </div>
+            )}
             <p className="criteria"><span className="muted">Success criteria:</span> {g.success_criteria || "Not set"}</p>
             <GoalProgressBox goal={g} color={typeColor(g.category)} onSaved={goals.reload} />
             <div className="grid evid">
@@ -523,7 +573,7 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
   };
   return (
     <>
-      <PageHead title="My goals" sub={<>{optional ? "Goals are optional for your role · " : ""}Four goal types · {total} points in total{overall != null ? ` · ${overall}% overall progress` : ""} · progress is not a rating</>}
+      <PageHead title="My goals" sub={<>{optional ? "Goals are optional for your role · " : ""}Four goal types · {total} weightage in total{overall != null ? ` · ${overall}% overall progress` : ""} · progress is not a rating</>}
         right={<>
           <button onClick={() => setOpen(open.size >= all.length && all.length > 0 ? new Set() : new Set(all.map((g) => g.id)))}>{open.size >= all.length && all.length > 0 ? "Collapse all" : "Expand all"}</button>
           <button onClick={() => go("jira")}>Link Jira work</button></>} />
@@ -536,7 +586,7 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
           <div key={t.key} id={`type-${t.key}`} className={`typegroup${flash === `type-${t.key}` ? " flash" : ""}`}>
             <div className="typehead">
               <h2 className="typetitle"><i style={{ background: typeColor(t.label) }} />{t.label}</h2>
-              <span className="typestat"><b>{sum.weight}</b> pts</span>
+              <span className="typestat"><b>{sum.weight}</b> weightage</span>
               <span className="typestat">{sum.pct == null ? "No measured progress yet" : <>Progress <b>{sum.pct}%</b></>}</span>
               <span className="muted small grow">{t.hint}</span>
               <button className="small" onClick={() => { setAdding(adding === t.label ? null : t.label); setMsg(null); }}>{adding === t.label ? "Cancel" : "+ Add goal"}</button>
@@ -555,17 +605,16 @@ const agreed = (g: Goal) => g.status !== "draft" && g.status !== "pending_approv
 
 /** Propose a goal under one type. It is saved as a draft until the manager agrees it in Team reviews. */
 function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) => void }) {
-  const [v, setV] = useState({ title: "", criteria: "", weight: "10", label: "", unit: "", start: "", target: "" });
+  const [v, setV] = useState({ title: "", criteria: "", weight: "10" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const measured = v.label.trim() !== "";
-  const ok = v.title.trim().length >= 5 && (!measured || (v.start !== "" && v.target !== "" && v.start !== v.target));
+  const ok = v.title.trim().length >= 5;
   const save = async () => {
     setBusy(true); setErr(null);
     try {
       await api.post("/goals", {
         title: v.title, category: type.label, success_criteria: v.criteria, weight: Number(v.weight) || 0,
-        metric: measured ? { label: v.label, unit: v.unit, start: Number(v.start), target: Number(v.target) } : null,
+        metric: null,
       });
       onDone(`Goal proposed under ${type.label}. It counts toward your progress once your manager agrees it.`);
     } catch (e) { setErr((e as Error).message); }
@@ -574,19 +623,13 @@ function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) 
   return (
     <section className="card addgoal">
       <div className="progressform">
-        <label className="grow">Description<input value={v.title} maxLength={200} placeholder={type.key === "customer_success" ? "e.g. Resolve three customer escalations end to end"
+        <label className="grow">Success<input value={v.title} maxLength={200} placeholder={type.key === "customer_success" ? "e.g. Resolve three customer escalations end to end"
           : type.key === "company" ? "e.g. Cut connector setup steps from 12 to 6" : type.key === "own" ? "e.g. Learn to use AI coding tools in my daily setup"
           : "e.g. Work on the HSC App connector settings feature"} onChange={(e) => setV({ ...v, title: e.target.value })} /></label>
-        <label>Points<input type="number" min={0} max={100} value={v.weight} style={{ width: 90 }} onChange={(e) => setV({ ...v, weight: e.target.value })} /></label>
+        <label>Weightage<input type="number" min={0} max={100} value={v.weight} style={{ width: 90 }} onChange={(e) => setV({ ...v, weight: e.target.value })} /></label>
       </div>
       <div className="progressform">
-        <label className="grow">Success criteria (optional)<input value={v.criteria} maxLength={500} placeholder="What does done look like?" onChange={(e) => setV({ ...v, criteria: e.target.value })} /></label>
-      </div>
-      <div className="progressform">
-        <label className="grow">Measure (optional)<input value={v.label} maxLength={80} placeholder="e.g. Escalations resolved" onChange={(e) => setV({ ...v, label: e.target.value })} /></label>
-        <label>Unit<input value={v.unit} maxLength={12} placeholder="%, min" style={{ width: 80 }} onChange={(e) => setV({ ...v, unit: e.target.value })} /></label>
-        <label>Baseline<input type="number" step="any" value={v.start} style={{ width: 100 }} onChange={(e) => setV({ ...v, start: e.target.value })} /></label>
-        <label>Target<input type="number" step="any" value={v.target} style={{ width: 100 }} onChange={(e) => setV({ ...v, target: e.target.value })} /></label>
+        <label className="grow">Description<input value={v.criteria} maxLength={500} placeholder="What does done look like?" onChange={(e) => setV({ ...v, criteria: e.target.value })} /></label>
       </div>
       {err && <p className="error">{err}</p>}
       <div className="row right">
@@ -727,6 +770,11 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   const linkCell = (i: Issue) => {
     if (i.flagged) return <span className="chip bad">Flagged</span>;
     if (i.linked_goal_id) return <span className="chip ok" title={g.find((x) => x.id === i.linked_goal_id)?.success_criteria}>Linked · {g.find((x) => x.id === i.linked_goal_id)?.category}{i.auto_linked ? " · auto" : ""}</span>;
+    if (i.suggested_type) {  // the skill file's pick for this issue's goal type, shown even before a goal of that type exists
+      const have = g.some((x) => x.category === i.suggested_type && isAgreed(x));
+      return <span className="chip violet" title={`${i.suggested_reason ?? ""} ${have ? "It links to your goal on the next refresh." : `Add a ${i.suggested_type} goal and your manager agrees it, and this issue links itself.`}`.trim()}>
+        Suggested · {i.suggested_type}</span>;
+    }
     return <span className="chip amberchip" title="Click to choose a goal">Needs a goal</span>;
   };
 
@@ -805,7 +853,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                       </label>
                       <label>Goal
                         <select value={form.goal} onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
-                          {inType.map((x) => <option key={x.id} value={x.id}>{x.success_criteria || x.title} · {x.weight} pts{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
+                          {inType.map((x) => <option key={x.id} value={x.id}>{x.success_criteria || x.title} · {x.weight} weightage{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
                         </select>
                       </label>
                     </>
@@ -1023,7 +1071,7 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(`t:${t.label}`); } }}>
                 <span className="goaltoggle" aria-hidden>{tOpen ? "▾" : "▸"}</span>
                 <h3 className="typetitle"><i style={{ background: typeColor(t.label) }} />{t.label}</h3>
-                <span className="typestat"><b>{gs.reduce((n, g) => n + g.weight, 0)}</b> pts</span>
+                <span className="typestat"><b>{gs.reduce((n, g) => n + g.weight, 0)}</b> weightage</span>
                 <span className="muted small grow">{tItems.filter((i) => !i.flagged && i.description).length} of {tItems.filter((i) => !i.flagged).length} issues described</span>
               </div>
               {tOpen && gs.map((g) => {
@@ -1038,7 +1086,7 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
                       <span className="goaltoggle" aria-hidden>{gOpen ? "▾" : "▸"}</span>
                       <b className="grow">{g.success_criteria || g.title}</b>
                       {apg && <span className="chip info">{label(apg.outcome)}</span>}
-                      <span className="muted small">{g.weight} pts · {list.length} issue{list.length === 1 ? "" : "s"}{list.length ? ` · ${okCount} approved` : ""}</span>
+                      <span className="muted small">{g.weight} weightage · {list.length} issue{list.length === 1 ? "" : "s"}{list.length ? ` · ${okCount} approved` : ""}</span>
                     </div>
                     {gOpen && <div className="ap-children">
                       {list.length === 0 ? <p className="muted small">No Jira issues linked to this goal yet.</p> : list.map(renderItem)}

@@ -842,3 +842,14 @@ aside { z-index: 5; }
 .ap-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .ap-actions button { height: 40px; min-width: 170px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 15px; line-height: 1; margin: 0; }
 .goalcell { min-width: 240px; max-width: 420px; }
+.navbadge.inline { margin-left: 6px; }
+tr.proposed { background: #fffaf0; }
+.newgoal { color: #9a5b00; }
+.revrow { display: grid; grid-template-columns: minmax(0, 1fr) 178px 132px 104px 84px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid #edf1f5; }
+.revrow .revname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revrow button { width: 100%; justify-content: center; }
+.revrow button.on { border-color: var(--brand-teal); color: var(--brand-teal); }
+@media (max-width: 760px) { .revrow { grid-template-columns: 1fr 1fr; } .revrow .revname { grid-column: 1 / -1; } }
+.recbox { background: #fffaf0; border: 1px solid #f1d9a8; border-radius: 10px; padding: 10px 14px; margin: 6px 0 10px; }
+.recbox p { margin: 0 0 6px; }
+.recbox .row { align-items: center; gap: 12px; }

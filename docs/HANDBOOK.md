@@ -73,7 +73,7 @@ Everyone is an employee first: every role has Home, My goals, Jira evidence, Sel
 | Role (demo user) | Extra menus | Can see | Cannot see |
 |---|---|---|---|
 | Employee (`employee.demo`) | none | Own goals, evidence, appraisal, learning material, reminders | Anyone else's data |
-| Manager (`manager.demo`; reports: Employee, Priya, Kai, Sam and Leo Demo) | Team reviews | Direct reports' goals and progress; their appraisals **after submission**; can agree goals, set targets, review, brief, remind | People who are not their direct reports; drafts before submission |
+| Manager (`manager.demo`; reports: Employee, Priya, Kai, Sam and Leo Demo) | Team reviews | Direct reports' goals and progress; their appraisals **after submission**; can agree goals, modify goal weightage, review, brief, remind | People who are not their direct reports; drafts before submission |
 | HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts by team (teams under 5 people hidden); org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
 | Executive (`executive.demo`) | Company view | Company-level aggregates only | Any individual's data; no one is ranked |
 
@@ -107,7 +107,7 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 | Own Goals | Your own learning, for example AI tools and setups | teal |
 | Future Goals | Upcoming work you are preparing for, for example HSC App features | yellow |
 
-- **Weights** are shown as points ("pts"). Employee Demo: Customer Success 40, Company 30, Own 15, Future 15. Manager Demo: 30 / 40 / 15 / 15.
+- **Goal weightage** is shown as a number with the word "weightage" (it was "pts" before 21 December 2026) and adds up to 100 per person. Employee Demo: Customer Success 40, Company 30, Own 15, Future 15. Manager Demo: 30 / 40 / 15 / 15.
 - **Draft goals:** an employee proposes a goal (on My goals, or in the Learning guide as a draft Own Goal). It stays a draft until the manager agrees it in Team reviews. Drafts don't count toward progress, tips, the appraisal or HR and executive counts. The owner can remove a draft with no linked evidence; its Learning guide material goes with it.
 - **Targets and progress (target vs actual):**
   - A goal may carry a measurable target: what is measured, a baseline, a target and an optional unit. "Lower is better" works too (for example 120 min → 60 min).
@@ -156,7 +156,7 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
 One section (changed 21 December 2026): the AI describes each task, you edit the text, and the appraisal is drafted from it.
-- **Your self-appraisal:** laid out as a tree like My goals: goal type → goal (success criteria, points, outcome, how many issues your manager approved) → each linked Jira issue with a short description (2–3 sentences), its weightage and the manager's decision. Nodes open and close with their arrows.
+- **Your self-appraisal:** laid out as a tree like My goals: goal type → goal (success criteria, weightage, outcome, how many issues your manager approved) → each linked Jira issue with a short description (2–3 sentences), its weightage and the manager's decision. Nodes open and close with their arrows.
   - **The first time you open it with linked work, the AI drafts it automatically.** After that **✦ Redraft with AI** (top right, with **Submit self-appraisal** beside it) runs it again. The button writes the missing descriptions and then drafts the appraisal in one click, so there is a single place for AI and drafting (**✦ Redraft with AI** afterwards). On each issue **✦ Draft with AI** / **✦ Rewrite** redoes just that one; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
   - Each description shows where it came from: **AI draft**, **Fixed rules** (when the AI was unavailable or its text failed the checks) or **Your words**.
   - The AI sees only the issue's summary, type, status and resolved date, your contribution role and note, the goal, and the newest three **Jira comments** (the demo comments are random dummy data from `scripts/add_dummy_jira_comments.py`); **never the Jira description text**. A comment that looks like an instruction is dropped. Its text is checked in code: at most 3 sentences and 70 words, no number that is not in the records, no rating, ranking, pay or comparison words; anything else is replaced by a fixed-rule sentence.
@@ -212,7 +212,10 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ![Team reviews](screens/15_manager_team_reviews.png)
 ![Report goals](screens/16_manager_report_goals.png)
 - Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), saves a draft and submits the assessment. The review form has **no rating field yet**: the database has a `rating` column for a manager-entered rating, and the mockup shows one, but the app does not offer it (see [section 16](#16-pending-items-and-known-gaps)).
-- **Goals** for each report: progress against target, agree draft goals, set or change targets.
+- **Goals** for each report: progress against target, agree draft goals, **Modify** a goal's weightage (a reason is always required and is logged).
+  - **Modify on a proposed (draft) goal sends it back to the employee** with your recommended weightage and reason. The goal does not change yet; **Agree goal** is off while the Modify form is open and while the goal is with the employee. The employee sees "Your manager recommends N weightage" on My goals, a Home reminder, and can **Resubmit to manager** accepting it or with their own number; the goal then returns to you ("Resubmitted · waiting for you") and can be agreed. Goals back with the employee do not count in the Team reviews badge.
+  - **Modify on an agreed goal** changes the weightage straight away (the employee sees it on My goals). Endpoints: `PUT /api/goals/{id}/weightage`, `POST /api/goals/{id}/resubmit`; columns `goals.awaiting`, `recommended_weight`, `manager_reason`.
+  - The Review card on Team reviews appears only after you open a submitted appraisal.
 - The manager's own Home works like the employee's and also shows the reopened-Jira notice for reports' issues.
 
 ![Manager Home](screens/17_manager_home.png)
@@ -444,6 +447,7 @@ node scripts/mockups/shoot.mjs docs/screens
 ### Automatic linking and AI suggestions (Jira evidence screen)
 - **Jira only:** evidence comes from Jira. Non-Jira contributions (mentoring, talks and similar), the "Other evidence" card, and logging Learning guide steps as evidence were removed on 21 December 2026, together with their table and data. A finished learning goal with no Jira work therefore shows as "unverified".
 - **Automatic linking:** every time Jira evidence is refreshed (opening the screen, **Refresh**, or the one-minute re-check), each issue that is not linked yet and is not flagged is linked to one of the employee's open goals, in one model call, using the skill file. The link starts with the role taken from how the employee worked on the issue and a weightage of 10%. Issues the model says fit no goal stay unlinked ("Needs a goal"). Set `AUTO_LINK=false` to turn this off.
+- **Status column without goals:** an issue that could not be linked (for example because you have no agreed goal yet) shows **Suggested · <goal type>**, chosen by the same skill file (a batch call, once per issue and skill version, kept in memory only). Hover for the reason. As soon as a goal is agreed, the issue links itself on the next refresh; if nothing fits it says **Needs a goal**. Weightage you free up is not refilled automatically.
 - **The employee stays in control:** click any issue to open its popup and change the goal type, goal, weightage, role or note, then **Save changes**, or **Remove link**. Editing marks the link as reviewed. An issue the employee removes is never auto-linked again; they can still link it by hand from its popup. Auto-links are tagged "auto" in the table and show the AI's reason in the popup.
 - **Weightage cap:** the weightages of all Jira issues linked to all of an employee's goals (this cycle) add up to at most 80%, one shared pool, not 80% per goal. A link, edit or auto-link that would go over is refused with the amount left; an auto-link takes at most what is left and an issue stays "Needs a goal" when the pool is used up. The popup shows the percent left and, when there is not enough, lists every other linked issue with an editable percentage so an older one can be lowered to free room (`GET /api/jira/links`, `PATCH /api/goal-jira-links/{id}`).
 - **✦ AI suggestions** in the popup proposes up to three goals with a confidence and a reason; **Use this** only fills the form until the employee saves.

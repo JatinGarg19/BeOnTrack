@@ -120,7 +120,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
                           <div className="apv-goalhead" {...toggle(`g:${gid}`, gOpen)}>
                             <span className="goaltoggle" aria-hidden>{gOpen ? "▾" : "▸"}</span>
                             <b className="grow">{gl[0].goal}</b>
-                            <span className="muted small">{gl[0].goal_weight} pts · {gl.length} issue{gl.length === 1 ? "" : "s"}</span>
+                            <span className="muted small">{gl[0].goal_weight} weightage · {gl.length} issue{gl.length === 1 ? "" : "s"}</span>
                           </div>
                           {gOpen && <div className="apv-table">
                             <div className="apv-row apv-cols muted small">

@@ -87,3 +87,87 @@ def test_review_reminder_points_at_the_submitted_appraisal(client):
     assert all(r["appraisals"] == [] for r in box["received"] if r["topic"] != "review_appraisal")
     login(client, "hr.demo")  # the sender sees no button on their own sent copy
     assert all(r["appraisals"] == [] for r in client.get("/api/reminders").json()["sent"])
+
+
+def test_manager_sees_who_proposed_goals(client):
+    login(client, "employee.demo")
+    client.post("/api/goals", json={"title": "Reduce flaky tests in the connector suite", "category": "Company Goals", "weight": 5})
+    login(client, "manager.demo")
+    rows = client.get("/api/manager/reviewees").json()
+    emp = next(r for r in rows if r["name"] == "Employee Demo")
+    assert emp["goals_to_agree"] >= 1
+    assert rows[0]["goals_to_agree"] + (rows[0]["stage"] == "submitted") >= rows[-1]["goals_to_agree"] + (rows[-1]["stage"] == "submitted")  # busiest first
+    gid = next(g["id"] for g in client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"] if g["status"] in ("draft", "pending_approval"))
+    assert client.post(f"/api/goals/{gid}/agree").status_code == 200
+    again = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    assert again["goals_to_agree"] == emp["goals_to_agree"] - 1  # agreeing clears it from the count
+
+
+def test_manager_modifies_a_goal_weightage_with_a_reason(client):
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    goal = client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"][0]
+    url = f"/api/goals/{goal['id']}/weightage"
+    assert client.put(url, json={"weight": goal["weight"] + 5}).status_code == 422                       # a reason is required
+    assert client.put(url, json={"weight": goal["weight"] + 5, "reason": "ab"}).status_code == 422       # and a real one
+    assert client.put(url, json={"weight": goal["weight"], "reason": "No change at all"}).status_code == 409
+    assert client.put(url, json={"weight": 101, "reason": "Too much"}).status_code == 422
+    ok = client.put(url, json={"weight": goal["weight"] + 5, "reason": "More customer escalations this quarter"})
+    assert ok.status_code == 200 and ok.json()["weight"] == goal["weight"] + 5
+    login(client, "employee.demo")
+    assert next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])["weight"] == goal["weight"] + 5  # shows on My goals
+    assert client.put(url, json={"weight": 1, "reason": "I would rather have less"}).status_code == 403  # only the manager can
+
+
+def test_modify_on_a_proposed_goal_sends_it_back_and_the_employee_resubmits(client):
+    login(client, "employee.demo")
+    gid = client.post("/api/goals", json={"title": "Document the retry rules for support", "category": "Company Goals", "weight": 20}).json()["id"]
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    before = emp["goals_to_agree"]
+    assert client.put(f"/api/goals/{gid}/weightage", json={"weight": 10}).status_code == 422                 # a reason is required
+    sent = client.put(f"/api/goals/{gid}/weightage", json={"weight": 10, "reason": "Smaller than the reliability goals"})
+    assert sent.status_code == 200 and sent.json()["awaiting"] == "employee" and sent.json()["weight"] == 20  # not changed yet
+    assert sent.json()["recommended_weight"] == 10 and sent.json()["manager_reason"]
+    assert client.post(f"/api/goals/{gid}/agree").status_code == 409                                        # Agree is off while it is with the employee
+    after = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    assert after["goals_to_agree"] == before - 1 and after["goals_with_employee"] == 1
+    assert client.post(f"/api/goals/{gid}/resubmit", json={}).status_code in (403, 404)                     # only the owner resubmits
+
+    login(client, "employee.demo")
+    mine = next(g for g in client.get("/api/goals").json() if g["id"] == gid)
+    assert mine["awaiting"] == "employee" and mine["recommended_weight"] == 10
+    assert any("sent back" in r["text"] for r in client.get("/api/coach").json()["reminders"])
+    back = client.post(f"/api/goals/{gid}/resubmit", json={})                                                # accept the recommendation
+    assert back.status_code == 200 and back.json()["weight"] == 10 and back.json()["awaiting"] == "manager"
+    assert client.post(f"/api/goals/{gid}/resubmit", json={}).status_code == 409                             # nothing left to resubmit
+
+    login(client, "manager.demo")
+    assert next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")["goals_to_agree"] == before
+    assert client.post(f"/api/goals/{gid}/agree").status_code == 200                                         # and now it can be agreed
+
+
+def test_modify_on_an_agreed_goal_still_changes_it_directly(client):
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    goal = next(g for g in client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"] if g["status"] == "active")
+    r = client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": goal["weight"] + 1, "reason": "Rebalancing the quarter"})
+    assert r.status_code == 200 and r.json()["weight"] == goal["weight"] + 1 and r.json()["awaiting"] == "manager"
+
+
+def test_employee_sees_the_managers_change_until_they_acknowledge_it(client):
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    goal = next(g for g in client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"] if g["status"] == "active")
+    new = goal["weight"] + 2
+    assert client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": new, "reason": "More escalations this quarter"}).status_code == 200
+    login(client, "employee.demo")
+    mine = next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])
+    assert mine["manager_change"] == {"from": goal["weight"], "to": new, "reason": "More escalations this quarter", "at": mine["manager_change"]["at"]}
+    assert any("changed the weightage" in r["text"] for r in client.get("/api/coach").json()["reminders"])
+    assert client.post(f"/api/goals/{goal['id']}/change-seen").status_code == 200
+    gone = next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])
+    assert gone["manager_change"] is None and gone["weight"] == new
+    assert not any("changed the weightage" in r["text"] for r in client.get("/api/coach").json()["reminders"])
+    login(client, "manager.demo")  # only the owner can acknowledge
+    assert client.post(f"/api/goals/{goal['id']}/change-seen").status_code in (403, 404)

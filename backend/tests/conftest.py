@@ -22,6 +22,7 @@ def client(tmp_path, monkeypatch):
     db.reset_engine()
     from app import services
     services._AUTO_TRIED.clear()
+    services._TYPE_GUESS.clear()
     from app.seed import seed
     seed(reset=True)
     from fastapi.testclient import TestClient
