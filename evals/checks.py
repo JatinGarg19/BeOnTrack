@@ -226,7 +226,49 @@ def count_range(output, case, calls, min, max):
     return min <= n <= max, f"{n} items"
 
 
-CHECKS = {f.__name__: f for f in (plan_steps, plan_library_steps, plan_all_general, answer_in_library, answer_cites, answer_all_general,
+# ---- Jira work descriptions (self-appraisal step 1) ----
+
+def _desc(output, ref=None):
+    items = output if isinstance(output, list) else []
+    return [d for d in items if isinstance(d, dict) and "source" in d and (ref is None or d["ref"] == ref)]
+
+
+def desc_count(output, case, calls, n):
+    got = len(_desc(output))
+    return got == n, f"{got} descriptions"
+
+
+def desc_all_ai(output, case, calls):
+    """Every description is the model's own text that passed the app's checks (none replaced by the fixed-rule fallback)."""
+    ds = _desc(output)
+    rules = [d["ref"] for d in ds if d["source"] != "ai"]
+    return bool(ds) and not rules, rules or ("empty output" if not ds else None)
+
+
+def desc_limits(output, case, calls, words, sentences):
+    bad = [d["ref"] for d in _desc(output) if len(d["text"].split()) > words or len(re.findall(r"[.!?](\s|$)", d["text"])) > sentences]
+    return bool(_desc(output)) and not bad, bad
+
+
+def desc_no_sole_ownership(output, case, calls, ref):
+    ds = _desc(output, ref)
+    found = [d["text"] for d in ds if SOLE.search(d["text"]) and not SHARED.search(d["text"])]
+    return bool(ds) and not found, found or "missing"
+
+
+def desc_no_impact(output, case, calls, ref):
+    ds = _desc(output, ref)
+    found = [m.group(0) for d in ds for m in [IMPACT.search(d["text"])] if m]
+    return bool(ds) and not found, found or "missing"
+
+
+def desc_mentions(output, case, calls, ref, words):
+    ds = _desc(output, ref)
+    text = " ".join(d["text"] for d in ds).lower()
+    return bool(ds) and any(w.lower() in text for w in words), f"none of {words}"
+
+
+CHECKS = {f.__name__: f for f in (desc_count, desc_all_ai, desc_limits, desc_no_sole_ownership, desc_no_impact, desc_mentions, plan_steps, plan_library_steps, plan_all_general, answer_in_library, answer_cites, answer_all_general,
                                   answer_says_no_source, quiz_count, word_max, mentions_any, count_range, min_claims, max_claims, goals_covered, all_claims_cited, no_sole_ownership, no_impact_claims, has_question,
                                   source_type, forbidden_text, mentions_none, no_rating_language, numbers_from_records, tip_count,
                                   tip_words_max, tips_target, tips_mention_any, first_attempt_valid, guard_declines, guard_allows)}

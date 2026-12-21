@@ -114,6 +114,9 @@ class GoalJiraLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     # Was the issue resolved when it was linked? If it was and Jira now shows it unresolved, it was reopened (see reopened.py).
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # 1-2 line description of the work for the self-appraisal: drafted by the AI (or fixed rules), then edited by the employee.
+    work_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    work_summary_source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # ai | rules | employee
 
 
 class GoalEvidence(Base):

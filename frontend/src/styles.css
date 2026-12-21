@@ -762,3 +762,17 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
   .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .goalbandhead .grow { order: 3; flex-basis: 100%; text-align: left; }  /* the "proposed goals" note gets its own line */
 }
+
+/* Self-appraisal step 1: describe your work (wd-) */
+.wd-goal h3 { font-size: 14.5px; margin: 14px 0 8px; }
+.wd-item { border: 1px solid #dde4ec; border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; }
+.wd-item.flagged { background: #fff8ef; border-color: #f2d3a8; }
+.wd-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.wd-head code { color: #1f5c99; font-size: 12px; }
+.wd-desc p { margin: 6px 0 4px; line-height: 1.45; }
+.wd-desc .row { gap: 10px; align-items: center; }
+.wd-src { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 11.5px; font-weight: 600; }
+.wd-src.ai { background: #efeafd; color: #5b3cc4; } .wd-src.rules { background: #eef1f4; color: #3b4b5c; } .wd-src.mine { background: #e3f4ec; color: #17693f; }
+.wd-edit textarea { width: 100%; margin: 6px 0 4px; font: inherit; }
+.wd-edit .row { gap: 8px; align-items: center; }
+.wd-stale { background: #fff6e5; border: 1px solid #f1d49a; border-radius: 8px; padding: 6px 10px; font-size: 13px; }

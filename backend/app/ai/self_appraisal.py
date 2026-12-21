@@ -91,8 +91,11 @@ def build_context(db: Session, employee_id: int, cycle: ReviewCycle) -> dict:
             if snap.flagged_reason:
                 excluded += 1
                 continue
-            evidence.append({"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
-                             "contribution_role": link.contribution_role, "contribution_note": link.contribution_note})
+            item = {"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
+                    "contribution_role": link.contribution_role, "contribution_note": link.contribution_note}
+            if link.work_summary:  # the employee's 1-2 line description of the work (drafted by AI, edited by them)
+                item["work_description"] = link.work_summary
+            evidence.append(item)
         for ev in db.scalars(select(GoalEvidence).where(GoalEvidence.goal_id == g.id)):
             evidence.append({"ref": f"evidence:{ev.id}", "type": "employee_provided", "evidence_type": ev.evidence_type,
                              "description": ev.description})

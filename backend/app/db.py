@@ -54,9 +54,11 @@ def ensure_schema() -> None:
     eng = engine()
     Base.metadata.create_all(eng)
     cols = {c["name"] for c in inspect(eng).get_columns("goal_jira_links")}
-    if "linked_as_done" not in cols:
-        with eng.begin() as conn:
-            conn.execute(text("ALTER TABLE goal_jira_links ADD COLUMN linked_as_done BOOLEAN"))
+    added = {"linked_as_done": "BOOLEAN", "work_summary": "TEXT", "work_summary_source": "VARCHAR(10)"}
+    for name, sql_type in added.items():
+        if name not in cols:
+            with eng.begin() as conn:
+                conn.execute(text(f"ALTER TABLE goal_jira_links ADD COLUMN {name} {sql_type}"))
     _backfill_linked_as_done()
 
 

@@ -336,7 +336,7 @@ function StatTiles({ goals, jira, today, ap, loaded, windowClose, onOpen, option
       </button>
       <button className="stat" onClick={() => onOpen("appraisal")}>
         <div className="stattext"><span>Self-appraisal</span><b>{optional && !ap ? "Optional" : STAGES[stage]}</b>
-          <small>{ap ? (ap.status === "submitted" ? `Version ${ap.version} submitted` : `${ap.questions.length} follow-up questions open`)
+          <small>{ap ? (ap.status === "submitted" ? `Version ${ap.version} submitted` : `Draft version ${ap.version}, ready to review`)
             : optional ? "Not required for your role" : `Window closes ${day(windowClose)}`}</small></div>
         <Ring segments={stageSegs} label={`Self-appraisal stage ${stage} of 4: ${STAGES[stage]}`}
           center={(h) => h ? <><b className="sm">{h.detail}</b><small>{h.label}</small></> : <><b>{stage}/4</b><small>steps</small></>} />
@@ -776,6 +776,97 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
 
 // ---------------------------------------------------------------- Self-appraisal
 
+type WorkItem = { link_id: number; goal_id: number; goal: string; category: string; key: string; summary: string; issue_type: string | null;
+  status: string | null; resolved: string | null; contribution_role: string; contribution_note: string; description: string | null;
+  source: "ai" | "rules" | "employee" | null; flagged: boolean };
+type WorkItems = { locked: boolean; items: WorkItem[]; described?: number; note?: string | null };
+const SOURCE_LABEL: Record<string, [string, string]> = { ai: ["AI draft", "ai"], rules: ["Fixed rules", "rules"], employee: ["Your words", "mine"] };
+
+/** Step 1: a 1-2 line description of each linked Jira issue, drafted by the AI and edited by the employee. */
+function DescribeWork({ onChanged }: { onChanged: () => void }) {
+  const work = useLoad<WorkItems>("/appraisals/work-items");
+  const [data, setData] = useState<WorkItems | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [busy, setBusy] = useState<number | "all" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { if (work.data) setData(work.data); }, [work.data]);
+  const items = data?.items ?? [];
+  const locked = !!data?.locked;
+  const usable = items.filter((i) => !i.flagged);
+  const done = usable.filter((i) => i.description).length;
+  const describe = async (ids?: number[]) => {
+    setBusy(ids ? ids[0] : "all"); setError(null);
+    try { const r = await api.post<WorkItems>("/appraisals/work-items/describe", ids ? { link_ids: ids } : {}); setData(r); setNote(r.note ?? null); onChanged(); }
+    catch (e) { setError((e as Error).message); }
+    setBusy(null);
+  };
+  const save = async () => {
+    if (!editing) return;
+    setBusy(editing.id); setError(null);
+    try {
+      const it = await api.put<WorkItem>(`/appraisals/work-items/${editing.id}`, { description: editing.text });
+      setData((d) => d && { ...d, items: d.items.map((x) => (x.link_id === it.link_id ? it : x)) });
+      setEditing(null); onChanged();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(null);
+  };
+  const groups: [string, WorkItem[]][] = [];
+  items.forEach((i) => { const g = groups.find(([t]) => t === i.goal); if (g) g[1].push(i); else groups.push([i.goal, [i]]); });
+  return (
+    <section className="card">
+      <div className="row">
+        <h2>1 · Describe your work <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
+        {!locked && usable.length > done && <button className="ai right" onClick={() => describe()} disabled={busy !== null}>
+          {busy === "all" ? "Writing…" : `✦ Describe ${usable.length - done} with AI`}</button>}
+      </div>
+      <p className="muted small">One or two lines per Jira issue, in your words. The AI drafts them from the issue's summary, status and your contribution role and note (never the Jira description text); edit anything before you draft the appraisal.</p>
+      {work.error && <p className="error">{work.error}</p>}
+      {error && <p className="error">{error}</p>}
+      {note && <p className="muted small">{note}</p>}
+      {work.data && items.length === 0 && <p className="muted">No Jira issues are linked to your agreed goals yet. Link your work on Jira evidence first.</p>}
+      {groups.map(([goal, list]) => (
+        <div key={goal} className="wd-goal">
+          <h3>{goal}</h3>
+          {list.map((i) => {
+            const isEditing = editing?.id === i.link_id;
+            const src = i.source ? SOURCE_LABEL[i.source] : null;
+            return (
+              <div key={i.link_id} className={`wd-item ${i.flagged ? "flagged" : ""}`}>
+                <div className="wd-head">
+                  <code>{i.key}</code><b className="grow">{i.summary}</b>
+                  <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}</span>
+                </div>
+                {i.flagged && <p className="muted small">⚠ Kept out of the AI: this issue's Jira text looks like an instruction. It is not used in the appraisal draft.</p>}
+                {isEditing ? (
+                  <div className="wd-edit">
+                    <textarea value={editing.text} maxLength={300} rows={2} autoFocus onChange={(e) => setEditing({ id: i.link_id, text: e.target.value })} />
+                    <div className="row"><span className="muted small">{editing.text.length}/300 · 1–2 lines</span>
+                      <button className="right" onClick={() => setEditing(null)}>Cancel</button>
+                      <button className="primary" onClick={save} disabled={busy === i.link_id}>{busy === i.link_id ? "Saving…" : "Save"}</button></div>
+                  </div>
+                ) : !i.flagged && (
+                  <div className="wd-desc">
+                    {i.description ? <p>{i.description}</p> : <p className="muted">No description yet.</p>}
+                    <div className="row">
+                      {src && <span className={`wd-src ${src[1]}`}>{src[0]}</span>}
+                      {!locked && <>
+                        <button className="linkbtn small right" onClick={() => setEditing({ id: i.link_id, text: i.description ?? "" })}>✎ {i.description ? "Edit" : "Write"}</button>
+                        <button className="linkbtn small" onClick={() => describe([i.link_id])} disabled={busy !== null}>{busy === i.link_id ? "Writing…" : i.description ? "✦ Rewrite" : "✦ Draft with AI"}</button>
+                      </>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      {locked && <p className="muted small">Your self-appraisal is submitted, so these descriptions are locked.</p>}
+    </section>
+  );
+}
+
 export function SelfAppraisal({ optional }: { optional?: boolean }) {
   const mine = useLoad<{ appraisal: Appraisal | null }>("/appraisals/mine");
   const goals = useLoad<Goal[]>("/goals");
@@ -783,11 +874,12 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
   const [ap, setAp] = useState<Appraisal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);  // descriptions changed since the last draft
   useEffect(() => { if (mine.data) setAp(mine.data.appraisal); }, [mine.data]);
   const draft = async () => {
     setBusy(true);
     setError(null);
-    try { setAp(await api.post<Appraisal>("/appraisals/draft")); } catch (e) { setError((e as Error).message); }
+    try { setAp(await api.post<Appraisal>("/appraisals/draft")); setStale(false); } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
   const submit = async () => {
@@ -802,8 +894,12 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
           ? "A self-appraisal is optional for your role, and you have no goals this cycle. If you add a goal on My goals, you can draft one from your evidence here."
           : "You have no agreed goals yet, so there is nothing to appraise. Agree your goals with your manager first."}</p></section>
       )}
+      {!(noGoals && !ap) && <DescribeWork onChanged={() => setStale(true)} />}
       {!(noGoals && !ap) && <section className="card">
-        <button className="ai" onClick={draft} disabled={busy || ap?.status === "submitted"}>{busy ? "Drafting…" : ap ? "✦ Redraft from my evidence" : "✦ Draft from my evidence"}</button>
+        <div className="row"><h2>2 · Draft your appraisal</h2>
+          <button className="ai right" onClick={draft} disabled={busy || ap?.status === "submitted"}>{busy ? "Drafting…" : ap ? "✦ Redraft from my evidence" : "✦ Draft from my evidence"}</button></div>
+        <p className="muted small">The draft uses your goals, linked Jira issues with your descriptions, and your other contributions. Every claim shows its source.</p>
+        {stale && ap && ap.status !== "submitted" && <p className="wd-stale">You changed descriptions since this draft. Redraft to use them.</p>}
         {error && <p className="error">{error}</p>}
         {ap?.goals.map((g) => (
           <div key={g.goal_id} className="goalblock">
@@ -821,9 +917,6 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
             ))}
           </div>
         ))}
-        {ap && ap.questions.length > 0 && (
-          <div className="aibox"><b>✦ Follow-up questions</b><ul>{ap.questions.map((q) => <li key={q}>{q}</li>)}</ul></div>
-        )}
         {ap && ap.status !== "submitted" && <button className="primary" onClick={submit}>Submit self-appraisal</button>}
         <p className="muted small">Outcome labels come from fixed rules, not the AI. You own this text; submitting locks a version.</p>
       </section>}

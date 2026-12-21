@@ -3,7 +3,7 @@ import json
 import os
 
 # Flows that run on the model (keep in step with make_report.MODEL_FLOWS).
-MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys_path = os.path.join(HERE, "..", "backend")

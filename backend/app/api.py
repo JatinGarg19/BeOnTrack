@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, learning, org_sync, profile, progress, reminders, reopened, services
+from . import audit, learning, org_sync, profile, progress, reminders, reopened, services, work_items
 from .ai.provider import get_provider
 from .config import settings
 from .db import get_db
@@ -225,6 +225,29 @@ def jira_unlink(link_id: int, caller: Caller = Depends(current_caller), db: Sess
 
 
 # ---------------- self-appraisal ----------------
+
+class DescribeIn(BaseModel):
+    link_ids: list[int] | None = Field(default=None, max_length=200)  # none: every issue without a description yet
+
+
+class WorkDescriptionIn(BaseModel):
+    description: str = Field(default="", max_length=2000)
+
+
+@router.get("/appraisals/work-items")
+def work_items_list(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.list_items(db, caller)
+
+
+@router.post("/appraisals/work-items/describe")
+def work_items_describe(body: DescribeIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.describe(db, caller, get_provider(), body.link_ids)
+
+
+@router.put("/appraisals/work-items/{link_id}")
+def work_items_save(link_id: int, body: WorkDescriptionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.save(db, caller, link_id, body.description)
+
 
 @router.post("/appraisals/draft")
 def draft(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):

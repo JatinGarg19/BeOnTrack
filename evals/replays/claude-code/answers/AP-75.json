@@ -1,0 +1,1 @@
+{"descriptions":[{"ref":"jira:CONN-158","text":"I led adding dependency caching between CI pipeline runs. After caching, pipeline time on the main branch went from 14 to 9 minutes."}]}

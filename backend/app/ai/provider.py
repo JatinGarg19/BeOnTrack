@@ -111,7 +111,8 @@ class FakeProvider:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
-                        ("task", _fake_practice), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next)):
+                        ("task", _fake_practice), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
+                        ("descriptions", _fake_descriptions)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -132,7 +133,8 @@ class FakeProvider:
             for ev in g["evidence"]:
                 if ev["type"] == "jira_snapshot":
                     role = ev.get("contribution_role") or "contributor"
-                    claims.append({"text": f"As {role}, I worked on {ev['key']}: {ev['summary']}.", "evidence_refs": [ev["ref"]]})
+                    text = ev.get("work_description") or f"As {role}, I worked on {ev['key']}: {ev['summary']}."
+                    claims.append({"text": text, "evidence_refs": [ev["ref"]]})
                 else:
                     claims.append({"text": f"{ev['evidence_type'].replace('_', ' ').capitalize()}: {ev['description']}", "evidence_refs": [ev["ref"]]})
             if not g["evidence"]:
@@ -287,3 +289,10 @@ def get_provider() -> Provider:
     if name == "fake":
         return FakeProvider()
     raise RuntimeError(f"Unknown MODEL_PROVIDER: {name}")
+
+
+def _fake_descriptions(ctx: dict) -> dict:
+    """Work descriptions: the fixed-rule sentence, reworded slightly so the offline demo shows an "AI draft"."""
+    from .work_summary import fallback
+    return {"descriptions": [{"ref": i["ref"], "text": fallback(i).replace("; delivered.", ", which was delivered.")}
+                             for i in ctx.get("items", [])]}
