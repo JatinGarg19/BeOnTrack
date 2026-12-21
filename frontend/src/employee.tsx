@@ -1,14 +1,14 @@
 // Employee screens: Home, My goals, Jira evidence, Self-appraisal and History (mockups v2.1).
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type Activity, type Appraisal, type Coach, type Cycle, type Goal, type GoalEvidence, type GoalType, type Issue, type JiraResult, type Me, type ProgressHistory } from "./api";
 import { Legend, Ring, SERIES, TRACK, fmtValue, tint, useCountUp, weightedProgress } from "./charts";
 import { PageHead, day, daysBetween, fullDay, label, longDay, stamp, statusChip, useLoad } from "./ui";
 
-export type Nav = (tab: string, opts?: { issue?: string; addOther?: boolean; goal?: number; type?: string }) => void;
-export type Jira = { data: JiraResult | null; busy: boolean; error: string | null; refresh: () => Promise<void> };
+export type Nav = (tab: string, opts?: { issue?: string; goal?: number; type?: string }) => void;
+export type Jira = { data: JiraResult | null; busy: boolean; error: string | null; refresh: (jql?: string) => Promise<void> };
 
 const ROLES = ["owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"];
-const EVIDENCE_TYPES = ["mentoring", "talk", "design_review", "certificate", "other"];
 
 function goalChip(status: string) {
   const cls = status === "active" ? "ok" : status === "completed" ? "info" : status === "at_risk" ? "warn" : "grey";
@@ -22,12 +22,6 @@ function coverageChip(coverage: string) {
 /** Resolved in the 7 days up to the demo date, not linked yet and not flagged. */
 export function unlinkedThisWeek(issues: Issue[], today: string): Issue[] {
   return issues.filter((i) => !i.linked_goal_id && !i.flagged && i.resolved && daysBetween(i.resolved, today) <= 7 && daysBetween(i.resolved, today) >= 0);
-}
-
-function goalNo(goals: Goal[] | null, id: number | null): number | null {
-  if (!goals || id == null) return null;
-  const n = goals.findIndex((g) => g.id === id);
-  return n < 0 ? null : n + 1;
 }
 
 // ---------------------------------------------------------------- Home
@@ -138,7 +132,6 @@ export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | n
           </div>
         ))}
       </div>
-      <button className="linkbtn" onClick={() => go("jira", { addOther: true })}>+ Add a non-Jira contribution</button>
     </section>
   );
 
@@ -195,7 +188,7 @@ function CoachCard({ go, today }: { go: Nav; today?: string }) {
           <div key={i} className={`reminder ${r.kind}`}>
             <span className="ricon">{REMINDER_ICON[r.kind] ?? "•"}</span>
             <span className="grow">{r.text}</span>
-            <button onClick={() => go(r.action.tab, { issue: r.action.issue, addOther: r.action.addOther })}>{r.action.label}</button>
+            <button onClick={() => go(r.action.tab, { issue: r.action.issue })}>{r.action.label}</button>
           </div>
         ))}
       </div>
@@ -222,15 +215,14 @@ export const TYPE_KEY: Record<string, string> = {
 export const typeColor = (label: string) => SERIES[TYPE_ORDER.indexOf(label)] ?? SERIES[6];
 export const isAgreed = (g: Goal) => g.status !== "draft" && g.status !== "pending_approval";
 
-export type TypeSummary = { label: string; key: string; weight: number; pct: number | null; jira: number; jiraDone: number; other: number; goals: Goal[] };
+export type TypeSummary = { label: string; key: string; weight: number; pct: number | null; jira: number; jiraDone: number; goals: Goal[] };
 
 /** Agreed goals rolled up by type: total weight, weighted progress, and evidence counts. */
 export function summariseTypes(goals: Goal[], labels: string[] = TYPE_ORDER): TypeSummary[] {
   return labels.map((label) => {
     const mine = goals.filter((g) => g.category === label && isAgreed(g));
     return { label, key: TYPE_KEY[label] ?? label, goals: mine, weight: mine.reduce((n, g) => n + g.weight, 0), pct: weightedProgress(mine),
-             jira: mine.reduce((n, g) => n + g.linked_jira, 0), jiraDone: mine.reduce((n, g) => n + (g.linked_jira_done ?? 0), 0),
-             other: mine.reduce((n, g) => n + g.other_evidence, 0) };
+             jira: mine.reduce((n, g) => n + g.linked_jira, 0), jiraDone: mine.reduce((n, g) => n + (g.linked_jira_done ?? 0), 0) };
   });
 }
 
@@ -292,7 +284,6 @@ function StatTiles({ goals, jira, today, ap, loaded, windowClose, onOpen, option
   optional?: boolean;  // goals and the self-appraisal are optional (executives with no goals)
 }) {
   const jiraCount = goals.reduce((n, x) => n + x.linked_jira, 0);
-  const otherCount = goals.reduce((n, x) => n + x.other_evidence, 0);
   const resolvedWeek = jira && today ? jira.filter((i) => !i.flagged && i.resolved && daysBetween(i.resolved, today) >= 0 && daysBetween(i.resolved, today) <= 7) : [];
   const toReview = resolvedWeek.filter((i) => !i.linked_goal_id).length;
   const stage = !ap ? 0 : ap.status === "submitted" ? 2 : 1;
@@ -322,7 +313,7 @@ function StatTiles({ goals, jira, today, ap, loaded, windowClose, onOpen, option
   return (
     <div className="stats three">
       <div className="stat" role="group" aria-label="Jira issues linked by goal type">
-        <div className="stattext"><span>Jira issues linked</span><b>{nJira}</b><small>{jiraDone} done · {jiraCount - jiraDone} in progress · plus {otherCount} other</small></div>
+        <div className="stattext"><span>Jira issues linked</span><b>{nJira}</b><small>{jiraDone} done · {jiraCount - jiraDone} in progress</small></div>
         <Ring segments={evidenceSegs} total={Math.max(1, jiraCount)} label={`Jira issues linked per goal type, done and in progress: ${types.map((t) => `${t.label} ${t.jiraDone} done, ${t.jira - t.jiraDone} in progress`).join("; ")}`}
           center={(h) => h ? <><b>{h.value}</b><small>Jira</small></> : <><b>{jiraCount}</b><small>Jira</small></>}
           onSelect={(i) => onOpen("goals", { type: segTypes[i].key })} />
@@ -492,16 +483,9 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
                   <div key={j.link_id} className="evrow">
                     <code>{j.key}</code>
                     <div className="grow"><b>{j.summary}</b>
-                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}</div>
+                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.weightage != null ? ` · weightage: ${j.weightage}%` : ""}</div>
                       {j.contribution_note && <div className="small">“{j.contribution_note}”</div>}</div>
                   </div>
-                ))}
-              </div>
-              <div>
-                <h3>Other contributions <small className="muted">{g.other_evidence}</small></h3>
-                {d?.other.length === 0 && <p className="muted small">None yet.</p>}
-                {d?.other.map((o) => (
-                  <div key={o.id} className="evrow"><span className="src employee_provided">{label(o.evidence_type)}</span><div className="grow">{o.description}</div></div>
                 ))}
               </div>
             </div>
@@ -584,17 +568,25 @@ function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) 
 
 // ---------------------------------------------------------------- Jira evidence
 
-export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira; focus?: string; addOther?: boolean; onChanged: () => void }) {
+export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: string; onChanged: () => void }) {
   const goals = useLoad<Goal[]>("/goals");
   const [selected, setSelected] = useState<string | null>(focus ?? null);
-  const [form, setForm] = useState<{ goal: number; role: string; note: string }>({ goal: 0, role: "implementer", note: "" });
-  const [other, setOther] = useState<{ open: boolean; goal: number; type: string; text: string }>({ open: !!addOther, goal: 0, type: "mentoring", text: "" });
+  const [form, setForm] = useState<{ goal: number; role: string; note: string; weightage: string }>({ goal: 0, role: "implementer", note: "", weightage: "" });
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  type Suggestion = { goal_id: number; goal_type: string; goal: string; confidence: string; reason: string };
+  const [ai, setAi] = useState<{ busy: boolean; error?: string; source?: string; items?: Suggestion[] }>({ busy: false });
+  useEffect(() => setAi({ busy: false }), [selected]);
+  const [query, setQuery] = useState<string | null>(null); // null = the standard query; text = the user's edit
 
   useEffect(() => { if (!jira.data && !jira.busy) jira.refresh(); }, []);
   useEffect(() => { if (focus) setSelected(focus); }, [focus]);
-  useEffect(() => { if (addOther) setOther((o) => ({ ...o, open: true })); }, [addOther]);
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
 
   const issues = jira.data?.issues ?? [];
   const issue = issues.find((i) => i.key === selected) ?? null;
@@ -602,14 +594,17 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
 
   // Prefill the form whenever a different issue is picked.
   useEffect(() => {
-    if (!issue || issue.linked_goal_id) return;
+    if (!issue) return;
+    if (issue.linked_goal_id) {
+      setForm({ goal: issue.linked_goal_id, role: issue.contribution_role ?? "implementer", note: issue.contribution_note ?? "", weightage: issue.weightage != null ? String(issue.weightage) : "" });
+      return;
+    }
     // A sensible starting role from how you worked on the issue; you can change it.
     const how = issue.involvement ?? [];
     const role = how.includes("assignee") || how.includes("past_assignee") || how.includes("logged_work") ? "implementer"
       : how.includes("reporter") ? "owner" : how.includes("changed_status") ? "coordinator" : "reviewer";
-    setForm({ goal: issue.suggested_goal_id ?? g[0]?.id ?? 0, role, note: "" });
-  }, [selected, goals.data]);
-  useEffect(() => { if (!other.goal && g[0]) setOther((o) => ({ ...o, goal: g[0].id })); }, [goals.data]);
+    setForm({ goal: issue.suggested_goal_id ?? g[0]?.id ?? 0, role, note: "", weightage: "" });
+  }, [selected, !!goals.data]);
 
   const done = async (text: string) => {
     setMessage({ ok: true, text });
@@ -617,14 +612,70 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
     goals.reload();
     onChanged();
   };
+  const goalName = (id: number) => { const x = g.find((y) => y.id === id); return x ? `the ${x.category} goal "${x.success_criteria || x.title}"` : "the goal"; };
   const fail = (e: unknown) => setMessage({ ok: false, text: (e as Error).message });
+
+  const weightageOk = (() => {
+    const goal = g.find((x) => x.id === form.goal);
+    if (goal && goal.weightage_used == null) return Number.isInteger(Number(form.weightage)) && Number(form.weightage) >= 1 && Number(form.weightage) <= 100;
+    const own = issue?.link_id ? (issue?.weightage ?? 0) : 0;
+    const left = Math.max((goal?.weightage_limit ?? 80) - ((goal?.weightage_used ?? 0) - own), 0);
+    const w = Number(form.weightage);
+    return Number.isInteger(w) && w >= 1 && w <= left;
+  })();
+  // Every other linked issue (on any goal), so the 80% pool can be freed up by lowering their weightage.
+  type Sibling = { link_id: number; key: string; summary: string; goal_type: string; contribution_role: string; contribution_note: string; weightage?: number | null };
+  const [siblings, setSiblings] = useState<Sibling[]>([]);
+  const [sibEdit, setSibEdit] = useState<Record<number, string>>({});
+  const loadSiblings = () => {
+    if (!issue) { setSiblings([]); return; }
+    api.get<{ links: Sibling[] }>("/jira/links").then((d) => setSiblings(d.links.filter((j) => j.link_id !== issue.link_id))).catch(() => setSiblings([]));
+  };
+  useEffect(() => { setSibEdit({}); loadSiblings(); }, [selected]);
+  const saveSibling = async (r: Sibling) => {
+    setBusy(true);
+    try {
+      await api.patch(`/goal-jira-links/${r.link_id}`, { contribution_role: r.contribution_role, contribution_note: r.contribution_note, weightage: Number(sibEdit[r.link_id]) });
+      setMessage({ ok: true, text: `Updated ${r.key} to ${sibEdit[r.link_id]}%.` });
+      await jira.refresh(); goals.reload(); onChanged(); loadSiblings();
+      setSibEdit((e) => { const n = { ...e }; delete n[r.link_id]; return n; });
+    } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const askAi = async (auto = false) => {
+    if (!issue) return;
+    setAi({ busy: true });
+    try {
+      const r = await api.post<{ source: string; suggestions: Suggestion[] }>(`/jira/issues/${issue.key}/suggest-goal`);
+      setAi({ busy: false, source: r.source, items: r.suggestions });
+      if (auto && r.suggestions[0]) setForm((f) => ({ ...f, goal: r.suggestions[0].goal_id }));  // start from the top suggestion; the employee can change it
+    } catch (e) { setAi({ busy: false, error: (e as Error).message }); }
+  };
+  // An issue that still needs a goal gets suggestions as soon as it is opened.
+  useEffect(() => { if (issue && !issue.linked_goal_id && !issue.flagged) askAi(true); }, [selected]);
+  // New Jira work shows up (and is linked) without pressing Refresh: re-check every minute and when the tab regains focus.
+  useEffect(() => {
+    const tick = () => { if (!document.hidden && !jira.busy && !selected) jira.refresh(query ?? undefined); };
+    const id = window.setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    return () => { window.clearInterval(id); window.removeEventListener("focus", tick); };
+  }, [selected, query, jira.busy]);
 
   const link = async () => {
     if (!issue) return;
     setBusy(true);
     try {
-      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note });
-      await done(`Linked ${issue.key} to goal ${goalNo(g, form.goal)}.`);
+      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
+      await done(`Linked ${issue.key} to ${goalName(form.goal)} (${form.weightage}%).`);
+    } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const save = async () => {
+    if (!issue?.link_id) return;
+    setBusy(true);
+    try {
+      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
+      await done(`Saved your changes to ${issue.key}.`);
     } catch (e) { fail(e); }
     setBusy(false);
   };
@@ -634,48 +685,36 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
     try { await api.del(`/goal-jira-links/${issue.link_id}`); await done(`Removed the link for ${issue.key}.`); } catch (e) { fail(e); }
     setBusy(false);
   };
-  const addEvidence = async () => {
-    setBusy(true);
-    try {
-      await api.post(`/goals/${other.goal}/evidence`, { evidence_type: other.type, description: other.text });
-      setOther({ ...other, open: false, text: "" });
-      await done(`Added a ${label(other.type).toLowerCase()} contribution to goal ${goalNo(g, other.goal)}.`);
-    } catch (e) { fail(e); }
-    setBusy(false);
-  };
 
   const flagged = issues.filter((i) => i.flagged);
   const linkCell = (i: Issue) => {
-    if (i.flagged) return <button disabled>Link</button>;
-    if (i.linked_goal_id) return <span className="chip ok">Linked</span>;
-    if (i.key === selected) return <span className="chip amberchip">Linking…</span>;
-    return <button onClick={(e) => { e.stopPropagation(); setSelected(i.key); setMessage(null); }}>Link</button>;
-  };
-  const goalCell = (i: Issue) => {
     if (i.flagged) return <span className="chip bad">Flagged</span>;
-    if (i.linked_goal_id) return <>Goal {goalNo(g, i.linked_goal_id)}</>;
-    const n = goalNo(g, i.suggested_goal_id);
-    return n ? <span className="chip violet" title="Suggested by keyword match. You choose the goal.">Goal {n}</span> : <span className="muted">—</span>;
+    if (i.linked_goal_id) return <span className="chip ok" title={g.find((x) => x.id === i.linked_goal_id)?.success_criteria}>Linked · {g.find((x) => x.id === i.linked_goal_id)?.category}{i.auto_linked ? " · auto" : ""}</span>;
+    return <span className="chip amberchip" title="Click to choose a goal">Needs a goal</span>;
   };
 
   return (
     <>
       <PageHead title="Link Jira work to goals"
-        sub={<>Mock Jira adapter · synthetic project CONN · read-only · last refreshed {stamp(jira.data?.refreshed_at)}</>}
-        right={<button onClick={() => jira.refresh()} disabled={jira.busy}>{jira.busy ? "Refreshing…" : "↻ Refresh Jira evidence"}</button>} />
+        right={<button onClick={() => jira.refresh(query ?? undefined)} disabled={jira.busy}>{jira.busy ? "Refreshing…" : "↻ Refresh Jira evidence"}</button>} />
       <div className="querybar">
-        <span className="muted">Query</span><code className="jql">{jira.data?.jql ?? "…"}</code>
-        {jira.data?.query_note && <span className="small querynote">{jira.data.query_note}</span>}
-        <span className="muted small right">Any issue you worked on, even if it now sits with another team · allowlisted fields only · issues you cannot see in Jira never appear</span>
+        <label className="muted" htmlFor="jql-box">Query</label>
+        <textarea id="jql-box" className="jql jqledit" rows={2} spellCheck={false} value={query ?? jira.data?.jql ?? ""}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) jira.refresh(query ?? undefined); }} />
+        <button className="primary" onClick={() => jira.refresh(query ?? undefined)} disabled={jira.busy || query === ""}>Run query</button>
+        <button onClick={() => { setQuery(null); jira.refresh(); }} disabled={jira.busy || query === null}>Reset</button>
+        <span className="muted small queryhint">You can edit the query: assignee, reporter, watcher, status, issuetype, summary ~ "text", updated &gt;= "date" with AND / OR. It only ever returns issues you worked on and can see in Jira (Ctrl+Enter runs it).
+          {jira.data?.query_note && <> <span className="querynote">{jira.data.query_note}</span></>}</span>
       </div>
       {jira.error && <p className="error">{jira.error}</p>}
       {jira.data && !jira.data.available && <p className="warnbox">{jira.data.reason}</p>}
 
-      <div className="grid jira">
+      <div className="jirastack">
         <section className="card">
-          <h2>Candidate issues <small>You confirm every link; nothing is attached automatically</small></h2>
+          <h2>Issues <small>Linked automatically from the skill file. Click an issue to change its goal, role or weightage.</small></h2>
           <table className="issues">
-            <thead><tr><th>Key</th><th>Issue</th><th>Status</th><th>Resolved</th><th>Suggested goal</th><th>Link</th></tr></thead>
+            <thead><tr><th>Key</th><th>Issue</th><th>Status</th><th>Resolved</th><th></th></tr></thead>
             <tbody>
               {issues.map((i) => (
                 <tr key={i.key} className={`clickable ${i.key === selected ? "sel" : ""}`} onClick={() => { setSelected(i.key); setMessage(null); }}>
@@ -683,7 +722,6 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
                   <td><b>{i.summary}</b><div className="muted small">{i.issue_type} · {i.relation}</div></td>
                   <td>{statusChip(i.status)}</td>
                   <td className="nowrap">{day(i.resolved)}</td>
-                  <td>{goalCell(i)}</td>
                   <td>{linkCell(i)}</td>
                 </tr>
               ))}
@@ -695,29 +733,87 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
         </section>
 
         <div>
-          <section className="card">
-            {!issue && <><h2>Link an issue</h2><p className="muted">Pick an issue on the left to link it to one of your goals.</p></>}
-            {issue && <h2>{issue.linked_goal_id ? "Linked" : "Link"} {issue.key} <small>Jira snapshot · fetched {stamp(jira.data?.refreshed_at)}</small></h2>}
+          {!issue && message && <p className={message.ok ? "okbox" : "error"}>{message.text}</p>}
+          {issue && createPortal(<div className="linkback" onClick={() => setSelected(null)}>
+          <section className="card linkmodal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="linkbtn linkclose" aria-label="Close" onClick={() => setSelected(null)}>✕</button>
+            <h2>{issue.linked_goal_id ? "Edit link" : "Link"} {issue.key} <small>Jira snapshot · fetched {stamp(jira.data?.refreshed_at)}</small></h2>
             {issue?.flagged && <p className="warnbox">{issue.flagged} It cannot be linked.</p>}
-            {issue && issue.linked_goal_id && (
-              <>
-                <p><b>{issue.summary}</b></p>
-                <dl className="facts">
-                  <dt>Goal</dt><dd>{goalNo(g, issue.linked_goal_id)} · {g.find((x) => x.id === issue.linked_goal_id)?.title}</dd>
-                  <dt>Your role</dt><dd>{label(issue.contribution_role ?? "")}</dd>
-                  <dt>What changed</dt><dd>{issue.contribution_note || <span className="muted">No note</span>}</dd>
-                </dl>
-                <button onClick={unlink} disabled={busy}>Remove link</button>
-              </>
-            )}
-            {issue && !issue.flagged && !issue.linked_goal_id && (
+            {issue && !issue.flagged && (
               <div className="form">
                 <p className="small"><b>{issue.summary}</b><br /><span className="muted">{issue.issue_type} · {issue.status} · {issue.relation}</span></p>
-                <label>Goal
-                  <select value={form.goal} onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
-                    {g.map((x, n) => <option key={x.id} value={x.id}>{n + 1} · {x.title}{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
-                  </select>
-                </label>
+                {issue.auto_linked && <p className="aibanner">✦ Linked automatically: {issue.auto_reason}. Change anything below if it is not right, then save.</p>}
+                <div className="aisuggest">
+                  <button onClick={() => askAi()} disabled={ai.busy}>{ai.busy ? "Thinking…" : "✦ AI suggestions"}</button>
+                  <span className="muted small">Suggests a goal type and goal for this issue.</span>
+                  {ai.error && <p className="error">{ai.error}</p>}
+                  {ai.items && ai.items.length === 0 && <p className="muted small">No clear match. Pick the goal yourself.</p>}
+                  {ai.items?.map((x) => (
+                    <div key={x.goal_id} className={`aiitem${form.goal === x.goal_id ? " on" : ""}`}>
+                      <div className="grow"><b>{x.goal_type}</b> <span className={`chip ${x.confidence === "high" ? "ok" : "grey"}`}>{x.confidence}</span>
+                        <div className="small">{x.goal}</div><div className="muted small">{x.reason}</div></div>
+                      <button className="small" onClick={() => setForm({ ...form, goal: x.goal_id })} disabled={form.goal === x.goal_id}>{form.goal === x.goal_id ? "Selected" : "Use this"}</button>
+                    </div>
+                  ))}
+                  {ai.items && ai.items.length > 0 && <p className="muted small">{ai.source === "ai" ? "Suggested by AI" : "AI was not available, so these come from fixed keyword rules"} · a hint until you press Use this and save.</p>}
+                </div>
+                {(() => {
+                  const types = Array.from(new Set(g.map((x) => x.category)));
+                  const curType = g.find((x) => x.id === form.goal)?.category ?? types[0] ?? "";
+                  const inType = g.filter((x) => x.category === curType);
+                  return (
+                    <>
+                      <label>Goal type
+                        <select value={curType} onChange={(e) => {
+                          const list = g.filter((x) => x.category === e.target.value);
+                          setForm({ ...form, goal: (list.find((x) => x.id === issue.suggested_goal_id) ?? list[0])?.id ?? 0 });
+                        }}>
+                          {types.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      </label>
+                      <label>Goal
+                        <select value={form.goal} onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
+                          {inType.map((x) => <option key={x.id} value={x.id}>{x.success_criteria || x.title} · {x.weight} pts{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
+                        </select>
+                      </label>
+                    </>
+                  );
+                })()}
+                {(() => {
+                  const goal = g.find((x) => x.id === form.goal);
+                  const limit = goal?.weightage_limit ?? 80;
+                  const known = goal?.weightage_used != null;
+                  // what the other issues on this goal already use (this issue's own share is not counted against itself)
+                  const own = issue.link_id ? (issue.weightage ?? 0) : 0;
+                  const left = Math.max(limit - ((goal?.weightage_used ?? 0) - own), 0);
+                  const over = known && Number(form.weightage) > left;
+                  const needRoom = known && (left < 1 || over);
+                  return (
+                    <>
+                      <label>Weightage (%) <span className="bad">*</span>
+                        <input type="number" min={1} max={known ? Math.min(100, left) : 100} step={1} required value={form.weightage}
+                          onChange={(e) => setForm({ ...form, weightage: e.target.value })} />
+                        {known && <span className={`small ${over ? "error" : "muted"}`}>{left}% left across all your goals (all goals together can use up to {limit}%)</span>}
+                      </label>
+                      {needRoom && (
+                        <div className="freeup">
+                          <b className="small">{left < 1 ? `The ${limit}% is used up.` : "Not enough room left."} Lower an older issue to free up weightage:</b>
+                          {siblings.length === 0 && <p className="muted small">No other Jira issues are linked, so there is nothing to lower. Use a smaller weightage.</p>}
+                          {siblings.map((r) => (
+                            <div key={r.link_id} className="freerow">
+                              <div className="grow small"><code>{r.key}</code> {r.summary} <span className="muted">· {r.goal_type}</span></div>
+                              <input type="number" min={1} max={100} value={sibEdit[r.link_id] ?? String(r.weightage ?? "")} aria-label={`Weightage for ${r.key}`}
+                                onChange={(e) => setSibEdit({ ...sibEdit, [r.link_id]: e.target.value })} />
+                              <span className="muted small">%</span>
+                              <button className="small" disabled={busy || sibEdit[r.link_id] == null || sibEdit[r.link_id] === String(r.weightage ?? "") || !(Number(sibEdit[r.link_id]) >= 1)}
+                                onClick={() => saveSibling(r)}>Update</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <label>Your role</label>
                 <div className="chips">
                   {ROLES.map((r) => <button key={r} className={`rolechip ${form.role === r ? "on" : ""}`} onClick={() => setForm({ ...form, role: r })}>{label(r)}</button>)}
@@ -728,40 +824,14 @@ export function JiraEvidence({ jira, focus, addOther, onChanged }: { jira: Jira;
                 </label>
                 <p className="muted small">Done in Jira does not prove impact. Describe what changed and who else contributed.</p>
                 <div className="row">
-                  <button className="primary" onClick={link} disabled={busy || !form.goal}>Link evidence</button>
-                  <button onClick={() => setSelected(null)}>Cancel</button>
+                  <button className="primary" onClick={issue.linked_goal_id ? save : link} disabled={busy || !form.goal || !weightageOk}>{issue.linked_goal_id ? "Save changes" : "Link evidence"}</button>
+                  {issue.linked_goal_id && <button className="danger" onClick={unlink} disabled={busy}>Remove link</button>}
+                  <button onClick={() => setSelected(null)}>{issue.linked_goal_id ? "Close" : "Cancel"}</button>
                 </div>
               </div>
             )}
             {message && <p className={message.ok ? "okbox" : "error"}>{message.text}</p>}
-          </section>
-
-          <section className="card">
-            <h2>Other evidence</h2>
-            <p className="muted small">Mentoring, design work, talks and anything Jira does not show.</p>
-            {!other.open && <button onClick={() => setOther({ ...other, open: true })}>+ Add a non-Jira contribution</button>}
-            {other.open && (
-              <div className="form">
-                <label>Goal
-                  <select value={other.goal} onChange={(e) => setOther({ ...other, goal: Number(e.target.value) })}>
-                    {g.map((x, n) => <option key={x.id} value={x.id}>{n + 1} · {x.title}</option>)}
-                  </select>
-                </label>
-                <label>Type
-                  <select value={other.type} onChange={(e) => setOther({ ...other, type: e.target.value })}>
-                    {EVIDENCE_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
-                  </select>
-                </label>
-                <label>What you did
-                  <textarea value={other.text} maxLength={2000} onChange={(e) => setOther({ ...other, text: e.target.value })} />
-                </label>
-                <div className="row">
-                  <button className="primary" onClick={addEvidence} disabled={busy || !other.text.trim()}>Add contribution</button>
-                  <button onClick={() => setOther({ ...other, open: false })}>Cancel</button>
-                </div>
-              </div>
-            )}
-          </section>
+          </section></div>, document.body)}
 
           <section className="card notes">
             <p>✓ BeOnTrack reads Jira; it never creates, edits or comments on issues</p>

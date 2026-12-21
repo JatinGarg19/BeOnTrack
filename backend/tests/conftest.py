@@ -15,10 +15,13 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("MODEL_PROVIDER", "fake")
     monkeypatch.setenv("JIRA_MODE", "mock")
+    monkeypatch.setenv("AUTO_LINK", "false")  # tests of manual linking; the auto-link tests switch it on
     monkeypatch.setenv("BEONTRACK_TODAY", "2026-12-21")
     from app import config, db
     config.reset_settings()
     db.reset_engine()
+    from app import services
+    services._AUTO_TRIED.clear()
     from app.seed import seed
     seed(reset=True)
     from fastapi.testclient import TestClient

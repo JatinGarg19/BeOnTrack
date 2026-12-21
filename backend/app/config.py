@@ -23,6 +23,7 @@ class Settings:
     jira_mode: str  # mock | cloud
     mock_jira_file: str
     cookie_secure: bool
+    auto_link: bool  # link Jira issues to goals automatically on refresh (the employee can edit or remove each link)
 
 
 def _load_dotenv() -> None:
@@ -59,6 +60,7 @@ def load_settings() -> Settings:
         jira_mode=os.environ.get("JIRA_MODE", "mock").lower(),
         mock_jira_file=os.environ.get("MOCK_JIRA_FILE", os.path.join(here, "..", "data", "mock_jira", "conn_issues.json")),
         cookie_secure=_bool("COOKIE_SECURE", False),
+        auto_link=_bool("AUTO_LINK", True),
     )
 
 

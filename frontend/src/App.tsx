@@ -38,7 +38,7 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
         <div className="herobody">
         <p className="fgroup">For employees and managers</p>
         <ul className="features">
-          <li><span>⛓</span><div><b>Connect</b>Link Jira work and other contributions to your goals.</div></li>
+          <li><span>⛓</span><div><b>Connect</b>Link Jira work to your goals.</div></li>
           <li><span>➚</span><div><b>Stay on track</b>AI tips, daily and weekly status, and reminders keep your goals moving.</div></li>
           <li><span>✎</span><div><b>Prepare</b>Get an AI draft of your appraisal, linked to your evidence.</div></li>
           <li><span>✓</span><div><b>Review</b>Managers review the evidence. People decide, not the AI.</div></li>
@@ -258,9 +258,9 @@ function useJira(): Jira {
   const [data, setData] = useState<JiraResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const refresh = async () => {
+  const refresh = async (jql?: string) => {
     setBusy(true);
-    try { setData(await api.post<JiraResult>("/jira/issues/search")); setError(null); } catch (e) { setError((e as Error).message); }
+    try { setData(await api.post<JiraResult>("/jira/issues/search", jql ? { jql } : undefined)); setError(null); } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
   return { data, busy, error, refresh };
@@ -275,7 +275,7 @@ export default function App() {
   const cycle = useLoad<Cycle>("/cycles/current");
   const unread = useLoad<{ unread: number }>(me.data ? "/reminders/unread" : null, [me.data?.id]);
   const jira = useJira();
-  const [view, setView] = useState<{ tab: string; issue?: string; addOther?: boolean; goal?: number; type?: string; n: number }>({ tab: "home", n: 0 });
+  const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; n: number }>({ tab: "home", n: 0 });
   const [signedIn, setSignedIn] = useState(0);
   useEffect(() => { me.reload(); cycle.reload(); }, [signedIn]);
   // Each role starts on its main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home.
@@ -316,7 +316,7 @@ export default function App() {
       <main key={view.tab === "jira" ? "jira" : view.n}>
         {view.tab === "home" && <EmployeeHome me={me.data} cycle={cycle.data} jira={jira} go={go} />}
         {view.tab === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} />}
-        {view.tab === "jira" && <JiraEvidence jira={jira} focus={view.issue} addOther={view.addOther} onChanged={() => undefined} />}
+        {view.tab === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
         {view.tab === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
         {view.tab === "learn" && <LearningGuide />}
         {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} />}

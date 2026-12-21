@@ -25,6 +25,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   get: <T>(path: string) => call<T>("GET", path),
   post: <T>(path: string, body: unknown = {}) => call<T>("POST", path, body),
+  patch: <T>(path: string, body: unknown = {}) => call<T>("PATCH", path, body),
   put: <T>(path: string, body: unknown = {}) => call<T>("PUT", path, body),
   del: <T>(path: string) => call<T>("DELETE", path),
 };
@@ -50,19 +51,19 @@ export type GoalType = { key: "customer_success" | "company" | "own" | "future";
 export type ProgressHistory = { goal_id: number; metric: Metric | null; history: { value: number; note: string; by: string; at: string }[] };
 export type Goal = {
   id: number; title: string; category: string; weight: number; status: string; success_criteria: string;
-  linked_jira: number; linked_jira_done: number; other_evidence: number; coverage: string; metric: Metric | null;
+  linked_jira: number; linked_jira_done: number; coverage: string; metric: Metric | null;
+  weightage_used?: number; weightage_limit?: number;
 };
 export type Issue = {
   key: string; summary: string; issue_type: string; status: string; resolved: string | null; updated: string | null;
   assignee: string | null; flagged: string | null; assigned_to_me: boolean; relation: string; involvement: string[];
-  linked_goal_id: number | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null;
+  linked_goal_id: number | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null; weightage: number | null; auto_linked?: boolean; auto_reason?: string | null;
   suggested_goal_id: number | null;
 };
-export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string; refreshed_at?: string; issues: Issue[] };
+export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string | null; default_jql?: string; refreshed_at?: string; issues: Issue[] };
 export type GoalEvidence = {
   goal: Goal;
-  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string }[];
-  other: { id: number; evidence_type: string; description: string; reference_url: string | null }[];
+  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; weightage?: number | null }[];
 };
 export type Claim = { text: string; source_type: string; evidence_refs: string[]; label: string };
 export type Appraisal = {
@@ -75,7 +76,7 @@ export type Coach = {
     week: { evidence_added: number; resolved_to_link: number; goals_without_recent_evidence: number; goals_at_risk: number };
     days_left: number; window_close: string; jira_available: boolean;
   };
-  reminders: { kind: string; text: string; action: { tab: string; issue?: string; addOther?: boolean; label: string } }[];
+  reminders: { kind: string; text: string; action: { tab: string; issue?: string; label: string } }[];
   tips: { goal_id: number; goal_number: number | null; goal_type: string | null; text: string }[];
   tips_source: "ai" | "rules"; tips_provider: string | null; tips_note: string | null;
 };
@@ -91,8 +92,7 @@ export type HrRecord = {
   person: { id: number; name: string; title: string | null; manager: string | null; department?: string | null; location?: string | null; start_date?: string | null };
   cycle: string; reason: string; note: string; profile_only: boolean;  // Leadership team: profile only
   goals: (Goal & {
-    jira: { key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string }[];
-    other: { id: number; evidence_type: string; description: string }[];
+    jira: { key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; weightage?: number | null }[];
   })[];
   appraisal: Appraisal | null;
   review: { status: string; feedback: string; rating: string | null; submitted_at: string | null; acknowledged: boolean } | null;

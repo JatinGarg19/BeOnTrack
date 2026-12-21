@@ -10,7 +10,7 @@ summary: What data BeOnTrack uses, who can see it, and what the AI does with it.
 
 - Your goals, weights and success criteria.
 - Jira issues you are assigned to or watch, limited to a short list of fields (key, summary, type, status, assignee, resolved date).
-- Contributions you add yourself, such as mentoring or talks.
+- The role, note and weightage you give each Jira issue you link to a goal.
 - Your self-appraisal and your manager's review.
 
 ## Who can see what

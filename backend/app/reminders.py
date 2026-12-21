@@ -19,7 +19,7 @@ from .ai.guards import check_input
 from .ai.provider import ModelUnavailable
 from .config import settings
 from .goal_types import NOT_AGREED
-from .models import Goal, GoalEvidence, GoalJiraLink, ManagerReview, Reminder, SelfAppraisal, User
+from .models import Goal, GoalJiraLink, ManagerReview, Reminder, SelfAppraisal, User
 from .security import Caller, is_leadership
 
 TOPICS = {
@@ -117,9 +117,7 @@ def facts(db: Session, caller: Caller, recipient: User, topic: str) -> list[str]
             out.append(_n(len(stale), "measured goal", "measured goals") + " without an update in the last 14 days" if stale else "measured goals are up to date")
         if topic == "link_jira":
             last = db.scalar(select(func.max(GoalJiraLink.created_at)).join(Goal, GoalJiraLink.goal_id == Goal.id).where(Goal.owner_id == recipient.id))
-            ev = db.scalar(select(func.max(GoalEvidence.created_at)).join(Goal, GoalEvidence.goal_id == Goal.id).where(Goal.owner_id == recipient.id))
-            latest = max([d for d in (last, ev) if d], default=None)
-            out.append("last evidence added " + _n((today - latest.date()).days, "day ago", "days ago") if latest else "no evidence linked yet")
+            out.append("last Jira issue linked " + _n((today - last.date()).days, "day ago", "days ago") if last else "no Jira issues linked yet")
     if topic in ("start_appraisal", "submit_appraisal"):
         ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == recipient.id))
         out.append("self-appraisal not started" if not ap else f"self-appraisal status: {ap.status}")

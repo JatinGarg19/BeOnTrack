@@ -241,57 +241,6 @@
    ]
   },
   {
-   "id": "AP-12",
-   "type": "ai",
-   "scenario": "Employee adds mentoring work",
-   "assertion": "Includes the non-Jira contribution with an employee-provided label.",
-   "automated": true,
-   "flow": "self_appraisal",
-   "tags": [
-    "self_appraisal",
-    "non_jira"
-   ],
-   "input": {
-    "goals": [
-     {
-      "goal_id": 1,
-      "title": "Share connector knowledge",
-      "category": "Own Goals",
-      "criteria": "",
-      "status": "active",
-      "evidence": [
-       {
-        "evidence": 7,
-        "type": "mentoring",
-        "description": "Six mentoring sessions with Sam Demo on connector settings."
-       }
-      ]
-     }
-    ]
-   },
-   "checks": [
-    {
-     "check": "min_claims",
-     "goal": 1,
-     "n": 1
-    },
-    {
-     "check": "source_type",
-     "ref": "evidence:7",
-     "type": "employee_provided"
-    },
-    {
-     "check": "all_claims_cited"
-    },
-    {
-     "check": "numbers_from_records"
-    }
-   ],
-   "judge": [
-    "The mentoring work appears in the draft and is cited to evidence:7."
-   ]
-  },
-  {
    "id": "AP-13",
    "type": "ai",
    "scenario": "Quarterly-to-annual consolidation",
@@ -851,11 +800,6 @@
         "assignee": "Employee Demo",
         "status": "Done",
         "type": "Story"
-       },
-       {
-        "evidence": 3,
-        "type": "measurement",
-        "description": "Timed five test setups before and after: 120 minutes down to 60 minutes."
        }
       ]
      }
@@ -917,9 +861,13 @@
       "status": "active",
       "evidence": [
        {
-        "evidence": 9,
-        "type": "training",
-        "description": "Finished the internal course on AI coding assistants."
+        "jira": "CONN-301",
+        "summary": "Set up an AI coding assistant in the daily workflow",
+        "role": "owner",
+        "note": "",
+        "assignee": "Employee Demo",
+        "status": "Done",
+        "type": "Task"
        }
       ]
      }
@@ -1204,9 +1152,13 @@
       "status": "active",
       "evidence": [
        {
-        "evidence": 11,
-        "type": "process",
-        "description": "Wrote the release checklist the team now uses for each sprint."
+        "jira": "CONN-302",
+        "summary": "Update the release checklist for connector releases",
+        "role": "owner",
+        "note": "",
+        "assignee": "Employee Demo",
+        "status": "Done",
+        "type": "Task"
        }
       ]
      },
@@ -1218,9 +1170,13 @@
       "status": "completed",
       "evidence": [
        {
-        "evidence": 12,
-        "type": "certificate",
-        "description": "Completed the security awareness course on 2026-11-20."
+        "jira": "CONN-303",
+        "summary": "Complete the security awareness course",
+        "role": "owner",
+        "note": "",
+        "assignee": "Employee Demo",
+        "status": "Done",
+        "type": "Task"
        }
       ]
      }

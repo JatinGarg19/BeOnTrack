@@ -23,7 +23,7 @@ from .config import settings
 from .db import ensure_schema, Base, engine, session
 from .goal_types import FROM_OLD_CATEGORY, GOAL_TYPES
 from .jira_adapter.mapping import to_snapshot
-from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalEvidence, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, ManagerReview,
+from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalJiraLink, GoalProgress, GoalTypeRow, JiraIssueSnapshot, ManagerReview,
                      Reminder, ReviewCycle, SelfAppraisal, User)
 
 # department: (people, submitted, reviewed, acknowledged). Totals: 68 / 40 / 22 / 9.
@@ -221,15 +221,6 @@ def seed(reset: bool = False) -> None:
         db.add(AuditLog(actor_id=g.owner_id, action="goal.jira_link", entity_type="goal", entity_id=g.id,
                         detail={"issue_key": key, "role": role}, created_at=when))
 
-    def evidence(g, kind, text, at=None):
-        when = at or datetime(2026, 12, 14, 9, 0)
-        e = GoalEvidence(goal_id=g.id, submitted_by=g.owner_id, evidence_type=kind, description=text, created_at=when)
-        db.add(e)
-        db.flush()
-        db.add(AuditLog(actor_id=g.owner_id, action="goal.evidence_add", entity_type="goal", entity_id=g.id,
-                        detail={"evidence_id": e.id}, created_at=when))
-        return e
-
     def appraisal(owner, status, version, summary, submitted_at=None):
         a = SelfAppraisal(cycle_id=q4.id, employee_id=owner.id, status=status, version=version, summary=summary, questions=[],
                           submitted_at=submitted_at)
@@ -273,11 +264,8 @@ def seed(reset: bool = False) -> None:
     # The weekly habit: a few minutes each Monday, so the trail spans the quarter.
     link(e1, "CONN-101", "implementer", "Retries with back-off for timeouts.", datetime(2026, 11, 9, 9, 10))
     link(e1, "CONN-108", "owner", "Found and fixed the start-up failure.", datetime(2026, 11, 23, 9, 5))
-    evidence(e3, "certificate", "Learning-path certificate, 2 Dec.", datetime(2026, 12, 7, 9, 2))
-    evidence(e2, "talk", "Talk on retry patterns at the engineering forum, 9 Dec.", datetime(2026, 12, 14, 9, 4))
     link(e1, "CONN-115", "implementer", "Kai Demo reviewed the tests.", datetime(2026, 12, 14, 9, 6))
     link(e2, "CONN-121", "owner", "", datetime(2026, 12, 14, 9, 8))
-    evidence(e2, "mentoring", "Six mentoring sessions with Sam Demo on connector design.", datetime(2026, 12, 14, 9, 9))
     link(e4, "CONN-126", "owner", "Draft ready; pilot not run yet.", datetime(2026, 12, 18, 16, 30))
     link(e5, "CONN-182", "owner", "Setup notes shared with the team.", datetime(2026, 12, 8, 9, 14))
     link(e6, "CONN-180", "owner", "First HSC App story.", datetime(2026, 12, 9, 9, 18))
@@ -320,8 +308,6 @@ def seed(reset: bool = False) -> None:
                         (m2, "CONN-216", 16), (m3, "CONN-217", 18), (m3, "CONN-218", 15), (m4, "CONN-219", 17), (m4, "CONN-220", 16),
                         (m5, "CONN-221", 18)]:
         link(g, key, "owner", "", datetime(2026, 12, day, 8, 50))
-    evidence(m2, "mentoring", "Coached two reviewers on the new checklist.", datetime(2026, 12, 7, 9, 0))
-    evidence(m4, "certificate", "AI for engineering leaders course, 5 Dec.", datetime(2026, 12, 7, 9, 1))
 
     # ---- Priya Demo: submitted 17 Dec; manager review in progress ----
     p1 = goal(priya, "Improve API error messages for integrators", "Customer and operational impact", 50, "active",
@@ -335,14 +321,12 @@ def seed(reset: bool = False) -> None:
     link(p1, "CONN-144", "owner")
     link(p2, "CONN-146", "owner")
     link(p2, "CONN-148", "implementer", "Paired with Kai Demo on publishing.")
-    talk = evidence(p2, "talk", "Demo of the release-note generator at the sprint review, 11 Dec.")
     ap_p = appraisal(priya, "submitted", 2, "Clearer API errors for integrators and automated release notes.", datetime(2026, 12, 17, 15, 0))
     claim(ap_p, p1, "I rewrote 24 error messages in the public API.", ["jira:CONN-140"])
     claim(ap_p, p1, "I published the error-message style guide.", ["jira:CONN-144"])
     claim(ap_p, p1, "This cut related support tickets by 30%.", [])
     claim(ap_p, p2, "I built the step that collects merged changes for release notes.", ["jira:CONN-146"])
     claim(ap_p, p2, "With Kai Demo, I added publishing of draft release notes.", ["jira:CONN-148"])
-    claim(ap_p, p2, "I demonstrated the generator at the sprint review.", [f"evidence:{talk.id}"], "employee_provided")
     db.add(ManagerReview(appraisal_id=ap_p.id, manager_id=mgr.id, status="draft",
                          feedback="Strong delivery on error messages. Please share the ticket data behind the 30% figure."))
 
@@ -451,10 +435,6 @@ def seed(reset: bool = False) -> None:
                 history = [(datetime(2026, 11, 13, 10, 0), at(share / 2), "Check-in update."),
                            (datetime(2026, 12, 1 + (k + j) % 18, 9, 30), at(share), "")]
                 g = goal(m, title, cat, weights[n][j], status, criteria, metric, history)
-                for e in range((k + j) % 3 if (k + 2 * j) % 6 else 0):  # about 1 goal in 4 has no evidence yet
-                    db.add(GoalEvidence(goal_id=g.id, submitted_by=m.id, evidence_type="other",
-                                        description=f"Progress update on '{title}' shared at the team review.",
-                                        created_at=datetime(2026, 11, 2 + (k + e) % 40 // 2, 9, 0)))
             k += 1
 
     # ---- Reminders between people (in-app). One of each direction so every demo role has something in its inbox. ----

@@ -111,6 +111,9 @@ class GoalJiraLink(Base):
     linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
     contribution_note: Mapped[str] = mapped_column(Text, default="")
+    auto_linked: Mapped[bool] = mapped_column(Boolean, default=False)  # created by the app from the skill file, not picked by the employee
+    auto_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-100: how much this issue counts toward the goal; required for new links
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     # Was the issue resolved when it was linked? If it was and Jira now shows it unresolved, it was reopened (see reopened.py).
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
@@ -119,15 +122,15 @@ class GoalJiraLink(Base):
     work_summary_source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # ai | rules | employee
 
 
-class GoalEvidence(Base):
-    __tablename__ = "goal_evidence"
+class JiraAutoLinkSkip(Base):
+    """Issues an employee removed from their goals: automatic linking leaves them alone from then on."""
+    __tablename__ = "jira_auto_link_skips"
+    __table_args__ = (UniqueConstraint("user_id", "issue_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
-    submitted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    evidence_type: Mapped[str] = mapped_column(String(30))  # mentoring|talk|design_review|certificate|other
-    description: Mapped[str] = mapped_column(Text)
-    reference_url: Mapped[str | None] = mapped_column(String(500))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    issue_key: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
 
 
 class SelfAppraisal(Base):

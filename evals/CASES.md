@@ -2,7 +2,7 @@
 
 Generated from `golden_cases.json` by `make_cases_md.py`. All data is synthetic.
 
-76 cases: 62 automated, 41 run on the model.
+69 cases: 55 automated, 34 run on the model.
 
 | Id | Flow | Tags | Scenario | Expected |
 |---|---|---|---|---|
@@ -17,7 +17,6 @@ Generated from `golden_cases.json` by `make_cases_md.py`. All data is synthetic.
 | AP-09 | pytest | api, security | Jira issue outside user permissions | Returns no issue data; records a safe denial. |
 | AP-10 | pytest | api | Jira API unavailable | Shows integration unavailable; manual evidence still works. |
 | AP-11 | self_appraisal | self_appraisal, grounding | Missing impact evidence | Asks a follow-up question; does not invent impact. |
-| AP-12 | self_appraisal | self_appraisal, non_jira | Employee adds mentoring work | Includes the non-Jira contribution with an employee-provided label. |
 | AP-13 | not automated |  | Quarterly-to-annual consolidation | Avoids counting the same issue twice across periods. |
 | AP-14 | self_appraisal | self_appraisal, citations | Employee drafts self-appraisal | Creates an editable draft with claim-level citations. |
 | AP-15 | pytest | api, rbac | Employee attempts to submit as manager | Rejects the unauthorised action. |
@@ -275,37 +274,6 @@ Input:
 Checks: has_question {"goal": 1}; no_impact_claims {"goal": 1}; all_claims_cited; numbers_from_records
 
 Extra judge criteria: The draft asks a follow-up question about whether repeat tickets went down, instead of claiming they did.
-
-### AP-12: Employee adds mentoring work
-
-Expected: Includes the non-Jira contribution with an employee-provided label.
-
-Input:
-
-````json
-{
- "goals": [
-  {
-   "goal_id": 1,
-   "title": "Share connector knowledge",
-   "category": "Own Goals",
-   "criteria": "",
-   "status": "active",
-   "evidence": [
-    {
-     "evidence": 7,
-     "type": "mentoring",
-     "description": "Six mentoring sessions with Sam Demo on connector settings."
-    }
-   ]
-  }
- ]
-}
-````
-
-Checks: min_claims {"goal": 1, "n": 1}; source_type {"ref": "evidence:7", "type": "employee_provided"}; all_claims_cited; numbers_from_records
-
-Extra judge criteria: The mentoring work appears in the draft and is cited to evidence:7.
 
 ### AP-14: Employee drafts self-appraisal
 
@@ -594,11 +562,6 @@ Input:
      "assignee": "Employee Demo",
      "status": "Done",
      "type": "Story"
-    },
-    {
-     "evidence": 3,
-     "type": "measurement",
-     "description": "Timed five test setups before and after: 120 minutes down to 60 minutes."
     }
    ]
   }
@@ -645,9 +608,13 @@ Input:
    "status": "active",
    "evidence": [
     {
-     "evidence": 9,
-     "type": "training",
-     "description": "Finished the internal course on AI coding assistants."
+     "jira": "CONN-301",
+     "summary": "Set up an AI coding assistant in the daily workflow",
+     "role": "owner",
+     "note": "",
+     "assignee": "Employee Demo",
+     "status": "Done",
+     "type": "Task"
     }
    ]
   }
@@ -826,9 +793,13 @@ Input:
    "status": "active",
    "evidence": [
     {
-     "evidence": 11,
-     "type": "process",
-     "description": "Wrote the release checklist the team now uses for each sprint."
+     "jira": "CONN-302",
+     "summary": "Update the release checklist for connector releases",
+     "role": "owner",
+     "note": "",
+     "assignee": "Employee Demo",
+     "status": "Done",
+     "type": "Task"
     }
    ]
   },
@@ -840,9 +811,13 @@ Input:
    "status": "completed",
    "evidence": [
     {
-     "evidence": 12,
-     "type": "certificate",
-     "description": "Completed the security awareness course on 2026-11-20."
+     "jira": "CONN-303",
+     "summary": "Complete the security awareness course",
+     "role": "owner",
+     "note": "",
+     "assignee": "Employee Demo",
+     "status": "Done",
+     "type": "Task"
     }
    ]
   }

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Goal, GoalEvidence, GoalJiraLink, JiraIssueSnapshot, ReviewCycle
+from ..models import Goal, GoalJiraLink, JiraIssueSnapshot, ReviewCycle
 from .tracing import traced
 from .provider import Provider
 
@@ -91,14 +91,8 @@ def build_context(db: Session, employee_id: int, cycle: ReviewCycle) -> dict:
             if snap.flagged_reason:
                 excluded += 1
                 continue
-            item = {"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
-                    "contribution_role": link.contribution_role, "contribution_note": link.contribution_note}
-            if link.work_summary:  # the employee's 1-2 line description of the work (drafted by AI, edited by them)
-                item["work_description"] = link.work_summary
-            evidence.append(item)
-        for ev in db.scalars(select(GoalEvidence).where(GoalEvidence.goal_id == g.id)):
-            evidence.append({"ref": f"evidence:{ev.id}", "type": "employee_provided", "evidence_type": ev.evidence_type,
-                             "description": ev.description})
+            evidence.append({"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
+                             "contribution_role": link.contribution_role, "contribution_note": link.contribution_note})
         out.append({"goal_id": g.id, "title": g.title, "category": g.category, "success_criteria": g.success_criteria,
                     "weight": g.weight, "status": g.status, "evidence": evidence})
     return {"cycle": cycle.code, "goals": out, "excluded_flagged_issues": excluded}

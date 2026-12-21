@@ -673,9 +673,7 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
               <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} pts</span>{statusChip(g.status)}</div>
               {g.jira.length > 0 && <ul className="reclist">{g.jira.map((j) => (
                 <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {j.contribution_role}</span></li>))}</ul>}
-              {g.other.length > 0 && <ul className="reclist">{g.other.map((o) => (
-                <li key={o.id}><span className="src employee_provided">{label(o.evidence_type)}</span>{o.description}</li>))}</ul>}
-              {g.jira.length + g.other.length === 0 && <p className="muted small">No evidence linked yet.</p>}
+              {g.jira.length === 0 && <p className="muted small">No evidence linked yet.</p>}
             </div>
           ))}
           <h3>Self-appraisal</h3>
