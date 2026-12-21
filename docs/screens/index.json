@@ -1,0 +1,126 @@
+[
+ {
+  "file": "01_sign_in.png",
+  "caption": "Sign in: four demo roles, no password in demo mode"
+ },
+ {
+  "file": "02_employee_home.png",
+  "caption": "Employee Home: reopened-Jira notice, goal progress by type, Jira, review and appraisal tiles, Stay on track, this week's work and timeline"
+ },
+ {
+  "file": "03_my_goals.png",
+  "caption": "My goals: goals grouped by type with points, progress against target and evidence"
+ },
+ {
+  "file": "04_jira_evidence.png",
+  "caption": "Jira evidence: issues the employee worked on, suggested goal, contribution role, link pane"
+ },
+ {
+  "file": "05_self_appraisal.png",
+  "caption": "Self-appraisal: 1 · describe each linked Jira issue in 1-2 lines (AI draft, your edits), 2 · draft the cited appraisal"
+ },
+ {
+  "file": "06_learning_plan.png",
+  "caption": "Learning guide, Plan: weekly steps citing library sections; Sources panel shows what the search found and what was cited"
+ },
+ {
+  "file": "07_learning_study_notes.png",
+  "caption": "Learning guide, Study notes: key points, worked example, common mistakes, self-check questions, each cited"
+ },
+ {
+  "file": "08_learning_flashcards.png",
+  "caption": "Learning guide, Flashcards: flip a card, then mark 'knew it' or 'review again'"
+ },
+ {
+  "file": "09_learning_quiz.png",
+  "caption": "Learning guide, Quiz: questions from the library, marked by the app (not the AI), each answer with its source"
+ },
+ {
+  "file": "10_learning_practice.png",
+  "caption": "Learning guide, Practice: hands-on task and AI learning feedback per criterion (no score); attempts with secrets are refused"
+ },
+ {
+  "file": "11_learning_weak_areas.png",
+  "caption": "Learning guide, Weak areas: sections missed in quizzes or marked 'review again', with AI next steps"
+ },
+ {
+  "file": "12_learning_ask_sources.png",
+  "caption": "Learning guide, Ask the guide: answer from the library; smarter search added AI keywords; Sources panel with match scores"
+ },
+ {
+  "file": "13_employee_reminders.png",
+  "caption": "Reminders: inbox with AI 'What to do first', sent list, new reminder form with AI draft, who to remind"
+ },
+ {
+  "file": "14_profile_request.png",
+  "caption": "Profile: changes to name, title, location, phone or photo go to HR for approval"
+ },
+ {
+  "file": "15_manager_team_reviews.png",
+  "caption": "Manager, Team reviews: reports' appraisals, AI review brief, feedback, clarification and submit"
+ },
+ {
+  "file": "16_manager_report_goals.png",
+  "caption": "Manager, report goals: progress against target, agree draft goals, set or change targets"
+ },
+ {
+  "file": "17_manager_home.png",
+  "caption": "Manager Home: own goals, plus the reopened-Jira notice for a report's issue"
+ },
+ {
+  "file": "18_manager_reminders.png",
+  "caption": "Manager, Reminders: AI draft from pending facts (edited before sending) and AI 'Who to remind'"
+ },
+ {
+  "file": "19_hr_cycle_dashboard.png",
+  "caption": "HR, Cycle dashboard: workflow counts by team; teams under 5 people hidden"
+ },
+ {
+  "file": "20_hr_organisation_web.png",
+  "caption": "HR, Organisation (web view): reporting lines, cycle stage, add, move and remove people"
+ },
+ {
+  "file": "21_hr_organisation_chart.png",
+  "caption": "HR, Organisation (chart view): departments, heads and teams"
+ },
+ {
+  "file": "22_hr_org_import_preview.png",
+  "caption": "HR, Organisation import: preview of every change (manager moves, updates, new, returning, leavers) before applying"
+ },
+ {
+  "file": "23_hr_profile_requests.png",
+  "caption": "HR, Profile requests: approve, change or reject employees' profile changes"
+ },
+ {
+  "file": "24_hr_documents.png",
+  "caption": "HR, HR documents: cycle guide, goal-setting guidance, review checklist and more"
+ },
+ {
+  "file": "25_hr_history.png",
+  "caption": "HR, History: the audit trail of actions"
+ },
+ {
+  "file": "26_exec_company_view.png",
+  "caption": "Executive, Company view: company-level aggregates only; no individual is ranked"
+ },
+ {
+  "file": "27_exec_home.png",
+  "caption": "Executive Home: goals and the self-appraisal are optional for the Leadership team"
+ },
+ {
+  "file": "28_mobile_sign_in.png",
+  "caption": "Sign in on a phone"
+ },
+ {
+  "file": "29_mobile_home.png",
+  "caption": "Employee Home on a phone: top bar, menu scrolls sideways, cards stack"
+ },
+ {
+  "file": "30_mobile_learning.png",
+  "caption": "Learning guide on a phone"
+ },
+ {
+  "file": "31_mobile_hr_cycle.png",
+  "caption": "HR Cycle dashboard on a phone"
+ }
+]

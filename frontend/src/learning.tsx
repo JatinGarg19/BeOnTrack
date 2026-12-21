@@ -15,7 +15,7 @@ type Practice = { id: number; topic: string; task: { task: string; instructions:
   attempt: string | null; feedback: { criteria: { criterion: string; met: "yes" | "partly" | "no"; note: string }[]; strengths: Item[]; improvements: Item[] } | null;
   retrieval?: Retrieval };
 type Weak = { sections: (Source & { seen: number; missed: number; from: string[] })[]; next_steps: Item[]; source: "ai" | "rules"; checked: number; note: string | null };
-type Step = { week: number; title: string; activity: string; sources: Source[]; basis: "library" | "general"; done: boolean; evidence_id: number | null };
+type Step = { week: number; title: string; activity: string; sources: Source[]; basis: "library" | "general"; done: boolean };
 type Plan = { id: number; goal_id: number; topic: string; provider: string; created_at: string; steps: Step[]; library_steps: number; general_steps: number; note?: string;
   retrieval?: Retrieval };
 type LGoal = { goal_id: number; title: string; category: string; status: string; agreed: boolean; library_matches: Source[]; plan: Plan | null };
@@ -229,22 +229,10 @@ function DocDrawer({ slug, focus, onClose }: { slug: string; focus?: string; onC
 }
 
 function PlanCard({ plan, onChange, onOpen }: { plan: Plan; onChange: (p: Plan) => void; onOpen: (s: Source) => void }) {
-  const [draft, setDraft] = useState<{ week: number; text: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const toggle = async (s: Step) => {
     try { onChange(await api.put<Plan>(`/learning/plans/${plan.id}/steps/${s.week}`, { done: !s.done })); setMsg(null); }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
-  };
-  const openDraft = async (s: Step) => {
-    try { const d = await api.get<{ description: string }>(`/learning/plans/${plan.id}/steps/${s.week}/evidence-draft`); setDraft({ week: s.week, text: d.description }); }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
-  };
-  const confirm = async () => {
-    if (!draft) return;
-    try {
-      onChange(await api.post<Plan>(`/learning/plans/${plan.id}/steps/${draft.week}/evidence`, { description: draft.text }));
-      setMsg({ ok: true, text: "Logged as evidence on your goal. It now shows on My goals and in your self-appraisal draft." }); setDraft(null);
-    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   return (
     <div className="lg-plan">
@@ -253,21 +241,11 @@ function PlanCard({ plan, onChange, onOpen }: { plan: Plan; onChange: (p: Plan) 
       <ol className="lg-steps">
         {plan.steps.map((s) => (
           <li key={s.week} className={s.done ? "done" : ""}>
-            <label className="lg-check"><input type="checkbox" checked={s.done} onChange={() => toggle(s)} disabled={!!s.evidence_id} /></label>
+            <label className="lg-check"><input type="checkbox" checked={s.done} onChange={() => toggle(s)} /></label>
             <div>
               <div className="row"><b>Week {s.week}: {s.title}</b><Basis basis={s.basis} /></div>
               <p>{s.activity}</p>
               <Sources sources={s.sources} onOpen={onOpen} />
-              {s.done && (s.evidence_id
-                ? <span className="okchip">✓ Logged as evidence</span>
-                : <button className="linkbtn small" onClick={() => openDraft(s)}>Log as evidence…</button>)}
-              {draft?.week === s.week && (
-                <div className="confirmbox">
-                  <p className="small"><b>Evidence to add to your goal</b>: edit it if you like. Nothing is saved until you confirm.</p>
-                  <textarea className="lg-full" value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={3} />
-                  <div className="row"><button className="primary" onClick={confirm}>Confirm and add</button><button onClick={() => setDraft(null)}>Cancel</button></div>
-                </div>
-              )}
             </div>
           </li>
         ))}

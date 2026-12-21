@@ -33,7 +33,7 @@ def get_my_goals() -> list[dict]:
 
 @mcp.tool()
 def get_goal_evidence(goal_id: int) -> dict:
-    """Linked Jira snapshots and other evidence for one goal the caller may see. Returns an error for any other goal."""
+    """Linked Jira snapshots for one goal the caller may see. Returns an error for any other goal."""
     with session() as db:
         return services.goal_evidence(db, _caller(db), goal_id)
 
@@ -50,7 +50,7 @@ def get_my_appraisal() -> dict | None:
     """The caller's self-appraisal for the current cycle, if one exists."""
     with session() as db:
         caller = _caller(db)
-        cycle = services.current_cycle(db)
+        cycle = services.current_cycle(db, caller)
         ap = db.query(SelfAppraisal).filter_by(cycle_id=cycle.id, employee_id=caller.id).first()
         return services.appraisal_out(db, ap) if ap else None
 

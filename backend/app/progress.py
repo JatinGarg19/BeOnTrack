@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, clock
+from . import audit, clock, cycles
 from .ai.guards import check_input
 from .models import Goal, GoalProgress, User
 from .security import Caller, own_goal, visible_goal
@@ -62,6 +62,7 @@ def history(db: Session, caller: Caller, goal_id: int) -> dict:
 def record(db: Session, caller: Caller, goal_id: int, value, note: str) -> dict:
     """The goal owner records the latest actual value."""
     goal = own_goal(db, caller, goal_id)
+    cycles.require_open_id(db, goal.cycle_id)
     if goal.metric_target is None or goal.metric_start is None:
         raise HTTPException(409, "This goal has no measurable target yet. Ask your manager to agree one.")
     if goal.status not in UPDATABLE:
@@ -87,6 +88,7 @@ def set_target(db: Session, caller: Caller, goal_id: int, label: str, unit: str,
     is_manager = goal.owner_id in caller.report_ids
     if not is_manager and not (goal.owner_id == caller.id and goal.status in TARGET_EDITABLE_BY_OWNER):
         raise HTTPException(403, "Only the manager can change an agreed target")
+    cycles.require_open_id(db, goal.cycle_id)
     label = check_input((label or "").strip())
     unit = (unit or "").strip()
     if not 2 <= len(label) <= 80:
@@ -110,6 +112,6 @@ def report_goals(db: Session, caller: Caller, user_id: int) -> dict:
     if user_id not in caller.report_ids:
         raise HTTPException(404, "Not found")
     u = db.get(User, user_id)
-    cycle = current_cycle(db)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == user_id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    cycle = current_cycle(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == user_id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     return {"user_id": u.id, "name": u.name, "goals": [_goal_out(db, g) for g in goals]}

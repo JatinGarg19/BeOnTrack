@@ -1,14 +1,15 @@
 """REST API (blueprint v2.2 section 9). All routes live under /api; identity comes from the session cookie."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, learning, org_sync, profile, progress, reminders, reopened, services
+from . import audit, cycles, learning, org_sync, profile, progress, reminders, reopened, services, work_items
 from .ai.provider import get_provider
+from . import jira_approval
 from .config import settings
 from .db import get_db
 from .models import User
@@ -58,10 +59,10 @@ def users_me(caller: Caller = Depends(current_caller), db: Session = Depends(get
 
 @router.get("/cycles/current")
 def cycle_current(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    c = services.current_cycle(db)
+    c = services.current_cycle(db, caller)
     return {"code": c.code, "start": c.start_date.isoformat(), "end": c.end_date.isoformat(),
             "window_open": c.window_open.isoformat(), "window_close": c.window_close.isoformat(), "today": settings().today.isoformat(),
-            "milestones": c.milestones or []}
+            "milestones": c.milestones or [], **cycles.state(db, caller.id)}
 
 
 class ProfileIn(BaseModel):
@@ -174,6 +175,54 @@ def record_progress(goal_id: int, body: ProgressIn, caller: Caller = Depends(cur
     return progress.record(db, caller, goal_id, body.value, body.note)
 
 
+class WeightageIn(BaseModel):
+    weight: int = Field(ge=0, le=100)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.put("/goals/{goal_id}/weightage")
+def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
+
+
+class DeleteAskIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class DeleteDecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/goals/{goal_id}/delete-request")
+def goal_delete_request(goal_id: int, body: DeleteAskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.request_goal_deletion(db, caller, goal_id, body.reason)
+
+
+@router.post("/goals/{goal_id}/delete-decision")
+def goal_delete_decision(goal_id: int, body: DeleteDecisionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.decide_goal_deletion(db, caller, goal_id, body.approve, body.comment)
+
+
+@router.post("/goals/{goal_id}/delete-withdraw")
+def goal_delete_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.withdraw_goal_deletion(db, caller, goal_id)
+
+
+@router.post("/goals/{goal_id}/change-seen")
+def goal_change_seen(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.acknowledge_goal_change(db, caller, goal_id)
+
+
+class ResubmitIn(BaseModel):
+    weight: int | None = Field(default=None, ge=0, le=100)  # none: accept the manager's recommendation
+
+
+@router.post("/goals/{goal_id}/resubmit")
+def resubmit_goal(goal_id: int, body: ResubmitIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.resubmit_goal(db, caller, goal_id, body.weight)
+
+
 @router.put("/goals/{goal_id}/target")
 def set_target(goal_id: int, body: TargetIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return progress.set_target(db, caller, goal_id, body.label, body.unit, body.start, body.target)
@@ -189,22 +238,20 @@ def evidence(goal_id: int, caller: Caller = Depends(current_caller), db: Session
     return services.goal_evidence(db, caller, goal_id)
 
 
-class EvidenceIn(BaseModel):
-    evidence_type: str
-    description: str = Field(max_length=2000)
-    reference_url: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/goals/{goal_id}/evidence")
-def add_evidence(goal_id: int, body: EvidenceIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.add_evidence(db, caller, goal_id, body.evidence_type, body.description, body.reference_url)
-
-
 # ---------------- Jira (through the adapter; mock by default) ----------------
 
+class JqlIn(BaseModel):
+    jql: str = Field(default="", max_length=1000)
+
+
 @router.post("/jira/issues/search")
-def jira_search(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.search_jira_candidates(db, caller)
+def jira_search(body: JqlIn | None = None, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.search_jira_candidates(db, caller, body.jql if body else None, get_provider)
+
+
+@router.post("/jira/issues/{issue_key}/suggest-goal")
+def jira_suggest_goal(issue_key: str = Path(pattern=r"^[A-Z][A-Z0-9]+-\d+$", max_length=40), caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.suggest_goal_for_issue(db, caller, issue_key, get_provider)
 
 
 class LinkIn(BaseModel):
@@ -218,6 +265,33 @@ def jira_link(goal_id: int, body: LinkIn, caller: Caller = Depends(current_calle
     return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note)
 
 
+class ReviewLinkIn(BaseModel):
+    decision: str
+    comment: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/manager/jira-links")
+def manager_jira_links(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return jira_approval.list_for_manager(db, caller)
+
+
+@router.post("/manager/jira-links/{link_id}/review")
+def manager_review_link(link_id: int, body: ReviewLinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return jira_approval.review(db, caller, link_id, body.decision, body.comment)
+
+
+
+class LinkEditIn(BaseModel):
+    goal_id: int | None = None
+    contribution_role: str
+    contribution_note: str = Field(default="", max_length=2000)
+
+
+@router.patch("/goal-jira-links/{link_id}")
+def jira_link_edit(link_id: int, body: LinkEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note)
+
+
 @router.delete("/goal-jira-links/{link_id}")
 def jira_unlink(link_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     services.unlink_jira_issue(db, caller, link_id)
@@ -225,6 +299,29 @@ def jira_unlink(link_id: int, caller: Caller = Depends(current_caller), db: Sess
 
 
 # ---------------- self-appraisal ----------------
+
+class DescribeIn(BaseModel):
+    link_ids: list[int] | None = Field(default=None, max_length=200)  # none: every issue without a description yet
+
+
+class WorkDescriptionIn(BaseModel):
+    description: str = Field(default="", max_length=2000)
+
+
+@router.get("/appraisals/work-items")
+def work_items_list(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.list_items(db, caller)
+
+
+@router.post("/appraisals/work-items/describe")
+def work_items_describe(body: DescribeIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.describe(db, caller, get_provider(), body.link_ids)
+
+
+@router.put("/appraisals/work-items/{link_id}")
+def work_items_save(link_id: int, body: WorkDescriptionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return work_items.save(db, caller, link_id, body.description)
+
 
 @router.post("/appraisals/draft")
 def draft(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
@@ -293,6 +390,24 @@ def review(appraisal_id: int, body: ReviewIn, caller: Caller = Depends(current_c
 @router.get("/hr/cycle-dashboard")
 def hr(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_dashboard(db, caller)
+
+
+@router.get("/hr/cycle-options")
+def hr_cycle_options(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """The quarterly and yearly cycles HR can switch to, and which one is in effect for the caller and for everyone."""
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    return {**cycles.options(db), "current": cycles.state(db, caller.id)}
+
+
+class CycleApplyIn(BaseModel):
+    code: str = Field(max_length=20)
+    scope: str = Field(pattern="^(self|all)$")  # self: only the HR person's own view; all: every login
+
+
+@router.post("/hr/cycle/apply")
+def hr_cycle_apply(body: CycleApplyIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return cycles.apply(db, caller.user, body.code, body.scope)
 
 
 @router.get("/hr/org")
@@ -375,20 +490,6 @@ class StepIn(BaseModel):
 @router.put("/learning/plans/{plan_id}/steps/{week}")
 def learning_step(plan_id: int, week: int, body: StepIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return learning.set_step(db, caller, plan_id, week, body.done)
-
-
-@router.get("/learning/plans/{plan_id}/steps/{week}/evidence-draft")
-def learning_evidence_draft(plan_id: int, week: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return learning.evidence_draft(db, caller, plan_id, week)
-
-
-class LearningEvidenceIn(BaseModel):
-    description: str = Field(max_length=2000)
-
-
-@router.post("/learning/plans/{plan_id}/steps/{week}/evidence")
-def learning_evidence(plan_id: int, week: int, body: LearningEvidenceIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return learning.confirm_evidence(db, caller, plan_id, week, body.description)
 
 
 class AskIn(BaseModel):

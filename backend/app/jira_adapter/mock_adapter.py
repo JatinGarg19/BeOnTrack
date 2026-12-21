@@ -36,6 +36,11 @@ class MockJiraAdapter:
                 out.append(issue)
         return sorted(out, key=lambda i: i["fields"].get("updated", ""), reverse=True)
 
+    def search_jql(self, account_id: str, jql: str) -> list[dict]:
+        """Runs an edited query (a JQL subset, see jql.py) over the issues this account worked on and can see."""
+        from .jql import run_jql
+        return run_jql(self._issues(), jql, account_id, self._can_see)
+
     def get_issue(self, issue_key: str, account_id: str) -> dict | None:
         for issue in self._issues():
             if issue["key"] == issue_key:

@@ -173,5 +173,35 @@
   "system_sha256": "8e586264b6fb43ef8ed973cebfc461381b90a75a82b3812336cb456378469a2a",
   "user_sha256": "2b8264d2775f5eeda8b9016e2e8637631b0e103fb0e9dfd12b25cc75a0c4a51a",
   "recorded": "2026-12-20, helper agent, learning guide and reminder prompts"
+ },
+ "AP-72": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "80fc0699490592bb856bc78708d76757bdb8231008d4aefed353a05d6b64e625",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
+ },
+ "AP-73": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "e898b745d97639547f84f08ab37d3ca665e7a14ca74bedb4ea849cad0d9c3221",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
+ },
+ "AP-74": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "5b0e606c888c4d3ba49aded1e7dcba04a6a72ce01d7d9de1f8134e9036d2980b",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
+ },
+ "AP-75": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "fbb51e4f9f64d1193418ff021e84cb1c5d6dc713d63f63fa3171c7ec759d7d49",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
+ },
+ "AP-76": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "dd1abe9d97eb7ba8c77203e631595dcf0f8876a8c25c9b05cd176f30e1327b7f",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
+ },
+ "AP-77": {
+  "system_sha256": "51af2e1f35602ce376c7ba3d4c4b371299ac31ba667849de80816b471c381053",
+  "user_sha256": "e18b4ca407dd5ec79e8c5cf8f01dc48fff5912566582862c670c658df30b7343",
+  "recorded": "2026-12-21, helper agent, work_summary prompt (new flow)"
  }
 }

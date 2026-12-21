@@ -1,6 +1,6 @@
 # BeOnTrack — Performance & Appraisal Copilot
 
-Hackathon starter for the Alert Enterprise AI Productivity Hackathon (21–22 December 2026). Design: *BeOnTrack Appraisal Blueprint v2.2*.
+Hackathon starter for the Alert Enterprise AI Productivity Hackathon (21–22 December 2026). Design: *BeOnTrack Appraisal Blueprint v2.4*. Everything about the app, down to small details, is in [docs/HANDBOOK.md](docs/HANDBOOK.md).
 Employees link the Jira work they finish each week to agreed goals; at review time the AI drafts a cited self-appraisal,
 the manager reviews it, and HR sees workflow counts. People make every decision; the AI never rates anyone.
 
@@ -26,12 +26,16 @@ Open http://localhost:8080 and sign in as a demo user. The backend seeds the dem
 - **`Stop BeOnTrack.bat`:** stops the containers. The database is kept in the `dbdata` volume.
 
 ## Demo users (DEMO_MODE=true only, no passwords)
+The local database holds a small organisation (loaded by `python -m app.reorg --apply`, see the handbook):
+
 | User | Role | Sees |
 |---|---|---|
-| employee.demo | Employee | Own goals, evidence and appraisal |
-| manager.demo | Manager of Employee, Priya, Kai, Sam and Leo Demo | Submitted appraisals of direct reports |
-| hr.demo | HR | Cycle workflow counts; teams under 5 people hidden |
-| executive.demo | Senior management | Company-level aggregates only |
+| anshul.demo | Manager of Amit and Harpreet | Their goals, appraisals after submission, and the Jira issues they link (approve or re-rate) |
+| amit.demo | Employee (Jira account acc-employee) | Own goals, evidence and appraisal |
+| harpreet.demo | Employee (Jira account acc-kai) | Own goals, evidence and appraisal |
+| prerna.demo | HR | Cycle workflow counts; teams under 5 people hidden; organisation; profile requests |
+
+`python -m app.seed --reset` (and the automated tests) still create the larger original demo (employee.demo, manager.demo, hr.demo, executive.demo and about 60 others). The previous data of the local database is kept in `bak_<date>_<table>` tables.
 
 ## Configuration (`.env`)
 | Variable | Purpose |
@@ -110,9 +114,9 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
 ```
-- **70 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 56 are automated: 35 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
+- **75 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 61 are automated: 40 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
-- **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md). 23/23 model cases pass both the checks and the rubric, and 21/21 code cases pass.
+- **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) (replay run v4, 21 December 2026). 41/41 model cases passed both the checks and the rubric in that run, and 21/21 code cases pass. Since then AP-12 (non-Jira evidence) was removed and AP-36, AP-37 and AP-42 were rebuilt on Jira evidence, so those answers need re-recording. The Learning guide tools added on 21 December 2026 (study notes, flashcards, practice feedback, next steps, AI search keywords) have unit tests but no golden cases yet.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).
 - **Live model runs:** `.\scripts\run_evals.ps1 -Provider claude` or `-Provider ollama`. These cost money or need a model download, and the team has chosen not to use them for the hackathon.
 - **Tracing:** every model call is logged as metadata only to `backend/logs/ai_calls.jsonl`. Eval runs keep full traces per case in `evals/results/`.

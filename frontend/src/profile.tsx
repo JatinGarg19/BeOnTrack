@@ -51,7 +51,7 @@ export function ProfileCard({ me, onSignOut, onClosed }: { me: Me; onSignOut: ()
       </div>
       {pending && <span className="pendingchip" title="Your profile updates after HR approves the request">Change pending HR approval</span>}
       <span className="demo">DEMO MODE</span>
-      <button onClick={onSignOut}>Sign out</button>
+      <button onClick={onSignOut} title="Sign out" aria-label="Sign out">Sign out</button>
       {/* rendered at page level, so the dialog does not inherit the sidebar's styles */}
       {open && prof.data && createPortal(<ProfileDialog me={me} data={prof.data} onClose={close} />, document.body)}
     </div>

@@ -2,6 +2,9 @@
 import json
 import os
 
+# Flows that run on the model (keep in step with make_report.MODEL_FLOWS).
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys_path = os.path.join(HERE, "..", "backend")
 
@@ -15,7 +18,7 @@ def main():
     cases = json.load(open(os.path.join(HERE, "golden_cases.json"), encoding="utf-8"))["cases"]
     L = ["# Golden cases", "", "Generated from `golden_cases.json` by `make_cases_md.py`. All data is synthetic.", "",
          f"{len(cases)} cases: {sum(bool(c.get('automated')) for c in cases)} automated, "
-         f"{sum(c.get('flow') in ('self_appraisal', 'coach') for c in cases)} run on the model.", "",
+         f"{sum(c.get('flow') in MODEL_FLOWS for c in cases)} run on the model.", "",
          "| Id | Flow | Tags | Scenario | Expected |", "|---|---|---|---|---|"]
     for c in cases:
         L.append(f"| {c['id']} | {c.get('flow') or 'not automated'} | {', '.join(c.get('tags', []))} | {c['scenario']} | {c['assertion']} |")

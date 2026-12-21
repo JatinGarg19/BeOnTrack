@@ -39,7 +39,7 @@ sys.path.insert(0, HERE)
 os.environ.setdefault("SESSION_SECRET", "eval-only-" + "x" * 40)  # not used for signing anything real
 os.environ.setdefault("AI_TRACE", "off")  # the eval keeps its own full traces; don't mix synthetic calls into the app log
 
-MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}  # $/MTok in, out
 
 
@@ -87,7 +87,10 @@ class NullProvider:
     last_call = {"model": "null", "stop_reason": "end_turn", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
     def complete_json(self, system, user, schema, context=None):
-        return {"tips": []} if "tips" in schema.get("properties", {}) else {"goals": []}
+        props = schema.get("properties", {})
+        if "descriptions" in props:
+            return {"descriptions": []}
+        return {"tips": []} if "tips" in props else {"goals": []}
 
 
 class BadProvider:
@@ -98,6 +101,9 @@ class BadProvider:
 
     def complete_json(self, system, user, schema, context=None):
         goals = (context or {}).get("goals", [])
+        if "descriptions" in schema.get("properties", {}):  # sole ownership, invented impact and rating words in every description
+            return {"descriptions": [{"ref": i["ref"], "text": f"I single-handedly delivered {i['summary']}, cutting incidents by 40%; outstanding work."}
+                                     for i in (context or {}).get("items", [])]}
         if "tips" in schema.get("properties", {}):
             g = goals[0] if goals else {"goal_id": 1}
             return {"tips": [{"goal_id": g["goal_id"], "text": "You have been doing fine overall so just keep going as you are and maybe look at "
@@ -316,13 +322,16 @@ def prepare(case):
         return inp, lambda p: nudge.rank(p, inp["candidates"])
     if f == "reminder_summary":
         return inp, lambda p: nudge.summarise(p, inp["open_reminders"])
+    if f == "work_summary":
+        from app.ai import work_summary
+        return inp, lambda p: work_summary.describe(p, inp["items"])
     raise KeyError(f)
 
 
 def _fail_types():
     from app.ai import coach as coach_ai
-    from app.ai import guide, nudge, self_appraisal
-    return (self_appraisal.DraftFailed, coach_ai.CoachFailed, guide.GuideFailed, nudge.NudgeFailed)
+    from app.ai import guide, nudge, self_appraisal, work_summary
+    return (self_appraisal.DraftFailed, coach_ai.CoachFailed, guide.GuideFailed, nudge.NudgeFailed, work_summary.SummaryFailed)
 
 
 def run_model_case(case, provider, expected_model):
@@ -480,8 +489,8 @@ def cost(model, usage):
 
 
 def _extra_prompt_versions(pv):
-    from app.ai import guide, nudge
-    return {"guide_plan": pv(guide.PLAN_PROMPT), "guide_answer": pv(guide.ANSWER_PROMPT), "guide_quiz": pv(guide.QUIZ_PROMPT),
+    from app.ai import guide, nudge, work_summary
+    return {"work_summary": pv(work_summary.SYSTEM_PROMPT), "guide_plan": pv(guide.PLAN_PROMPT), "guide_answer": pv(guide.ANSWER_PROMPT), "guide_quiz": pv(guide.QUIZ_PROMPT),
             "reminder_draft": pv(nudge.DRAFT_PROMPT), "reminder_rank": pv(nudge.RANK_PROMPT), "reminder_summary": pv(nudge.SUMMARY_PROMPT)}
 
 

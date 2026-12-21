@@ -738,3 +738,126 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
 .lg-met { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .lg-met.yes { background: #e2f6ef; color: #12684b; } .lg-met.partly { background: #fff2d2; color: #875900; } .lg-met.no { background: #fde8e8; color: #9b1c1c; }
 .lg-weak { width: 100%; margin: 6px 0; } .lg-weak td, .lg-weak th { padding: 5px 6px; text-align: left; }
+
+/* HR cycle switch (Cycle dashboard) and the banner shown when the app is not on the open quarter */
+.cycleswitch .cs-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.cycleswitch .cs-actions { display: flex; gap: 8px; margin-left: auto; }
+.cycleswitch .note { margin: 10px 0 0; }
+.cyclebanner { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #e5effa; color: #17324d;
+  border: 1px solid #bcd3ec; border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; font-size: 13.5px; }
+.cyclebanner.closed { background: #fff8e6; border-color: #f1d48a; }
+.cyclebanner .linkbtn { padding: 0; white-space: nowrap; }
+
+/* Back to the previous screen (top of every page once you have moved between screens) */
+.backbtn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; margin: 0 0 8px;
+  color: #1f5c99; font-weight: 600; font-size: 13.5px; }
+.backbtn span { font-size: 16px; transition: transform .15s; }
+.backbtn:hover span { transform: translateX(-3px); }
+
+/* Collapsible side menu: a round toggle on the menu's edge; collapsed shows icons only and the app icon instead of the logo */
+aside { z-index: 5; }
+.sidetoggle { position: absolute; top: 52px; right: -12px; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: #fff;
+  color: var(--brand-navy); border: 1px solid #c9d4df; box-shadow: 0 2px 6px rgba(23, 50, 77, .18); font-size: 15px; line-height: 1; }
+.app.collapsed { grid-template-columns: 68px 1fr; }
+.collapsed aside { padding-left: 10px; padding-right: 10px; }
+.collapsed .logo-icon { margin: 2px auto 18px; }
+.collapsed .nav { justify-content: center; padding-left: 0; padding-right: 0; }
+.collapsed .nav .navtext { display: none; }
+.collapsed .nav.on::before { left: -10px; }
+.collapsed .navbadge { position: absolute; top: 1px; right: 3px; padding: 0 5px; font-size: 10px; }
+.collapsed .who { padding: 8px 4px; align-items: center; }
+.collapsed .who .grow, .collapsed .who .editbtn, .collapsed .who .demo, .collapsed .who .pendingchip { display: none; }
+.collapsed .who > button { font-size: 0; padding: 5px 10px; }
+.collapsed .who > button::before { content: "⏻"; font-size: 14px; }
+
+/* Phones (up to 760 px wide): the sidebar becomes a top bar with a sideways-scrolling menu; the profile card keeps edit and Sign out. */
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); overflow-x: clip; }  /* clip, not hidden: keeps the sticky top bar working */
+  aside { position: sticky; top: 0; z-index: 30; height: auto; padding: 8px 10px 6px; display: grid; grid-template-columns: auto 1fr; grid-template-areas: "logo who" "nav nav"; align-items: center; gap: 6px 10px; }
+  aside > :first-child { grid-area: logo; }
+  aside .logo-side { height: 30px; width: auto; margin: 0; }
+  aside nav { grid-area: nav; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 2px; scrollbar-width: none; }
+  aside nav::-webkit-scrollbar { display: none; }
+  .nav { white-space: nowrap; flex-shrink: 0; padding: 7px 10px; }
+  .nav.on::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+  .who { grid-area: who; justify-self: end; margin: 0; flex-direction: row; align-items: center; gap: 6px; padding: 0; background: transparent; border: 0; }
+  .who .grow, .who .demo, .who .pendingchip { display: none; }
+  .who button { margin-top: 0; padding: 5px 10px; }
+  main { padding: 14px 12px 32px; }
+  .pagehead { flex-wrap: wrap; gap: 8px; }
+  .headright { flex-shrink: 1; flex-wrap: wrap; }
+  main .grid { grid-template-columns: minmax(0, 1fr) !important; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }  /* wide tables scroll sideways inside their card */
+  .typehead { flex-wrap: wrap; }
+  .statuslist { grid-template-columns: minmax(0, 1fr); }
+  .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .goalbandhead .grow { order: 3; flex-basis: 100%; text-align: left; }  /* the "proposed goals" note gets its own line */
+  /* the menu is already a top bar on phones: no collapse toggle, and a collapsed choice from a wider screen is ignored */
+  .sidetoggle { display: none; }
+  .app.collapsed { grid-template-columns: minmax(0, 1fr); }
+  .collapsed .nav .navtext { display: inline; }
+  .collapsed .nav { padding: 7px 10px; }
+  .collapsed .who > button { font-size: inherit; }
+  .collapsed .who > button::before { content: none; }
+  .collapsed .who .editbtn { display: inline-flex; }
+}
+.jqledit { flex: 1 1 420px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; border: 1px solid #dde4ec; min-height: 44px; }
+.linkback { position: fixed; inset: 0; z-index: 30; background: rgba(6, 23, 58, .45); display: flex; align-items: center; justify-content: center; padding: 16px; animation: fadein .15s; }
+.linkmodal { position: relative; width: min(560px, 96vw); max-height: 90vh; overflow-y: auto; margin: 0; box-shadow: 0 24px 60px rgba(6, 23, 58, .3); }
+.linkclose { position: absolute; top: 12px; right: 14px; font-size: 16px; }
+.linkmodal > h2 { padding-right: 36px; }
+.aisuggest { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 4px 0 10px; padding: 10px 12px; border: 1px dashed #c9b8f0; background: #faf7ff; border-radius: 12px; }
+.aisuggest > * { max-width: 100%; }
+.aiitem { display: flex; gap: 10px; align-items: center; width: 100%; background: #fff; border: 1px solid #e4dcf5; border-radius: 10px; padding: 8px 10px; }
+.aiitem.on { border-color: #1a8a8a; background: #f0faf9; }
+.aibanner { background: #faf7ff; border: 1px solid #e4dcf5; border-radius: 10px; padding: 8px 12px; font-size: 13px; color: #3b2f63; margin: 0 0 8px; }
+.queryhint { flex: 1 1 100%; }
+.freeup { border: 1px solid #f1d9a8; background: #fffaf0; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.freerow { display: flex; gap: 8px; align-items: center; }
+.freerow input { width: 64px; }
+.goalhead[role="button"] { cursor: pointer; user-select: none; }
+.goaltoggle { width: 16px; color: #50627a; font-size: 14px; }
+.goalline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #1b2a3a; min-width: 0; }
+.goalcard.closed { padding-top: 10px; padding-bottom: 10px; }
+.goalcard.closed .goalhead { margin-bottom: 0; }
+.ap-type { margin: 14px 0 6px; }
+.ap-typehead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 0; border-bottom: 1px solid #e7edf3; }
+.ap-typehead .typetitle { margin: 0; }
+.ap-goal { margin: 8px 0 0 18px; border-left: 2px solid #e1e8f0; padding-left: 12px; }
+.ap-goalhead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 0; }
+.ap-children { margin: 2px 0 6px 22px; }
+.apv-person { margin: 12px 0 18px; }
+.apv-head { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; padding: 8px 4px; border-bottom: 2px solid #e1e8f0; }
+.apv-head h3 { margin: 0; font-size: 18px; }
+.apv-type { margin: 6px 0 0 18px; }
+.apv-typehead, .apv-goalhead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 2px; }
+.apv-goal { margin: 2px 0 6px 22px; border-left: 2px solid #e1e8f0; padding-left: 12px; }
+.apv-table { margin: 2px 0 4px; }
+.apv-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 112px 108px 128px 210px; gap: 12px; align-items: center; padding: 10px 6px; border-top: 1px solid #edf1f5; }
+.apv-row.apv-cols { border-top: none; padding-top: 2px; padding-bottom: 2px; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .03em; }
+.apv-row .apv-ask { grid-column: 1 / -1; display: flex; gap: 8px; }
+.apv-you input { width: 64px; }
+.apv-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 1100px) { .apv-row { grid-template-columns: 1fr 1fr; } .apv-row.apv-cols { display: none; } .apv-act { justify-content: flex-start; } }
+.ap-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.ap-actions button { height: 40px; min-width: 170px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 15px; line-height: 1; margin: 0; }
+.goalcell { min-width: 240px; max-width: 420px; }
+.navbadge.inline { margin-left: 6px; }
+tr.proposed { background: #fffaf0; }
+.newgoal { color: #9a5b00; }
+.revrow { display: grid; grid-template-columns: minmax(0, 1fr) 178px 132px 104px 84px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid #edf1f5; }
+.revrow .revname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revrow button { width: 100%; justify-content: center; }
+.revrow button.on { border-color: var(--brand-teal); color: var(--brand-teal); }
+@media (max-width: 760px) { .revrow { grid-template-columns: 1fr 1fr; } .revrow .revname { grid-column: 1 / -1; } }
+.recbox { background: #fffaf0; border: 1px solid #f1d9a8; border-radius: 10px; padding: 10px 14px; margin: 6px 0 10px; }
+.recbox p { margin: 0 0 6px; }
+.recbox .row { align-items: center; gap: 12px; }
+.aitype { background: #fff; border: 1px solid #e4dcf5; border-radius: 10px; padding: 8px 10px; width: 100%; }
+.effort { display: inline-flex; align-items: center; gap: 6px; min-width: 96px; }
+.effort i { display: block; height: 8px; border-radius: 4px; background: #0a7a87; min-width: 3px; max-width: 70px; }
+.effort b { font-size: 12px; color: #1b2a3a; min-width: 24px; }
+.effortbox { background: #f4f8fb; border: 1px solid #dde4ec; border-radius: 10px; padding: 8px 12px; margin: 4px 0 10px; font-size: 13px; }
+.goalcard.attention { border-left: 5px solid #f0a02b; background: #fffaf0; box-shadow: 0 0 0 2px rgba(240, 160, 43, .18); }
+.attnflag { font-size: 12px; font-weight: 700; color: #8a4b00; background: #ffe7b8; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.delnote { margin-top: 6px; padding: 6px 10px; background: #fdecec; border: 1px solid #f1b7bd; border-radius: 8px; color: #8c1d27; font-size: 13px; }

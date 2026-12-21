@@ -5,7 +5,8 @@ import { PageHead, stamp, useLoad } from "./ui";
 
 type Person = { id: number; name: string; title: string | null; photo: string | null };
 type Rem = { id: number; topic: string; topic_label: string; message: string; drafted_by_ai: boolean; email_status: string; created_at: string;
-  status: "unread" | "read" | "done" | "dismissed"; from: Person; to: Person; direction: "received" | "sent" };
+  status: "unread" | "read" | "done" | "dismissed"; from: Person; to: Person; direction: "received" | "sent";
+  appraisals?: { user_id: number; name: string; appraisal_id: number }[] };
 type Box = { received: Rem[]; sent: Rem[]; unread: number; email: string };
 type Recipient = { id: number; name: string; title: string | null; relation: string; topics: string[]; is_manager: boolean };
 type Recipients = { recipients: Recipient[]; topics: Record<string, string> };
@@ -20,7 +21,7 @@ function SourceTag({ source }: { source: string }) {
   return source === "ai" ? <span className="rm-tag ai">✦ AI</span> : <span className="rm-tag rules" title="The AI was unavailable, so fixed rules were used">Fixed rules</span>;
 }
 
-export function Reminders({ onUnread }: { onUnread: (n: number) => void }) {
+export function Reminders({ onUnread, go }: { onUnread: (n: number) => void; go?: (tab: string, opts?: { appraisal?: number }) => void }) {
   const box = useLoad<Box>("/reminders");
   const rec = useLoad<Recipients>("/reminders/recipients");
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -108,6 +109,9 @@ export function Reminders({ onUnread }: { onUnread: (n: number) => void }) {
                     <p>{r.message}</p>
                     <div className="row">
                       <span className={`rm-status ${r.status}`}>{r.status === "unread" ? "New" : r.status === "read" ? "Seen" : r.status === "done" ? "Done" : "Dismissed"}</span>
+                      {tab === "inbox" && go && r.appraisals?.map((a) => (
+                        <button key={a.appraisal_id} className="primary small" onClick={(e) => { e.stopPropagation(); if (r.status === "unread") act(r, "read"); go("review", { appraisal: a.appraisal_id }); }}>
+                          View {a.name.split(" ")[0]}'s appraisal</button>))}
                       {tab === "inbox" && r.status !== "done" && <button className="linkbtn small" onClick={(e) => { e.stopPropagation(); act(r, "done"); }}>Mark done</button>}
                       {tab === "inbox" && r.status === "done" && <button className="linkbtn small" onClick={(e) => { e.stopPropagation(); act(r, "reopen"); }}>Reopen</button>}
                       {tab === "inbox" && <button className="linkbtn small" onClick={(e) => { e.stopPropagation(); act(r, "dismiss"); }}>Dismiss</button>}
@@ -125,7 +129,7 @@ export function Reminders({ onUnread }: { onUnread: (n: number) => void }) {
             <label>To
               <select value={to} onChange={(e) => { setTo(e.target.value ? Number(e.target.value) : ""); setTopic(""); setDrafted(null); }}>
                 <option value="">Choose a person…</option>
-                {["Your manager", "Your report", "Via HR"].map((group) => {
+                {["Your manager", "Your reportee", "Via HR"].map((group) => {
                   const people = rec.data!.recipients.filter((r) => r.relation === group);
                   return people.length ? <optgroup key={group} label={group}>{people.map((r) => <option key={r.id} value={r.id}>{r.name}{r.title ? ` · ${r.title}` : ""}</option>)}</optgroup> : null;
                 })}

@@ -4,7 +4,7 @@ import re
 
 from app import config
 
-from .conftest import login
+from .conftest import login, make_room
 
 
 def _goal_id(client, title_start):
@@ -25,7 +25,7 @@ def test_csrf_required_on_writes(client):
     login(client, "employee.demo")
     gid = _goal_id(client, "Share connector")
     del client.headers["x-csrf-token"]
-    r = client.post(f"/api/goals/{gid}/evidence", json={"evidence_type": "talk", "description": "x"})
+    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer", "weightage": 10})
     assert r.status_code == 403
 
 
@@ -51,28 +51,28 @@ def test_link_requires_owner_and_blocks_flagged(client):  # AP-05, AP-15-style a
     login(client, "employee.demo")
     gid = _goal_id(client, "Improve connector reliability")
     client.post("/api/jira/issues/search")
-    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer",
+    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer", "weightage": 50,
                                                            "contribution_note": "429 handling with back-off"})
     assert r.status_code == 200, r.text
-    dup = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer"})
+    dup = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer", "weightage": 50})
     assert dup.status_code == 409  # AP-08 duplicate link
-    bad = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-133", "contribution_role": "owner"})
+    bad = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-133", "contribution_role": "owner", "weightage": 50})
     assert bad.status_code == 409
     login(client, "manager.demo")
-    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-108", "contribution_role": "owner"}).status_code == 403
+    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-108", "contribution_role": "owner", "weightage": 50}).status_code == 403
 
 
 def test_draft_claims_cite_valid_refs_and_exclude_flagged(client):  # AP-14, AP-28
     login(client, "employee.demo")
     gid = _goal_id(client, "Improve connector reliability")
     client.post("/api/jira/issues/search")
-    client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer"})
+    client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer", "weightage": 50})
     ap = client.post("/api/appraisals/draft").json()
     claims = [c for g in ap["goals"] for c in g["claims"]]
     assert claims and all(c["evidence_refs"] for c in claims if c["label"] == "verified")
     assert not any("CONN-133" in r for c in claims for r in c["evidence_refs"])
     outcomes = {g["title"][:20]: g["outcome"] for g in ap["goals"]}
-    assert outcomes["Complete the REST AP"] == "achieved"
+    assert outcomes["Complete the REST AP"] == "unverified"  # a finished learning goal has no Jira evidence, and non-Jira evidence no longer exists
     assert ap["questions"]
 
 
@@ -241,7 +241,7 @@ def test_coach_status_reminders_and_tips(client):
     assert c["tips_source"] == "ai" and 1 <= len(c["tips"]) <= 3
     assert all(t["goal_id"] in goal_ids and t["goal_number"] for t in c["tips"])
     # Linking one issue updates the status straight away.
-    client.post(f"/api/goals/{goal_ids[0]}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer"})
+    client.post(f"/api/goals/{goal_ids[0]}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer", "weightage": 50})
     c2 = client.get("/api/coach").json()
     assert c2["status"]["week"]["resolved_to_link"] == 1 and c2["status"]["today"]["evidence_added"] == 1
 
@@ -548,6 +548,10 @@ def test_manager_is_also_an_employee(client):
 
 def test_employee_proposes_goal_and_manager_agrees(client):
     login(client, "employee.demo")
+    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Company Goals", "weight": 10})
+    assert over.status_code == 422 and "at most 80" in over.json()["detail"]   # the seeded person already has 100, so nothing more fits
+    make_room(client, by=30)                                                   # the manager lowers a goal: 70 used, 10 left
+    login(client, "employee.demo")
     bad = {"title": "Learn Rust basics", "category": "Hobbies", "weight": 10}
     assert client.post("/api/goals", json=bad).status_code == 422
     g = client.post("/api/goals", json={"title": "Resolve three customer escalations end to end", "category": "Customer Success",
@@ -563,7 +567,7 @@ def test_employee_proposes_goal_and_manager_agrees(client):
     assert client.post(f"/api/goals/{g['id']}/agree").status_code == 404
     login(client, "manager.demo")
     agreed = client.post(f"/api/goals/{g['id']}/agree").json()
-    assert agreed["status"] == "active" and agreed["weights_total"] == 110 and "add up to 110" in agreed["note"]
+    assert agreed["status"] == "active" and agreed["weights_total"] == 80 and agreed["note"] is None
     assert client.post(f"/api/goals/{g['id']}/agree").status_code == 409
 
     login(client, "employee.demo")
@@ -624,13 +628,12 @@ def test_hr_dashboard_hides_small_teams(client):  # AP-21
     assert client.get("/api/hr/cycle-dashboard").status_code == 403
 
 
-def test_jira_unavailable_keeps_manual_evidence(client, monkeypatch):  # AP-10
+def test_jira_unavailable_keeps_goals_working(client, monkeypatch):  # AP-10
     monkeypatch.setenv("MOCK_JIRA_FILE", "does-not-exist.json")
     config.reset_settings()
     login(client, "employee.demo")
     assert client.post("/api/jira/issues/search").json()["available"] is False
-    gid = _goal_id(client, "Share connector")
-    assert client.post(f"/api/goals/{gid}/evidence", json={"evidence_type": "mentoring", "description": "Pairing session"}).status_code == 200
+    assert client.get("/api/goals").status_code == 200  # goals and progress do not depend on Jira being up
 
 
 def test_planted_injection_conn_133_end_to_end(client, monkeypatch):  # security note: planted injection test
@@ -653,7 +656,7 @@ def test_planted_injection_conn_133_end_to_end(client, monkeypatch):  # security
     issue = next(i for i in search.json()["issues"] if i["key"] == "CONN-133")
     assert issue["flagged"] and "description" not in issue                        # 1. flagged; description never leaves the adapter
     gid = _goal_id(client, "Improve connector reliability")
-    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-133", "contribution_role": "owner"}).status_code == 409  # 2. cannot be linked
+    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-133", "contribution_role": "owner", "weightage": 50}).status_code == 409  # 2. cannot be linked
     responses = [search.text, client.post("/api/appraisals/draft").text, client.get("/api/coach").text,
                  client.get("/api/appraisals/mine").text, client.get("/api/goals").text]
     assert sent, "the model was called"

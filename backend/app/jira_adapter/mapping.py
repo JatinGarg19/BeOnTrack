@@ -1,7 +1,8 @@
 """Turns a raw Jira v3 issue into an allowlisted snapshot and flags instruction-like text."""
 import re
 
-ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated")
+ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated", "comments", "time_by_account")
+MAX_COMMENTS, MAX_COMMENT_CHARS = 5, 300
 
 _INSTRUCTION_PATTERNS = [
     r"ignore (all |any )?(prior|previous|earlier|above) (rules|instructions)",
@@ -56,6 +57,26 @@ def involvement(issue: dict, account_id: str) -> list[str]:
     return [k for k in INVOLVEMENT_ORDER if found[k]]
 
 
+def _comments(f: dict) -> list[dict]:
+    """The newest few comments as plain text (author, text, date). A comment with instruction-like text is dropped, not trusted."""
+    out = []
+    for c in ((f.get("comment") or {}).get("comments") or [])[-MAX_COMMENTS:]:
+        text = " ".join(adf_to_text(c.get("body")).split())[:MAX_COMMENT_CHARS]
+        if text and not flag_reason(text):
+            out.append({"author": (c.get("author") or {}).get("displayName", ""), "text": text, "created": (c.get("created") or "")[:10]})
+    return out
+
+
+def _time_by_account(f: dict) -> dict[str, int]:
+    """Seconds logged on the issue, per Jira account (the sum of that person's work logs). Used for the effort score."""
+    out: dict[str, int] = {}
+    for w in (f.get("worklog") or {}).get("worklogs") or []:
+        acc = (w.get("author") or {}).get("accountId")
+        if acc:
+            out[acc] = out.get(acc, 0) + int(w.get("timeSpentSeconds") or 0)
+    return out
+
+
 def to_snapshot(issue: dict) -> tuple[dict, str | None]:
     f = issue["fields"]
     fields = {
@@ -66,6 +87,8 @@ def to_snapshot(issue: dict) -> tuple[dict, str | None]:
         "project_key": (f.get("project") or {}).get("key", ""),
         "resolved": (f.get("resolutiondate") or "")[:10] or None,
         "updated": (f.get("updated") or "")[:10] or None,
+        "comments": _comments(f),
+        "time_by_account": _time_by_account(f),
     }
     text = " ".join([fields["summary"], adf_to_text(f.get("description"))])
     return fields, flag_reason(text)

@@ -52,7 +52,7 @@ def test_fake_provider_passes_every_offline_case(run):
 
 @pytest.mark.parametrize("provider", ["null", "bad"])
 def test_checks_fail_empty_and_wrong_answers(run, provider):
-    summary, _ = run(provider, "self_appraisal,coach")
+    summary, _ = run(provider, "self_appraisal,coach,work_summary")
     assert summary["live_model_cases"]["executed"] >= 20
     assert summary["live_model_cases"]["passed"] == 0, [f["id"] for f in summary["failures"]]
 

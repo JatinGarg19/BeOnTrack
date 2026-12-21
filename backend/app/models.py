@@ -49,6 +49,17 @@ class ReviewCycle(Base):
     milestones: Mapped[list] = mapped_column(JSON, default=list)  # [{label, date, end?, kind}] set by HR
 
 
+class ActiveCycleChoice(Base):
+    """The review cycle HR chose for the app (see cycles.py). user_id NULL is the choice for everyone (Apply to all);
+    a user_id is one HR person's own choice (Apply to self), which applies to them only and wins over the choice for everyone."""
+    __tablename__ = "active_cycle_choices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True)
+    cycle_id: Mapped[int] = mapped_column(ForeignKey("review_cycles.id"))
+    set_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    set_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class Goal(Base):
     __tablename__ = "goals"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -61,6 +72,20 @@ class Goal(Base):
     weight: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|pending_approval|active|at_risk|completed|closed
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # A proposed goal can be sent back by the manager with a recommended weightage and a reason; the employee reviews it and resubmits.
+    awaiting: Mapped[str] = mapped_column(String(10), default="manager")  # who must act on a proposed goal: manager | employee
+    recommended_weight: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    manager_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # The manager's latest direct change to an agreed goal's weightage, shown to the employee until they acknowledge it.
+    modified_from: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    modified_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    modified_ack: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Deleting a goal needs the other side's approval: the employee asks their manager, or the manager asks the employee.
+    delete_requested_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # user id of the person who asked, while it is pending
+    delete_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    delete_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    delete_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the other side declined, shown to the asker
     # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
     # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
     metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"
@@ -111,20 +136,33 @@ class GoalJiraLink(Base):
     linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
     contribution_note: Mapped[str] = mapped_column(Text, default="")
+    auto_linked: Mapped[bool] = mapped_column(Boolean, default=False)  # created by the app from the skill file, not picked by the employee
+    auto_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used: the read-only effort score replaced a per-issue weightage (column kept so older databases and backups still load)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     # Was the issue resolved when it was linked? If it was and Jira now shows it unresolved, it was reopened (see reopened.py).
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # The manager's decision on this link: pending | approved | changes_requested. On approval they may re-rate the weightage;
+    # employee_weightage keeps what the employee proposed.
+    approval_status: Mapped[str] = mapped_column(String(20), default="pending")
+    employee_weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used (see weightage above)
+    manager_comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 1-2 line description of the work for the self-appraisal: drafted by the AI (or fixed rules), then edited by the employee.
+    work_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    work_summary_source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # ai | rules | employee
 
 
-class GoalEvidence(Base):
-    __tablename__ = "goal_evidence"
+class JiraAutoLinkSkip(Base):
+    """Issues an employee removed from their goals: automatic linking leaves them alone from then on."""
+    __tablename__ = "jira_auto_link_skips"
+    __table_args__ = (UniqueConstraint("user_id", "issue_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
-    submitted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    evidence_type: Mapped[str] = mapped_column(String(30))  # mentoring|talk|design_review|certificate|other
-    description: Mapped[str] = mapped_column(Text)
-    reference_url: Mapped[str | None] = mapped_column(String(500))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    issue_key: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
 
 
 class SelfAppraisal(Base):
