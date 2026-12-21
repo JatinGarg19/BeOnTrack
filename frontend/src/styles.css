@@ -800,3 +800,6 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
 .apv-you input { width: 64px; }
 .apv-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 @media (max-width: 1100px) { .apv-row { grid-template-columns: 1fr 1fr; } .apv-row.apv-cols { display: none; } .apv-act { justify-content: flex-start; } }
+.ap-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.ap-actions button { height: 40px; min-width: 170px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 15px; line-height: 1; margin: 0; }
+.goalcell { min-width: 240px; max-width: 420px; }

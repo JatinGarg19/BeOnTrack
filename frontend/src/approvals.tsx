@@ -20,10 +20,10 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
   const [filter, setFilter] = useState<"pending" | "all">("pending");
   const [w, setW] = useState<Record<number, string>>({});
   const [asking, setAsking] = useState<Record<number, string | null>>({});  // link id -> comment being written
-  const [shut, setShut] = useState<Set<string>>(new Set());  // closed tree nodes: "p:<user>", "t:<user>:<type>", "g:<goal>"
+  const [open, setOpen] = useState<Set<string>>(new Set());  // opened tree nodes ("p:<user>", "t:<user>:<type>", "g:<goal>"); everything starts closed
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const flip = (k: string) => setShut((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const flip = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const empW = (l: Link) => l.employee_weightage ?? l.weightage;  // what the employee proposed
   const weightOf = (l: Link) => w[l.link_id] ?? String(l.weightage ?? l.employee_weightage ?? 10);
   const send = async (l: Link, decision: "approved" | "changes_requested", comment?: string) => {
@@ -90,7 +90,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
         {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
         {data.data && people.length === 0 && <p className="muted">{filter === "pending" ? "Nothing is waiting for your approval." : "Your team has not linked any Jira issues yet."}</p>}
         {people.map((p) => {
-          const pOpen = !shut.has(`p:${p.user_id}`);
+          const pOpen = open.has(`p:${p.user_id}`);
           const types = [...new Set(p.shown.map((l) => l.goal_type))].sort((a, b) => (TYPE_ORDER.indexOf(a) + 99) % 99 - (TYPE_ORDER.indexOf(b) + 99) % 99);
           return (
             <div key={p.user_id} className="apv-person">
@@ -103,7 +103,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
               </div>
               {pOpen && types.map((t) => {
                 const tLinks = p.shown.filter((l) => l.goal_type === t);
-                const tOpen = !shut.has(`t:${p.user_id}:${t}`);
+                const tOpen = open.has(`t:${p.user_id}:${t}`);
                 const goalIds = [...new Set(tLinks.map((l) => l.goal_id))];
                 return (
                   <div key={t} className="apv-type">
@@ -114,7 +114,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
                     </div>
                     {tOpen && goalIds.map((gid) => {
                       const gl = tLinks.filter((l) => l.goal_id === gid);
-                      const gOpen = !shut.has(`g:${gid}`);
+                      const gOpen = open.has(`g:${gid}`);
                       return (
                         <div key={gid} className="apv-goal">
                           <div className="apv-goalhead" {...toggle(`g:${gid}`, gOpen)}>

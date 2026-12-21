@@ -12,10 +12,10 @@ import { Logo, PageHead, label, useLoad } from "./ui";
 
 // Every role is also an employee with its own goals, evidence and appraisal; `extra` is what the role adds.
 const DEMO_USERS = [
-  { username: "employee.demo", name: "Employee Demo", dept: "Development · Dev team", extra: null, initials: "ED", color: "#0a7a87" },
-  { username: "manager.demo", name: "Manager Demo", dept: "Development · Dev and QA", extra: "Review my team", initials: "MD", color: "#2370cd" },
-  { username: "hr.demo", name: "HR Demo", dept: "HR · Head of People", extra: "Track the cycle and the organisation", initials: "HD", color: "#c76a12" },
-  { username: "executive.demo", name: "Executive Demo", dept: "Leadership · Chief Operating Officer", extra: "Company overview", initials: "XD", color: "#6a4ce2" },
+  { username: "amit.demo", name: "Amit Demo", dept: "Development · Software Engineer", extra: null, initials: "AM", color: "#0a7a87" },
+  { username: "harpreet.demo", name: "Harpreet Demo", dept: "Development · QA Engineer", extra: null, initials: "HA", color: "#6a4ce2" },
+  { username: "anshul.demo", name: "Anshul Demo", dept: "Development · Engineering Manager", extra: "Review my team and approve their Jira links", initials: "AN", color: "#2370cd" },
+  { username: "prerna.demo", name: "Prerna Demo", dept: "HR · Head of People", extra: "Track the cycle and the organisation", initials: "PR", color: "#c76a12" },
 ];
 
 function Login({ onSignedIn }: { onSignedIn: () => void }) {
@@ -120,11 +120,12 @@ function ReportGoals({ userId, onClose }: { userId: number; onClose: () => void 
         <button className="linkbtn small right" onClick={onClose}>Close</button></h2>
       {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
       <table>
-        <thead><tr><th>Goal type</th><th>Points</th><th>Measure</th><th>Progress</th><th /></tr></thead>
+        <thead><tr><th>Goal type</th><th>Goal</th><th>Points</th><th>Measure</th><th>Progress</th><th /></tr></thead>
         <tbody>
           {data.data.goals.map((g) => (
             <tr key={g.id}>
               <td title={g.title}><span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span><div className="muted small">{label(g.status)}</div></td>
+              <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}</td>
               <td>{g.weight} pts</td>
               <td className="small">{g.metric ? <>{g.metric.label}<div className="muted">{fmtValue(g.metric.start, g.metric.unit)} → {fmtValue(g.metric.target, g.metric.unit)}</div></> : <span className="muted">Not set</span>}</td>
               <td><Meter m={g.metric} color={typeColor(g.category)} /></td>
@@ -155,9 +156,9 @@ function ReportGoals({ userId, onClose }: { userId: number; onClose: () => void 
   );
 }
 
-function ManagerReview() {
+function ManagerReview({ focusAppraisal }: { focusAppraisal?: number }) {
   const reviewees = useLoad<Reviewee[]>("/manager/reviewees");
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(focusAppraisal ?? null);  // opened from a reminder: start on that appraisal
   const [goalsFor, setGoalsFor] = useState<number | null>(null);
   type Brief = { answer: string | null; summary: string[]; needs_source: string[]; review: { status: string; feedback: string; rating: string | null } | null };
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -278,7 +279,7 @@ export default function App() {
   const jira = useJira();
   // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
   const approvals = useLoad<{ pending: number }>(me.data?.capabilities.includes("manager") ? "/manager/jira-links" : null, [me.data?.id]);
-  const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; n: number }>({ tab: "home", n: 0 });
+  const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; appraisal?: number; n: number }>({ tab: "home", n: 0 });
   const [signedIn, setSignedIn] = useState(0);
   useEffect(() => { me.reload(); cycle.reload(); }, [signedIn]);
   // Each role starts on its main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home.
@@ -323,9 +324,9 @@ export default function App() {
         {view.tab === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
         {view.tab === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
         {view.tab === "learn" && <LearningGuide />}
-        {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} />}
+        {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} go={go} />}
         {view.tab === "history" && caps.includes("hr") && <History />}
-        {view.tab === "review" && <ManagerReview />}
+        {view.tab === "review" && <ManagerReview focusAppraisal={view.appraisal} />}
         {view.tab === "approvals" && caps.includes("manager") && <JiraApprovals onChanged={() => approvals.reload()} />}
         {view.tab === "hr" && <HRDashboard />}
         {view.tab === "exec" && <ExecDashboard />}

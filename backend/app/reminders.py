@@ -77,10 +77,10 @@ def recipients(db: Session, caller: Caller) -> list[dict]:
         rel = _relations(db, caller, u)
         if not rel:
             continue
-        label = "Your manager" if "manager" in rel else "Your report" if "report" in rel else "Via HR"
+        label = "Your manager" if "manager" in rel else "Your reportee" if "report" in rel else "Via HR"
         out.append({"id": u.id, "name": u.name, "title": u.title, "relation": label, "topics": _topics_for(db, rel, u),
                     "is_manager": db.scalar(select(func.count()).select_from(User).where(User.manager_id == u.id, User.is_active.is_(True))) > 0})
-    order = {"Your manager": 0, "Your report": 1, "Via HR": 2}
+    order = {"Your manager": 0, "Your reportee": 1, "Via HR": 2}
     return sorted(out, key=lambda r: (order[r["relation"]], r["name"]))
 
 
@@ -199,7 +199,20 @@ def _out(db: Session, r: Reminder, caller: Caller) -> dict:
             "email_status": r.email_status, "created_at": r.created_at.isoformat(), "status": status,
             "from": {"id": sender.id, "name": sender.name, "title": sender.title, "photo": sender.photo},
             "to": {"id": recipient.id, "name": recipient.name, "title": recipient.title, "photo": recipient.photo},
-            "direction": "received" if r.recipient_id == caller.id else "sent"}
+            "direction": "received" if r.recipient_id == caller.id else "sent",
+            "appraisals": _appraisals_to_review(db, r) if r.recipient_id == caller.id else []}
+
+
+def _appraisals_to_review(db: Session, r: Reminder) -> list[dict]:
+    """For a "review a submitted self-appraisal" reminder: the recipient's reports whose appraisal is waiting, so the screen can open it."""
+    if r.topic != "review_appraisal":
+        return []
+    from .services import current_cycle
+    cycle = current_cycle(db)
+    rows = db.execute(select(User.id, User.name, SelfAppraisal.id).join(SelfAppraisal, SelfAppraisal.employee_id == User.id)
+                      .where(User.manager_id == r.recipient_id, SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.status == "submitted")
+                      .order_by(User.name)).all()
+    return [{"user_id": uid, "name": name, "appraisal_id": aid} for uid, name, aid in rows]
 
 
 def inbox(db: Session, caller: Caller) -> dict:
