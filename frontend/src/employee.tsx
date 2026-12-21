@@ -146,8 +146,8 @@ export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | n
     <>
       <PageHead
         title={`${greeting}, ${me.name.split(" ")[0]}`}
-        sub={cycle && <>{longDay(cycle.today)} · {cycle.code.replace("-", " ")} self-appraisal window open until {fullDay(cycle.window_close)}</>}
-        right={cycle && <span className="pill">{cycle.code.replace("-", " ")} · FY {cycle.code.slice(-4)}</span>}
+        sub={cycle && <>{longDay(cycle.today)} · {cycle.label} self-appraisal window {windowText(cycle)}</>}
+        right={cycle && <span className="pill">{cycle.type === "ANNUAL" ? cycle.label : `${cycle.label} · FY ${cycle.code.slice(-4)}`}</span>}
       />
       <ReopenedNotice onChanged={() => { goals.reload(); jira.refresh(); }} />
       <GoalBand goals={g} loaded={!!goals.data} go={go} optional={!!me.goals_optional} />
@@ -166,6 +166,13 @@ export function EmployeeHome({ me, cycle, jira, go }: { me: Me; cycle: Cycle | n
 
 const REMINDER_ICON: Record<string, string> = { link: "⛓", appraisal: "✎", at_risk: "!", stale: "◷", clarification: "?", progress: "▰" };
 
+/** "open until 8 January 2027", "opens 4 January 2027" or "closed on 9 October 2026", from the cycle's window and today. */
+export function windowText(c: Cycle): string {
+  if (c.today > c.window_close) return `closed on ${fullDay(c.window_close)}`;
+  if (c.today < c.window_open) return `opens ${fullDay(c.window_open)}`;
+  return `open until ${fullDay(c.window_close)}`;
+}
+
 /** Stay on track: today and this week, follow-ups (fixed rules) and up to three tips (AI, or fixed rules as a fallback). */
 function CoachCard({ go, today }: { go: Nav; today?: string }) {
   const c = useLoad<Coach>("/coach");
@@ -180,7 +187,7 @@ function CoachCard({ go, today }: { go: Nav; today?: string }) {
   const { status: s, reminders, tips } = c.data;
   return (
     <section className="card coach">
-      <h2>➚ Stay on track <span className="pill sm">{s.days_left} days left</span></h2>
+      <h2>➚ Stay on track <span className="pill sm">{s.closed ? "Cycle closed" : `${s.days_left} days left`}</span></h2>
       <div className="coachstatus">
         <div><span className="muted small">Today{today ? ` · ${day(today)}` : ""}</span>
           <b>{s.today.resolved_to_link}</b><small>new to link</small><b>{s.today.evidence_added}</b><small>evidence added</small></div>

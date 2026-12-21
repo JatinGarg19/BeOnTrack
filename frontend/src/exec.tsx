@@ -4,7 +4,7 @@ import { PageHead, day, useLoad } from "./ui";
 
 type Team = { team: string; people: number; hidden: boolean; submitted?: number; reviewed?: number; acknowledged?: number; goals?: number; at_risk?: number; evidenced?: number };
 type Overview = {
-  cycle: string; window_close: string;
+  cycle: string; window_close: string; is_open?: boolean;
   totals: { people: number; submitted: number; reviewed: number; acknowledged: number };
   goals: { total: number; evidenced: number; status: Record<string, number>; categories: { category: string; goals: number }[] };
   teams: Team[]; note: string;
@@ -44,7 +44,7 @@ export function ExecDashboard() {
   const maxCat = Math.max(1, ...g.categories.map((c) => c.goals));
   return (
     <>
-      <PageHead title="Company view" sub={<>{d.data.cycle.replace("-", " ")} appraisal cycle · window closes {day(d.data.window_close)} · company-level counts, no individuals</>} />
+      <PageHead title="Company view" sub={<>{d.data.cycle.replace("-", " ")} appraisal cycle · window {d.data.is_open ? "closes" : "closed"} {day(d.data.window_close)} · company-level counts, no individuals</>} />
       <div className="stats">
         <Tile label="Self-appraisals submitted" value={t.submitted} sub={`of ${t.people} people in the cycle`} done={t.submitted} of={t.people} color={SERIES[0]} unit="people" />
         <Tile label="Manager reviews done" value={t.reviewed} sub={`of ${t.submitted} submitted appraisals`} done={t.reviewed} of={t.submitted} color={SERIES[6]} unit="appraisals" />

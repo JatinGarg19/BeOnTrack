@@ -49,6 +49,17 @@ class ReviewCycle(Base):
     milestones: Mapped[list] = mapped_column(JSON, default=list)  # [{label, date, end?, kind}] set by HR
 
 
+class ActiveCycleChoice(Base):
+    """The review cycle HR chose for the app (see cycles.py). user_id NULL is the choice for everyone (Apply to all);
+    a user_id is one HR person's own choice (Apply to self), which applies to them only and wins over the choice for everyone."""
+    __tablename__ = "active_cycle_choices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True)
+    cycle_id: Mapped[int] = mapped_column(ForeignKey("review_cycles.id"))
+    set_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    set_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class Goal(Base):
     __tablename__ = "goals"
     id: Mapped[int] = mapped_column(primary_key=True)

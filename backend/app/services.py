@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import audit, clock
+from . import audit, clock, cycles
 from .ai import coach as coach_ai
 from .ai import goal_suggest, self_appraisal
 from .ai.nudge import NudgeFailed
@@ -30,13 +30,9 @@ ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "men
 MIN_COHORT = 5
 
 
-def current_cycle(db: Session) -> ReviewCycle:
-    today = settings().today
-    cycle = db.scalars(select(ReviewCycle).where(ReviewCycle.cycle_type == "QUARTERLY", ReviewCycle.start_date <= today,
-                                                 ReviewCycle.window_close >= today).order_by(ReviewCycle.start_date.desc())).first()
-    if not cycle:
-        raise HTTPException(404, "No open review cycle")
-    return cycle
+def current_cycle(db: Session, caller: Caller | None = None) -> ReviewCycle:
+    """The cycle this person works on: their own HR choice, else HR's choice for everyone, else the open quarter (cycles.py)."""
+    return cycles.active_cycle(db, caller.id if caller else None)
 
 
 def me(caller: Caller, db: Session | None = None) -> dict:
@@ -70,7 +66,7 @@ def _check_weightage_room(db: Session, owner_id: int, cycle_id: int, weightage: 
 
 def list_my_links(db: Session, caller: Caller) -> dict:
     """Every Jira link on the caller's goals this cycle, so weightage can be lowered on any of them."""
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id)
                       .order_by(GoalJiraLink.id)).all()
@@ -93,7 +89,7 @@ def _goal_out(db: Session, goal: Goal) -> dict:
 
 
 def list_my_goals(db: Session, caller: Caller) -> list[dict]:
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
     return [_goal_out(db, g) for g in goals]
 
@@ -107,7 +103,8 @@ def goal_types(db: Session) -> list[dict]:
 def create_goal(db: Session, caller: Caller, title: str, category: str, success_criteria: str, weight: int,
                 metric: dict | None = None) -> dict:
     """The employee proposes a goal under one of the four types. It stays a draft until the manager agrees it."""
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
+    cycles.require_open(cycle)
     title = check_input((title or "").strip())
     if not 5 <= len(title) <= 200:
         raise HTTPException(422, "Give the goal a title of 5 to 200 characters")
@@ -133,6 +130,7 @@ def create_goal(db: Session, caller: Caller, title: str, category: str, success_
 def remove_draft_goal(db: Session, caller: Caller, goal_id: int) -> None:
     """The owner withdraws a goal the manager has not agreed yet. Agreed goals are never deleted here."""
     goal = own_goal(db, caller, goal_id)
+    cycles.require_open_id(db, goal.cycle_id)
     if goal.status not in NOT_AGREED:
         raise HTTPException(409, "Only a draft goal can be removed. Ask your manager to close an agreed goal.")
     has_links = db.scalar(select(func.count()).select_from(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id))
@@ -152,6 +150,7 @@ def agree_goal(db: Session, caller: Caller, goal_id: int) -> dict:
     goal = visible_goal(db, caller, goal_id)
     if goal.owner_id not in caller.report_ids:
         raise HTTPException(403, "Only the employee's manager can agree a goal")
+    cycles.require_open_id(db, goal.cycle_id)
     if goal.status not in NOT_AGREED:
         raise HTTPException(409, "This goal is already agreed")
     goal.status = "active"
@@ -241,7 +240,7 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
     `custom_jql` is the edited query from the screen. A blank or unchanged query runs the standard candidate search.
     With a `provider_factory` (and AUTO_LINK on) issues that are not linked yet are linked to a goal automatically, using the skill file.
     """
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     default_jql = CANDIDATE_JQL.format(start=cycle.start_date.isoformat())
     custom = (custom_jql or "").strip()
     use_custom = bool(custom) and " ".join(custom.split()) != " ".join(default_jql.split())
@@ -397,7 +396,7 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
 
 def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider_factory) -> dict:
     """AI suggestions for which of the caller's goals (and goal type) an issue fits. A hint only: nothing is linked."""
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
     if not goals:
         raise HTTPException(409, "You have no goals yet. Add a goal first.")
@@ -430,6 +429,7 @@ def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider
 
 def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str, note: str, weightage: int) -> dict:
     goal = own_goal(db, caller, goal_id)
+    cycles.require_open_id(db, goal.cycle_id)
     if role not in ROLES:
         raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
     if not 1 <= weightage <= 100:
@@ -466,6 +466,7 @@ def unlink_jira_issue(db: Session, caller: Caller, link_id: int) -> None:
     if not link:
         raise HTTPException(404, "Not found")
     goal = visible_goal(db, caller, link.goal_id)  # 404 for people who cannot see the goal
+    cycles.require_open_id(db, goal.cycle_id)
     snap = db.get(JiraIssueSnapshot, link.snapshot_id)
     reopened = is_reopened(link, snap)
     if goal.owner_id != caller.id:
@@ -506,7 +507,8 @@ def appraisal_out(db: Session, ap: SelfAppraisal) -> dict:
 
 
 def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dict:
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
+    cycles.require_open(cycle)
     ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == caller.id))
     if ap and ap.status == "submitted":
         raise HTTPException(409, "Already submitted; ask for it to be reopened")
@@ -551,8 +553,9 @@ _TIP_CACHE: dict[tuple, dict] = {}  # (user, demo date, context fingerprint) -> 
 
 def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) -> dict:
     """Daily and weekly status, follow-up reminders (fixed rules) and up to three tips (AI, with a fixed-rule fallback)."""
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     today = settings().today
+    closed = not cycles.is_open(cycle)  # a past cycle HR switched to: show its status, but no follow-ups or tips
 
     def days(dt):
         """Whole days between a record and today; records and today share the demo-aware clock (clock.py)."""
@@ -569,7 +572,7 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
 
     # Resolved Jira work still to link (read through the adapter; nothing is stored here).
     to_link, jira_ok = [], True
-    if caller.user.jira_account_id:
+    if caller.user.jira_account_id and not closed:
         try:
             for issue in get_adapter().search_candidates(caller.user.jira_account_id, cycle.start_date):
                 fields, flagged = to_snapshot(issue)
@@ -604,7 +607,7 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
                  "goals_without_recent_evidence": sum(1 for g in ctx_goals if g["status"] != "completed"
                                                       and (g["evidence_items"] == 0 or (g["days_since_evidence"] or 0) >= 14)),
                  "goals_at_risk": sum(1 for g in ctx_goals if g["status"] == "at_risk")},
-        "days_left": days_left, "window_close": cycle.window_close.isoformat(), "jira_available": jira_ok,
+        "days_left": days_left, "window_close": cycle.window_close.isoformat(), "jira_available": jira_ok, "closed": closed,
     }
 
     # Follow-ups and reminders, most urgent first. Fixed rules, never the model. Goals are named by type and measure.
@@ -649,12 +652,17 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
                 reminders.append({"kind": "progress", "text": f"{g['category']} · {g['measure']} {when}.",
                                   "action": {"tab": "goals", "label": "Update"}})
 
+    if closed:
+        reminders = []
+
     # Tips: AI when available, cached per user, day and evidence state.
     tip_ctx = {"today": today.isoformat(), "cycle": cycle.code, "window_close": cycle.window_close.isoformat(), "days_left": days_left,
                "appraisal_status": ap.status if ap else "not_started", "open_questions": len(ap.questions) if ap else 0, "goals": ctx_goals}
     key = (caller.id, today.isoformat(), json.dumps(tip_ctx, sort_keys=True, default=str))
     cached = None if refresh else _TIP_CACHE.get(key)
-    if not ctx_goals:  # nothing to coach on
+    if closed:
+        cached = {"tips": [], "source": "rules", "provider": None, "note": f"{cycles.label(cycle)} is closed, so there are no tips for it."}
+    elif not ctx_goals:  # nothing to coach on
         cached = {"tips": [], "source": "rules", "provider": None,
                   "note": "Goals are optional for your role. Add one on My goals if you'd like tips." if caller.user.is_executive
                   else "No agreed goals yet, so there are no tips."}
@@ -677,7 +685,7 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
 
 
 def my_appraisal(db: Session, caller: Caller) -> dict | None:
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == caller.id))
     return appraisal_out(db, ap) if ap else None
 
@@ -711,6 +719,9 @@ _ACTIVITY = {
     "profile.rejected": lambda d: f"Rejected a profile change for {d.get('employee')}",
     "hr.record_view": lambda d: f"Opened an employee record (reason: {d.get('reason')})",
     "coach.tips": lambda d: f"Got {d.get('count', 0)} stay-on-track tips ({d.get('provider')})",
+    "cycle.apply_self": lambda d: f"Switched my own view to {d.get('code', '').replace('-', ' ')}",
+    "cycle.apply_all": lambda d: (f"Switched everyone to {d.get('code', '').replace('-', ' ')}"
+                                  + (f" (was {d['previous'].replace('-', ' ')})" if d.get("previous") else "")),
 }
 
 
@@ -731,6 +742,7 @@ def submit_self_appraisal(db: Session, caller: Caller, appraisal_id: int) -> dic
     ap = visible_appraisal(db, caller, appraisal_id)
     if ap.employee_id != caller.id:
         raise HTTPException(403, "Only the employee can submit their self-appraisal")
+    cycles.require_open_id(db, ap.cycle_id)
     if ap.status == "submitted":
         raise HTTPException(409, "Already submitted")
     ap.status, ap.submitted_at = "submitted", clock.now()
@@ -744,7 +756,7 @@ def submit_self_appraisal(db: Session, caller: Caller, appraisal_id: int) -> dic
 def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
     if not caller.is_manager:
         raise HTTPException(403, "Managers only")
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     out = []
     for u in db.scalars(select(User).where(User.id.in_(caller.report_ids)).order_by(User.name)):
         ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == u.id))
@@ -821,7 +833,7 @@ def acknowledge_review(db: Session, caller: Caller, appraisal_id: int) -> dict:
 def hr_dashboard(db: Session, caller: Caller) -> dict:
     if not caller.user.is_hr:
         raise HTTPException(403, "HR only")
-    return hr_dashboard_counts(db, current_cycle(db))
+    return hr_dashboard_counts(db, current_cycle(db, caller))
 
 
 def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
@@ -846,7 +858,8 @@ def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
         else:
             teams.append({"team": d.name, "people": len(people), "hidden": False, "submitted": submitted, "reviewed": reviewed,
                           "acknowledged": acknowledged})
-    return {"cycle": cycle.code, "window_close": cycle.window_close.isoformat(), "totals": totals, "teams": teams,
+    return {"cycle": cycle.code, "label": cycles.label(cycle), "type": cycle.cycle_type, "is_open": cycles.is_open(cycle),
+            "window_open": cycle.window_open.isoformat(), "window_close": cycle.window_close.isoformat(), "totals": totals, "teams": teams,
             "note": f"Workflow counts only. Teams under {MIN_COHORT} people are hidden; totals include them."}
 
 
@@ -866,7 +879,7 @@ def hr_org(db: Session, caller: Caller) -> dict:
     """Organisation chart for HR: structure, job details and cycle stage. Never appraisal text, claims, feedback or ratings."""
     if not caller.user.is_hr:
         raise HTTPException(403, "HR only")
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id)).all()
     names = dict(db.execute(select(Department.id, Department.name)).all())
     goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id == cycle.id, Goal.status.not_in(NOT_AGREED))
@@ -1023,7 +1036,7 @@ def hr_record(db: Session, caller: Caller, person_id: int, reason: str) -> dict:
     u = db.get(User, person_id)
     if not u or not u.is_active:
         raise HTTPException(404, "Not found")
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     mgr = db.get(User, u.manager_id) if u.manager_id else None
     if is_leadership(db, u.id):
         # Leadership: HR sees the profile only. Goals, evidence, appraisals and ratings stay out of HR's view.
@@ -1091,7 +1104,7 @@ def exec_overview(db: Session, caller: Caller) -> dict:
     """Company-level aggregates for senior management: counts and shares only, never a person, a rating or a ranking."""
     if not caller.user.is_executive:
         raise HTTPException(403, "Executives only")
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     workflow = hr_dashboard_counts(db, cycle)
     active = select(User.id).where(User.is_active.is_(True))
     goals = db.scalars(select(Goal).where(Goal.cycle_id == cycle.id, Goal.owner_id.in_(active),
@@ -1119,7 +1132,8 @@ def exec_overview(db: Session, caller: Caller) -> dict:
         d = by_dept.get(dept_id, {"goals": 0, "at_risk": 0, "evidenced": 0})
         teams.append({**t, "goals": d["goals"], "at_risk": d["at_risk"], "evidenced": d["evidenced"]})
     return {
-        "cycle": cycle.code, "window_close": cycle.window_close.isoformat(), "totals": workflow["totals"],
+        "cycle": cycle.code, "is_open": workflow["is_open"], "window_open": workflow["window_open"], "window_close": cycle.window_close.isoformat(),
+        "totals": workflow["totals"],
         "goals": {"total": len(goals), "evidenced": sum(1 for g in goals if g.id in evidenced), "status": status,
                   "categories": sorted(({"category": k, "goals": v} for k, v in categories.items()), key=lambda x: -x["goals"])},
         "teams": teams,
