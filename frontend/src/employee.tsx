@@ -1,5 +1,5 @@
 // Employee screens: Home, My goals, Jira evidence, Self-appraisal and History (mockups v2.1).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Activity, type Appraisal, type Coach, type Cycle, type Goal, type GoalEvidence, type GoalType, type Issue, type JiraResult, type Me, type ProgressHistory } from "./api";
 import { Legend, Ring, SERIES, TRACK, fmtValue, tint, useCountUp, weightedProgress } from "./charts";
 import { PageHead, day, daysBetween, fullDay, label, longDay, stamp, statusChip, useLoad } from "./ui";
@@ -43,6 +43,7 @@ function ReopenedNotice({ onChanged }: { onChanged: () => void }) {
   const d = useLoad<{ available: boolean; items: ReopenedItem[]; note?: string }>("/jira/reopened");
   const [confirm, setConfirm] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const mineUnlinked = useRef(new Set<number>());  // unlinked here: the live check must not report these as someone else's
   const items = d.data?.items ?? [];
   // Live refresh: while Home is open, re-check the stored links every 15 s and whenever the window gets focus again, so a
   // notice disappears within seconds when the other person (employee or manager) unlinks it. This check makes no Jira call.
@@ -51,16 +52,23 @@ function ReopenedNotice({ onChanged }: { onChanged: () => void }) {
     const check = async () => {
       if (stop || document.hidden || !d.data) return;
       try {
-        const now = await api.get<{ available: boolean; items: ReopenedItem[] }>("/jira/reopened?refresh=false");
+        type Cleared = { link_id: number; key: string; by: { id: number; name: string } | null; by_me: boolean };
+        const now = await api.get<{ available: boolean; items: ReopenedItem[]; cleared?: Cleared[] }>("/jira/reopened?refresh=false");
         if (stop) return;
         const ids = new Set(now.items.map((i) => i.link_id));
-        const gone = (d.data?.items ?? []).filter((i) => !ids.has(i.link_id));
+        const gone = (d.data?.items ?? []).filter((i) => !ids.has(i.link_id) && !mineUnlinked.current.has(i.link_id));
         if (gone.length || now.items.length !== (d.data?.items ?? []).length) {
           d.setData({ ...d.data!, items: now.items });
           if (gone.length) {
             setConfirm(null);
-            const who = (i: ReopenedItem) => (i.mine ? "your manager" : i.owner.name.split(" ")[0]);
-            setMsg({ ok: true, text: gone.map((i) => `${i.key} was unlinked by ${who(i)}`).join("; ") + ", so the notice is cleared." });
+            // Who unlinked it comes from the server's audit log, never a guess.
+            const text = (i: ReopenedItem) => {
+              const c = (now.cleared ?? []).find((x) => x.link_id === i.link_id);
+              if (c?.by_me) return `You unlinked ${i.key} in another window`;
+              if (c?.by) return `${c.by.name} unlinked ${i.key}`;
+              return `${i.key} is no longer linked`;
+            };
+            setMsg({ ok: true, text: gone.map(text).join("; ") + ", so the notice is cleared." });
             onChanged();
           }
         }
@@ -73,11 +81,12 @@ function ReopenedNotice({ onChanged }: { onChanged: () => void }) {
     return () => { stop = true; window.clearInterval(timer); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
   }, [d.data]);
   const unlink = async (it: ReopenedItem) => {
+    mineUnlinked.current.add(it.link_id);  // before the request, so a live check that lands meanwhile ignores it
     try {
       await api.del(`/goal-jira-links/${it.link_id}`);
       setMsg({ ok: true, text: `Unlinked ${it.key} from ${it.mine ? "your" : `${it.owner.name}'s`} goal. The notice is cleared for ${it.mine ? "your manager" : it.owner.name.split(" ")[0]} too.` });
       setConfirm(null); d.reload(); onChanged();
-    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    } catch (e) { mineUnlinked.current.delete(it.link_id); setMsg({ ok: false, text: (e as Error).message }); }
   };
   if (!items.length) return msg ? <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p> : null;
   return (

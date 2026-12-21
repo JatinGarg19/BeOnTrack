@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from . import services
 from .jira_adapter.interface import JiraUnavailable, get_adapter
-from .models import Goal, GoalJiraLink, JiraIssueSnapshot, User
+from datetime import timedelta
+
+from . import clock
+from .models import AuditLog, Goal, GoalJiraLink, JiraIssueSnapshot, User
 from .security import Caller
 
 
@@ -30,10 +33,10 @@ def reopened_links(db: Session, caller: Caller, refresh: bool = True) -> dict:
                       .where(Goal.owner_id.in_(owners), Goal.cycle_id == cycle.id, GoalJiraLink.linked_as_done.is_(True))
                       .order_by(GoalJiraLink.id)).all()
     if not rows:
-        return {"available": True, "items": []}
+        return {"available": True, "items": [], "cleared": _recently_cleared(db, caller, owners)}
     people = {u.id: u for u in db.scalars(select(User).where(User.id.in_(owners)))}
     if not refresh:
-        return {"available": True, "items": _items(rows, people, caller)}
+        return {"available": True, "items": _items(rows, people, caller), "cleared": _recently_cleared(db, caller, owners)}
     try:
         adapter = get_adapter()
         checked: dict[tuple[str, int], bool] = {}
@@ -64,3 +67,20 @@ def _items(rows, people, caller: Caller) -> list[dict]:
                       "owner": {"id": owner.id, "name": owner.name}, "mine": owner.id == caller.id,
                       "linked_on": link.created_at.date().isoformat()})
     return items
+
+
+def _recently_cleared(db: Session, caller: Caller, owners: set[int]) -> list[dict]:
+    """Reopened links unlinked in the last 15 minutes on goals in the caller's scope, with who actually unlinked them (from the
+    audit log). Home uses this to say "Priya unlinked CONN-115" instead of guessing who it was."""
+    since = clock.now() - timedelta(minutes=15)
+    rows = db.scalars(select(AuditLog).where(AuditLog.action == "goal.jira_unlink", AuditLog.created_at >= since)
+                      .order_by(AuditLog.id.desc()).limit(200)).all()
+    out = []
+    for a in rows:
+        d = a.detail or {}
+        if d.get("reason") != "reopened" or d.get("owner_id") not in owners:
+            continue
+        actor = db.get(User, a.actor_id)
+        out.append({"link_id": d.get("link_id"), "key": d.get("issue_key"), "by": {"id": actor.id, "name": actor.name} if actor else None,
+                    "by_me": a.actor_id == caller.id, "owner_is_me": d.get("owner_id") == caller.id})
+    return out

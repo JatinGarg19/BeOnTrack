@@ -97,3 +97,25 @@ def test_quick_recheck_needs_no_jira_and_reflects_unlink_at_once(client, monkeyp
     assert client.delete(f"/api/goal-jira-links/{link_id}").status_code == 200
     login(client, "manager.demo")  # the manager's open Home drops it on the next quick re-check
     assert client.get("/api/jira/reopened?refresh=false").json()["items"] == []
+
+
+def test_cleared_list_names_who_really_unlinked(client):
+    login(client, "employee.demo")
+    link_id = _items(client)[0]["link_id"]
+    assert client.delete(f"/api/goal-jira-links/{link_id}").status_code == 200  # the employee unlinks it themselves
+    own = client.get("/api/jira/reopened?refresh=false").json()["cleared"]
+    assert [(c["key"], c["by"]["name"], c["by_me"]) for c in own] == [("CONN-115", "Employee Demo", True)]
+    login(client, "manager.demo")
+    seen = client.get("/api/jira/reopened?refresh=false").json()["cleared"]
+    assert [(c["key"], c["by"]["name"], c["by_me"]) for c in seen] == [("CONN-115", "Employee Demo", False)]
+    login(client, "priya.demo")  # outside the scope: nothing about it
+    assert client.get("/api/jira/reopened?refresh=false").json()["cleared"] == []
+
+
+def test_cleared_list_when_the_manager_unlinks(client):
+    login(client, "manager.demo")
+    link_id = _items(client)[0]["link_id"]
+    client.delete(f"/api/goal-jira-links/{link_id}")
+    login(client, "employee.demo")
+    seen = client.get("/api/jira/reopened?refresh=false").json()["cleared"]
+    assert [(c["by"]["name"], c["by_me"], c["owner_is_me"]) for c in seen] == [("Manager Demo", False, True)]
