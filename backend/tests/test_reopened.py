@@ -83,3 +83,17 @@ def test_jira_unavailable_shows_no_notice(client, monkeypatch):
     login(client, "employee.demo")
     r = client.get("/api/jira/reopened").json()
     assert r["available"] is False and r["items"] == []
+
+
+def test_quick_recheck_needs_no_jira_and_reflects_unlink_at_once(client, monkeypatch):
+    login(client, "employee.demo")
+    link_id = _items(client)[0]["link_id"]  # the full check on Home load stores the reopened state
+    monkeypatch.setenv("MOCK_JIRA_FILE", "does-not-exist.json")  # Jira down: the quick re-check must not need it
+    config.reset_settings()
+    login(client, "manager.demo")
+    quick = client.get("/api/jira/reopened?refresh=false").json()
+    assert quick["available"] and [i["link_id"] for i in quick["items"]] == [link_id]
+    login(client, "employee.demo")
+    assert client.delete(f"/api/goal-jira-links/{link_id}").status_code == 200
+    login(client, "manager.demo")  # the manager's open Home drops it on the next quick re-check
+    assert client.get("/api/jira/reopened?refresh=false").json()["items"] == []

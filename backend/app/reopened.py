@@ -19,7 +19,9 @@ def is_reopened(link: GoalJiraLink, snap: JiraIssueSnapshot) -> bool:
     return bool(link.linked_as_done) and not (snap.fields or {}).get("resolved")
 
 
-def reopened_links(db: Session, caller: Caller) -> dict:
+def reopened_links(db: Session, caller: Caller, refresh: bool = True) -> dict:
+    """refresh=True re-reads the linked issues from Jira (when Home opens). refresh=False only re-checks the stored links and
+    snapshots: no Jira call, so Home can poll it cheaply and drop a notice within seconds of the other person unlinking."""
     cycle = services.current_cycle(db)
     owners = {caller.id, *caller.report_ids}
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
@@ -29,9 +31,11 @@ def reopened_links(db: Session, caller: Caller) -> dict:
                       .order_by(GoalJiraLink.id)).all()
     if not rows:
         return {"available": True, "items": []}
+    people = {u.id: u for u in db.scalars(select(User).where(User.id.in_(owners)))}
+    if not refresh:
+        return {"available": True, "items": _items(rows, people, caller)}
     try:
         adapter = get_adapter()
-        people = {u.id: u for u in db.scalars(select(User).where(User.id.in_(owners)))}
         checked: dict[tuple[str, int], bool] = {}
         for link, snap, goal in rows:
             k = (snap.issue_key, goal.owner_id)
@@ -44,9 +48,14 @@ def reopened_links(db: Session, caller: Caller) -> dict:
     except (JiraUnavailable, NotImplementedError):
         return {"available": False, "items": [], "note": "Jira is unavailable, so reopened issues could not be checked."}
     db.commit()
+    for _, snap, _ in rows:
+        db.refresh(snap)
+    return {"available": True, "items": _items(rows, people, caller)}
+
+
+def _items(rows, people, caller: Caller) -> list[dict]:
     items = []
     for link, snap, goal in rows:
-        db.refresh(snap)
         if not is_reopened(link, snap):
             continue
         owner = people[goal.owner_id]
@@ -54,4 +63,4 @@ def reopened_links(db: Session, caller: Caller) -> dict:
                       "updated": snap.fields.get("updated"), "goal_id": goal.id, "goal_type": goal.category, "goal_title": goal.title,
                       "owner": {"id": owner.id, "name": owner.name}, "mine": owner.id == caller.id,
                       "linked_on": link.created_at.date().isoformat()})
-    return {"available": True, "items": items}
+    return items

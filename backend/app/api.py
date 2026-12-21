@@ -480,9 +480,10 @@ def reminders_summary(caller: Caller = Depends(current_caller), db: Session = De
 # ---------------- reopened Jira issues ----------------
 
 @router.get("/jira/reopened")
-def jira_reopened(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    """Linked issues reopened in Jira, for the caller's goals and their reports' goals (shown on Home)."""
-    return reopened.reopened_links(db, caller)
+def jira_reopened(refresh: bool = True, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """Linked issues reopened in Jira, for the caller's goals and their reports' goals (shown on Home).
+    refresh=false skips the Jira call and only re-checks stored links, for cheap polling."""
+    return reopened.reopened_links(db, caller, refresh)
 
 
 # ---------------- HR: organisation export and import ----------------

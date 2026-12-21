@@ -37,11 +37,41 @@ type ReopenedItem = { link_id: number; key: string; summary: string; status: str
 
 /** Linked Jira work that was done when linked and is open again in Jira. The employee and their manager both see it; whoever
  *  unlinks it clears it for both, because the list is worked out from the live link. */
+const REOPENED_POLL_MS = 15000;
+
 function ReopenedNotice({ onChanged }: { onChanged: () => void }) {
   const d = useLoad<{ available: boolean; items: ReopenedItem[]; note?: string }>("/jira/reopened");
   const [confirm, setConfirm] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const items = d.data?.items ?? [];
+  // Live refresh: while Home is open, re-check the stored links every 15 s and whenever the window gets focus again, so a
+  // notice disappears within seconds when the other person (employee or manager) unlinks it. This check makes no Jira call.
+  useEffect(() => {
+    let stop = false;
+    const check = async () => {
+      if (stop || document.hidden || !d.data) return;
+      try {
+        const now = await api.get<{ available: boolean; items: ReopenedItem[] }>("/jira/reopened?refresh=false");
+        if (stop) return;
+        const ids = new Set(now.items.map((i) => i.link_id));
+        const gone = (d.data?.items ?? []).filter((i) => !ids.has(i.link_id));
+        if (gone.length || now.items.length !== (d.data?.items ?? []).length) {
+          d.setData({ ...d.data!, items: now.items });
+          if (gone.length) {
+            setConfirm(null);
+            const who = (i: ReopenedItem) => (i.mine ? "your manager" : i.owner.name.split(" ")[0]);
+            setMsg({ ok: true, text: gone.map((i) => `${i.key} was unlinked by ${who(i)}`).join("; ") + ", so the notice is cleared." });
+            onChanged();
+          }
+        }
+      } catch { /* a failed check just waits for the next one */ }
+    };
+    const timer = window.setInterval(check, REOPENED_POLL_MS);
+    const onFocus = () => check();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => { stop = true; window.clearInterval(timer); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
+  }, [d.data]);
   const unlink = async (it: ReopenedItem) => {
     try {
       await api.del(`/goal-jira-links/${it.link_id}`);
