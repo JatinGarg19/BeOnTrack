@@ -528,6 +528,14 @@ def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dic
     return appraisal_out(db, ap)
 
 
+def _undescribed_links(db: Session, caller: Caller, cycle: ReviewCycle) -> int:
+    """Jira issues linked to the caller's agreed goals that have no 1-2 line description yet (flagged issues are left out)."""
+    return db.scalar(select(func.count()).select_from(GoalJiraLink)
+                     .join(Goal, GoalJiraLink.goal_id == Goal.id).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
+                     .where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.status.not_in(NOT_AGREED),
+                            GoalJiraLink.work_summary.is_(None), JiraIssueSnapshot.flagged_reason.is_(None))) or 0
+
+
 # ---------------- stay-on-track coach ----------------
 
 _TIP_CACHE: dict[tuple, dict] = {}  # (user, demo date, context fingerprint) -> tips; avoids a model call on every page load
@@ -606,8 +614,8 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
     if window_open and not goals_optional and (not ap or ap.status != "submitted"):
         if not ap:
             text = f"Start your self-appraisal: the window closes in {days_left} days ({cycle.window_close.day} {cycle.window_close.strftime('%b')})."
-        elif ap.questions:
-            text = f"Answer {len(ap.questions)} follow-up question{'s' if len(ap.questions) > 1 else ''} in your draft; {days_left} days left."
+        elif undescribed := _undescribed_links(db, caller, cycle):
+            text = f"Describe {undescribed} linked Jira issue{'s' if undescribed > 1 else ''} in your self-appraisal; {days_left} days left."
         else:
             text = f"Your draft is ready to review and submit; {days_left} days left."
         reminders.append({"kind": "appraisal", "text": text, "action": {"tab": "appraisal", "label": "Open"}})

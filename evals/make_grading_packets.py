@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

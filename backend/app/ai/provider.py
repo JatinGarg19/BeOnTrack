@@ -298,3 +298,10 @@ def get_provider() -> Provider:
     if name == "fake":
         return FakeProvider()
     raise RuntimeError(f"Unknown MODEL_PROVIDER: {name}")
+
+
+def _fake_descriptions(ctx: dict) -> dict:
+    """Work descriptions: the fixed-rule sentence, reworded slightly so the offline demo shows an "AI draft"."""
+    from .work_summary import fallback
+    return {"descriptions": [{"ref": i["ref"], "text": fallback(i).replace("; delivered.", ", which was delivered.")}
+                             for i in ctx.get("items", [])]}

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -80,7 +80,7 @@ def main(run_dir, replay_dir, recs_path=None):
          f"- **Model under test:** {source['model']}. {source['how']}",
          "- **Execution against BeOnTrack:** `python evals/run_evals.py --provider replay` sends each case through BeOnTrack's real code "
          "(`app.ai.self_appraisal.draft`, `app.ai.coach.generate`, `app.ai.guide.plan/answer/quiz` with passages from `app.library`, "
-         "`app.ai.nudge.draft/rank/summarise`). The replay provider returns the recorded answer for the exact input the "
+         "`app.ai.nudge.draft/rank/summarise`, `app.ai.work_summary.describe`). The replay provider returns the recorded answer for the exact input the "
          "app builds, matched by a SHA-256 hash of that input. BeOnTrack then validates it as in production: schema, citations limited to the "
          "goal's own records or the passages sent, unverified and general-knowledge labels, the rating, pay and comparison output guards, and length limits.",
          "- **Automated scoring:** programmatic checks in `evals/checks.py`, guard and validator cases, and API tests via pytest. These are deterministic and repeatable.",

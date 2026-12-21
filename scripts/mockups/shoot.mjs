@@ -132,8 +132,15 @@ async function run() {
   await shot("03_my_goals", "My goals: goals grouped by type with points, progress against target and evidence");
   await nav("Jira evidence"); await sleep(2500);
   await shot("04_jira_evidence", "Jira evidence: issues the employee worked on, suggested goal, contribution role, link pane");
-  await nav("Self-appraisal"); await sleep(1500);
-  await shot("05_self_appraisal", "Self-appraisal: AI draft with claim-level citations and follow-up questions");
+  // Self-appraisal: draft the missing Jira descriptions for the picture, then clear only the ones this script created.
+  const undescribed = await js("return (await __api('GET', '/appraisals/work-items')).items.filter(i => !i.description && !i.flagged).map(i => i.link_id);");
+  try {
+    await nav("Self-appraisal"); await waitFor("Describe your work");
+    if (undescribed.length) { await click("with AI", "button.ai"); await waitFor(" Jira issues described"); }
+    await shot("05_self_appraisal", "Self-appraisal: 1 · describe each linked Jira issue in 1-2 lines (AI draft, your edits), 2 · draft the cited appraisal");
+  } finally {
+    await js(`for (const id of ${JSON.stringify(undescribed)}) await __api('PUT', '/appraisals/work-items/' + id, { description: '' }); return true;`).catch(() => undefined);
+  }
 
   // Learning guide: a temporary learning goal, removed at the end
   const goal = await js(`return (await __api('POST', '/goals', { title: 'Learn to write automation scripts in Python', category: 'Own Goals', weight: 0 })).id;`);

@@ -25,7 +25,7 @@ Screenshots are in [`docs/screens`](screens) and are re-taken with `node scripts
 13. [Switching to the real Claude model (new API key)](#13-switching-to-the-real-claude-model-new-api-key)
 14. [Moving the project to a new machine or Claude environment](#14-moving-the-project-to-a-new-machine-or-claude-environment)
 15. [Change log](#15-change-log)
-16. [Known gaps and open items](#16-known-gaps-and-open-items)
+16. [Pending items and known gaps](#16-pending-items-and-known-gaps)
 
 ---
 
@@ -152,9 +152,16 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
-- **Draft with AI:** a draft per goal, built only from your goals' own records. Each claim cites its evidence (Jira snapshot, contribution note or progress) or is labelled unverified.
-- **Follow-up questions:** where evidence is missing (for example impact), the AI asks instead of inventing.
-- You edit every line, then **Submit**; after the manager's review you **Acknowledge** it.
+Two steps (changed 21 December 2026):
+- **1 · Describe your work:** every Jira issue linked to your agreed goals, grouped by goal, with a 1–2 line description.
+  - **✦ Describe N with AI** drafts the missing ones; **✦ Draft with AI** / **✦ Rewrite** does one issue; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
+  - Each description shows where it came from: **AI draft**, **Fixed rules** (when the AI was unavailable or its text failed the checks) or **Your words**.
+  - The AI sees only the issue's summary, type, status and resolved date, your contribution role and note, and the goal; **never the Jira description text**. Its text is checked in code: at most 2 sentences and 45 words, no number that is not in the records, no rating, ranking, pay or comparison words; anything else is replaced by a fixed-rule sentence.
+  - Issues flagged for instruction-like Jira text are listed but kept out of the AI and the appraisal.
+  - Descriptions lock when the self-appraisal is submitted. Only the owner sees and edits them here.
+- **2 · Draft your appraisal:** a draft per goal, built only from your goals' own records, now including your descriptions. Each claim cites its evidence (Jira snapshot, contribution note or progress) or is labelled unverified. If you change descriptions after drafting, a note asks you to redraft.
+- **No follow-up questions** are shown any more (removed 21 December 2026 at the product owner's request). The AI still never invents impact when evidence is missing; the API keeps the field for the MCP tool and tests.
+- You own the text; **Submit** locks a version; after the manager's review you **Acknowledge** it.
 - Requests for a rating, a ranking, a comparison or pay are declined in code before any model call.
 
 ### 6.6 Learning guide
@@ -199,7 +206,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.9 Manager: Team reviews and report goals
 ![Team reviews](screens/15_manager_team_reviews.png)
 ![Report goals](screens/16_manager_report_goals.png)
-- Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), decides any rating themselves and submits the review.
+- Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), saves a draft and submits the assessment. The review form has **no rating field yet**: the database has a `rating` column for a manager-entered rating, and the mockup shows one, but the app does not offer it (see [section 16](#16-pending-items-and-known-gaps)).
 - **Goals** for each report: progress against target, agree draft goals, set or change targets.
 - The manager's own Home works like the employee's and also shows the reopened-Jira notice for reports' issues.
 
@@ -254,6 +261,7 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | # | Feature | Where | Input to the model | Output checks in code | Fallback |
 |---|---|---|---|---|---|
 | 1 | Self-appraisal draft | Self-appraisal | The employee's own goals, linked Jira snapshots (allowlisted fields), contribution notes, progress | JSON schema; every claim cites its own goal's records or is unverified; no numbers or dates not in the records; no sole ownership of shared work; rating, pay and comparison words blocked | 503 "model unavailable"; evidence work continues |
+| 1b | Jira work descriptions | Self-appraisal step 1 | Allowlisted snapshot fields, the employee's role and note, the goal (never the Jira description) | One per item sent; ≤ 2 sentences, ≤ 45 words; no numbers not in the records; rating, pay and comparison words blocked | Fixed-rule sentence per item |
 | 2 | Manager review brief | Team reviews | The submitted appraisal and its evidence | Neutral summary only; no rating suggestion | 503 |
 | 3 | Stay-on-track tips | Home | Own goals and evidence counts only (no Jira text) | 1–3 tips, own goals only, ≤ 35 words, no rating/ranking/pay/comparison language | Fixed-rule tips |
 | 4 | Learning plan | Learning guide | Library passages (BM25) | Citations must be passages sent; others labelled general | 503 |
@@ -330,7 +338,7 @@ MCP server (stdio) ── same services, signed caller context
 | `goal_jira_links` | goal, issue, contribution role and note, `linked_as_done` |
 | `jira_auto_link_skips` | issues an employee removed, so automatic linking leaves them alone |
 | `self_appraisals`, `self_appraisal_claims` | draft and submitted text; claims with citations or unverified label |
-| `manager_reviews` | manager feedback, status, rating decided by the manager |
+| `manager_reviews` | manager feedback, status (`draft`, `clarification_requested`, `submitted`), acknowledgement; a `rating` column for a manager-entered rating that the app does not yet fill |
 | `learning_*` | plans (weekly steps), quizzes (questions, answers, score), cards (cards with new/knew/review), practice (task, attempt, feedback); all owner-only, removed with a draft goal |
 | `reminders` | sender, recipient, topic, message, facts, status, day (one per person and topic per day) |
 | `audit_logs` | who, action, target, details, time |
@@ -352,7 +360,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
 | Reminders | `GET /reminders` · `GET /reminders/unread` · `GET /reminders/recipients` · `POST /reminders/draft` · `POST /reminders` · `POST /reminders/{id}/status` · `GET /reminders/suggestions` · `GET /reminders/summary` |
 
-73 routes in total (`backend/app/api.py`).
+76 routes in total (`backend/app/api.py`).
 
 ## 12. Running, testing and operating
 
@@ -399,7 +407,7 @@ npm run dev
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
 - **69 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 55 automated (34 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
-- **Latest report:** `docs/EVAL_REPORT.md`, replay run v3 (20 December 2026): 35/35 model cases, 132/132 checks, rubric average 99.5%, 21/21 code cases.
+- **Latest report:** `docs/EVAL_REPORT.md`, replay run v4 (21 December 2026): 41/41 model cases, 174/174 checks, rubric average 99.6%, 21/21 code cases. v4 added the Jira work-description cases AP-72 to AP-77.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
 - **Live runs** (`.\scripts\run_evals.ps1 -Provider claude`) call the API and cost money; run them only once the new key is approved for that use (see [section 13](#13-switching-to-the-real-claude-model-new-api-key)).
 - **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords (unit tests only).
@@ -489,16 +497,69 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `f16d1f9`, `58566f6` | Reopened notice clears live for both people and names who unlinked |
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
-| 21 Dec 2026 | (this release) | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
+| 21 Dec 2026 | (next commit) | Self-appraisal in two steps: AI-drafted, employee-edited 1–2 line description per linked Jira issue, used in the draft; follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
+| 21 Dec 2026 | `2f193b1` | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
 
-## 16. Known gaps and open items
+## 16. Pending items and known gaps
 
-- **Demo AI runs on the offline stand-in** until the hackathon key is in place; the judges' AI criterion may expect the real model ([section 13](#13-switching-to-the-real-claude-model-new-api-key)).
-- **Live model behaviour is not exercised by the replay evals** (structured-output enforcement, refusal fallback, rate limits, latency). Run a live eval once the key is approved.
-- **No golden cases yet** for the 21 December Learning guide tools.
-- **`docs/PRODUCTIVITY.md`** still has blanks for the team's own time figures, the named user and statement, and the AI inventory **owner** name.
-- **Confirm with the organizers:** the private personal GitHub repo, and evals based on answers recorded in a Claude Code session.
+Status on 21 December 2026, measured against the event brief's scoring matrix (brief pages 11–13), the blueprint v2.4 scope (sections 10, 13 and 16) and the mockups. **The score estimates are the developer's reading of the matrix, not an official score.** Judges score each criterion 1–5; points = score ÷ 5 × weight.
+
+### 16.1 Score by criterion
+
+| Criterion (weight) | Estimate | What is missing for a 5 ("Excellent") |
+|---|---|---|
+| Productivity impact (20) | 3 → 12 | A named user who says they would use it, and time saved **measured on real runs**. `docs/PRODUCTIVITY.md` is still blank |
+| Context and prompting (10) | 4 → 8 | Show it stays sharp on long inputs (for example a goal with many linked issues) |
+| Skills and MCP (15) | 4 → 12 | Both exist (Skill, MCP server, least-privilege Postgres MCP); show them working in the demo |
+| Agent design (10) | 3 → 6 | **No plan → call tool → observe loop in the app**: the self-appraisal is one structured model call. Needed: an agent that calls tools, handles tool errors and saves only drafts |
+| Grounding and RAG (10) | 4 → 8 | "Says it doesn't know when retrieval misses": Ask the guide labels general knowledge but never says plainly "this is not in the library" |
+| Evals and tracing (15) | 4 → 12 | An LLM-judge run (`evals/judge.py` exists, unused), a live run on the real model, golden cases for the 21 December Learning guide tools |
+| Security and guardrails (15) | 5 → 15 | Met: planted injection blocked, output filter, five entry points covered |
+| Deployment and handover (5) | 3 → 3 | Docker one-command start **never tested** (Docker is not installed on the build laptop); **owner name blank** in the AI inventory card |
+| Bonus (+5) | 0 | Claude API and a local model switchable by configuration. Not claimed (team decision, 19 December 2026) |
+| **Total** | **≈ 76 / 100** | |
+
+**Gate risk:** the demo AI runs on the offline stand-in, while the brief requires an app on the Claude API or a local model. The hackathon key fixes this ([section 13](#13-switching-to-the-real-claude-model-new-api-key)).
+
+### 16.2 Must do before the demo (16:00, 22 December 2026)
+
+| # | Item | Criterion | Suggested role |
+|---|---|---|---|
+| 1 | Switch to the real Claude model with the hackathon key; smoke-test every AI flow live (the stand-in's answers are simple, so check the real output) | Gate; all AI criteria | Context and Evals |
+| 2 | Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`) | Productivity (20); demo "Problem" segment | Product and Safety |
+| 3 | Name the owner in `docs/AI_INVENTORY.md` | Deployment; demo "Next" segment | Product and Safety |
+| 4 | Test `docker compose up --build` on a laptop with Docker | Deployment | Builder |
+| 5 | Live eval with the real model and the LLM judge; golden cases for study notes, flashcards, practice feedback, next steps and search keywords | Evals (15) | Context and Evals |
+| 6 | Rehearse the demo against blueprint section 16; restore CONN-115 (linked and reopened) before the run | Demo | Everyone |
+| 7 | Confirm with the organizers: the private personal GitHub repo, evals based on answers recorded in Claude Code, the code-freeze time | Gates | Product and Safety |
+
+### 16.3 Points to gain if time allows
+
+| Item | Criterion | Suggested role |
+|---|---|---|
+| Agent loop for the self-appraisal: plan, call the BeOnTrack tools (goals, evidence, Jira candidates), observe, handle tool errors, save a draft only | Agent design (10) | Builder |
+| Ask the guide: answer "this is not in the learning library" when retrieval misses, instead of only labelling general knowledge | Grounding (10) | Context and Evals |
+| Long-input check: a goal with many linked issues stays within limits and keeps citations right | Context (10) | Context and Evals |
+| Show the MCP server and Skill working in the demo ("Under the hood") | Skills and MCP (15) | Builder |
+| Optional: a tracing dashboard (the brief's kit suggests Langfuse or Arize Phoenix); today traces are a metadata-only JSON log | Evals and tracing | Context and Evals |
+
+### 16.4 Gaps against the blueprint and mockups
+
+| Item | Blueprint | Status |
+|---|---|---|
+| Quarterly / annual cycle selector | P0 | The annual cycle (FY-2026) is seeded, but there is **no selector** in the app |
+| Manager review workspace | Mockup | Built: AI brief, feedback, Request clarification, Save draft, Submit. **Missing:** claims and sources side by side, manager observations, the **optional manager-entered rating** (no field) |
+| Jira Evidence Mapper (AI) | Section 10 | Goal suggestions use fixed rules (keywords; Bugs and Stories → Customer Success); **no AI evidence summary** |
+| AI goal drafting (AP-01 to AP-04) | Evals | Not built; those cases are checked by hand |
+| Duplicate evidence (AP-08) | Evals | The same issue cannot be linked twice to the same goal (409); not automated as an eval |
+| Annual summary consolidation, process-insight card, simple cycle template settings, manager team dashboard polish | P1 | Not built |
+| Cycle template editor, rating-scale settings, exports other than the organisation CSV | Not in the 6-hour build | Not built (as planned) |
+| Email reminders | Designed | Off |
+| Phone layout, employee acknowledgement, department-level aggregates | P1 / if time | **Done** |
+
+### 16.5 Other known gaps
+
+- **Live model behaviour is not exercised by the replay evals** (structured-output enforcement, refusal fallback, rate limits, latency).
 - **Org import "rejoin" rule** (removed in BeOnTrack but active in the HR file → comes back with their records) was chosen by the developer; the team owner has not confirmed it.
 - **Jira comment authorship** for candidate discovery is matched in the adapter, because JQL has no comment-author field; this is unverified against real Jira Cloud.
-- **Email reminders** are designed but off.
 - **Not an approved HR system:** a hackathon prototype. Legal, HR, security and data-protection review is needed before any real use (see "To confirm before any real use" in the security note).

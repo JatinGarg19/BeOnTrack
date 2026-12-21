@@ -1,0 +1,1 @@
+{"descriptions":[{"ref":"jira:CONN-165","text":"I wrote the first version of the migration script for connector config schema v2 and am testing it on two sample configs. The work is still in progress."}]}
