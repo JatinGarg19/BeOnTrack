@@ -12,7 +12,7 @@ from .ai import guide
 from .ai.guards import check_input
 from .ai.provider import Provider
 from .goal_types import NOT_AGREED
-from .models import Goal, LearningPlan, LearningQuiz
+from .models import Goal, LearningCards, LearningPlan, LearningPractice, LearningQuiz
 from .security import Caller, own_goal
 
 PLAN_PASSAGES, ANSWER_PASSAGES, QUIZ_PASSAGES = 6, 4, 5
@@ -20,6 +20,42 @@ PLAN_PASSAGES, ANSWER_PASSAGES, QUIZ_PASSAGES = 6, 4, 5
 
 def _passages(query: str, k: int) -> list[dict]:
     return [{"id": c.id, "title": c.doc_title, "section": c.section, "text": c.text} for c, _ in library.search(query, k)]
+
+
+def retrieve(query: str, k: int, provider: Provider | None = None) -> tuple[list[dict], dict]:
+    """Library search for the app. When the plain search finds fewer than 2 sections, the AI rewrites the question into search
+    keywords (synonyms included) and a second search runs; results are merged, best match first. Returns the passages to send
+    to the model and a record of the retrieval for the Sources panel."""
+    hits = {c.id: (c, score) for c, score in library.search(query, k)}
+    added: list[str] = []
+    if provider is not None and len(hits) < 2:
+        try:
+            added = guide.expand_query(provider, query)
+        except guide.GuideFailed:
+            added = []
+        if added:
+            for c, score in library.search(" ".join(added), k):
+                if c.id not in hits or score > hits[c.id][1]:
+                    hits[c.id] = (c, score)
+    ranked = sorted(hits.values(), key=lambda x: -x[1])[:k]
+    passages = [{"id": c.id, "title": c.doc_title, "section": c.section, "text": c.text} for c, _ in ranked]
+    info = {"query": query[:300], "added_terms": added,
+            "retrieved": [{"id": c.id, "doc": c.doc, "doc_title": c.doc_title, "section": c.section, "score": round(score, 2)} for c, score in ranked]}
+    return passages, info
+
+
+def _with_used(info: dict, cited: set[str]) -> dict:
+    """Marks which retrieved sections the AI actually cited."""
+    return {**info, "retrieved": [{**r, "used": r["id"] in cited} for r in info["retrieved"]], "used": len(cited & {r["id"] for r in info["retrieved"]})}
+
+
+def _topic(db: Session, caller: Caller, goal_id: int | None, topic: str | None) -> tuple[str, str, int | None]:
+    """(topic text, search query, goal id) for a tool called on one of the caller's goals or on a free-text topic."""
+    if goal_id is not None:
+        g = own_goal(db, caller, goal_id)
+        return g.title, _goal_query(g), g.id
+    t = check_input(topic or "")
+    return t, t, None
 
 
 def source_info(chunk_id: str) -> dict:
@@ -52,7 +88,7 @@ def overview(db: Session, caller: Caller) -> dict:
 
 def make_plan(db: Session, caller: Caller, goal_id: int, provider: Provider) -> dict:
     g = own_goal(db, caller, goal_id)
-    passages = _passages(_goal_query(g), PLAN_PASSAGES)
+    passages, info = retrieve(_goal_query(g), PLAN_PASSAGES, provider)
     try:
         result = guide.plan(provider, g.title, passages)
     except guide.GuideFailed as e:
@@ -63,7 +99,8 @@ def make_plan(db: Session, caller: Caller, goal_id: int, provider: Provider) -> 
     audit.record(db, caller.id, "learning.plan", "goal", g.id, provider=provider.name, steps=len(p.steps),
                  library_steps=sum(1 for s in p.steps if s["basis"] == "library"))
     db.commit()
-    return {**_plan_out(p), "note": result["note"], "passages_found": len(passages)}
+    cited = {x for st in p.steps for x in st["sources"]}
+    return {**_plan_out(p), "note": result["note"], "passages_found": len(passages), "retrieval": _with_used(info, cited)}
 
 
 def _own_plan(db: Session, caller: Caller, plan_id: int) -> LearningPlan:
@@ -120,7 +157,7 @@ def confirm_evidence(db: Session, caller: Caller, plan_id: int, week: int, descr
 
 def ask(db: Session, caller: Caller, question: str, provider: Provider) -> dict:
     question = check_input(question)
-    passages = _passages(question, ANSWER_PASSAGES)
+    passages, info = retrieve(question, ANSWER_PASSAGES, provider)
     try:
         result = guide.answer(provider, question, passages)
     except guide.GuideFailed as e:
@@ -129,7 +166,8 @@ def ask(db: Session, caller: Caller, question: str, provider: Provider) -> dict:
                  passages=len(passages))  # the question itself is not logged
     db.commit()
     return {"parts": [{**pt, "sources": [source_info(x) for x in pt["sources"]]} for pt in result["parts"]],
-            "in_library": result["in_library"], "passages_found": len(passages)}
+            "in_library": result["in_library"], "passages_found": len(passages),
+            "retrieval": _with_used(info, {x for pt in result["parts"] for x in pt["sources"]})}
 
 
 def quiz_passages(query: str) -> list[dict]:
@@ -162,7 +200,10 @@ def make_quiz(db: Session, caller: Caller, goal_id: int | None, topic: str | Non
     db.flush()
     audit.record(db, caller.id, "learning.quiz", "learning_quiz", q.id, provider=provider.name, questions=len(qs))
     db.commit()
-    return {"id": q.id, "topic": q.topic, "questions": [{"question": x["question"], "options": x["options"]} for x in qs]}  # no answers
+    info = {"query": query[:300], "added_terms": [], "retrieved": [{"id": p["id"], "doc": p["id"].split("#")[0], "doc_title": p["title"],
+                                                                     "section": p["section"], "score": None} for p in passages]}
+    return {"id": q.id, "topic": q.topic, "questions": [{"question": x["question"], "options": x["options"]} for x in qs],  # no answers
+            "retrieval": _with_used(info, {x["source"] for x in qs})}
 
 
 def submit_quiz(db: Session, caller: Caller, quiz_id: int, answers: list[int]) -> dict:
@@ -189,3 +230,164 @@ def library_doc(slug: str) -> dict:
     if not d:
         raise HTTPException(404, "Not found")
     return d
+
+
+# ---------------- study notes, flashcards, practice, weak areas ----------------
+
+NOTES_PASSAGES, CARD_PASSAGES, PRACTICE_PASSAGES = 6, 6, 5
+MAX_ATTEMPT = 6000
+
+
+def _fail(e: Exception):
+    raise HTTPException(503, f"The learning guide is unavailable: {e} Try again later.")
+
+
+def make_notes(db: Session, caller: Caller, goal_id: int | None, topic: str | None, provider: Provider) -> dict:
+    topic, query, gid = _topic(db, caller, goal_id, topic)
+    passages, info = retrieve(query, NOTES_PASSAGES, provider)
+    try:
+        n = guide.notes(provider, topic, passages)
+    except guide.GuideFailed as e:
+        _fail(e)
+    cited = {x for sec in ("key_points", "worked_example", "common_mistakes") for it in n[sec] for x in it["sources"]}
+    audit.record(db, caller.id, "learning.notes", "goal" if gid else "user", gid or caller.id, provider=provider.name, cited=len(cited))
+    db.commit()
+    out = {k: [{**it, "sources": [source_info(x) for x in it["sources"]]} for it in n[k]] for k in ("key_points", "worked_example", "common_mistakes")}
+    return {"topic": topic, **out, "check_questions": n["check_questions"], "retrieval": _with_used(info, cited)}
+
+
+def _cards_out(c: LearningCards) -> dict:
+    return {"id": c.id, "topic": c.topic, "goal_id": c.goal_id, "created_at": c.created_at.isoformat(),
+            "cards": [{**x, "source": source_info(x["source"])} for x in c.cards],
+            "counts": {k: sum(x["status"] == k for x in c.cards) for k in ("new", "knew", "review")}}
+
+
+def make_cards(db: Session, caller: Caller, goal_id: int | None, topic: str | None, provider: Provider) -> dict:
+    topic, query, gid = _topic(db, caller, goal_id, topic)
+    passages, info = retrieve(query, CARD_PASSAGES, provider)
+    if len(passages) < 2:
+        raise HTTPException(422, "The library has too little material on this topic for flashcards. Try study notes or ask the guide.")
+    try:
+        cards = guide.flashcards(provider, topic, passages)
+    except guide.GuideFailed as e:
+        _fail(e)
+    c = LearningCards(owner_id=caller.id, goal_id=gid, topic=topic[:200], cards=cards)
+    db.add(c)
+    db.flush()
+    audit.record(db, caller.id, "learning.cards", "learning_cards", c.id, provider=provider.name, cards=len(cards))
+    db.commit()
+    return {**_cards_out(c), "retrieval": _with_used(info, {x["source"] for x in cards})}
+
+
+def latest_cards(db: Session, caller: Caller, goal_id: int) -> dict | None:
+    own_goal(db, caller, goal_id)
+    c = db.scalar(select(LearningCards).where(LearningCards.owner_id == caller.id, LearningCards.goal_id == goal_id).order_by(LearningCards.id.desc()))
+    return _cards_out(c) if c else None
+
+
+def mark_card(db: Session, caller: Caller, cards_id: int, index: int, status: str) -> dict:
+    c = db.get(LearningCards, cards_id)
+    if not c or c.owner_id != caller.id:
+        raise HTTPException(404, "Not found")
+    if status not in ("knew", "review", "new") or not 0 <= index < len(c.cards):
+        raise HTTPException(422, "status must be knew, review or new, for a card in the set")
+    cards = [dict(x) for x in c.cards]
+    cards[index]["status"] = status
+    c.cards = cards
+    db.commit()
+    return _cards_out(c)
+
+
+def _practice_out(p: LearningPractice) -> dict:
+    fb = p.feedback
+    if fb:
+        fb = {**fb, **{k: [{**it, "sources": [source_info(x) for x in it["sources"]]} for it in fb[k]] for k in ("strengths", "improvements")}}
+    return {"id": p.id, "topic": p.topic, "goal_id": p.goal_id, "task": {**p.task, "sources": [source_info(x) for x in p.task["sources"]]},
+            "attempt": p.attempt, "feedback": fb, "created_at": p.created_at.isoformat()}
+
+
+def make_practice(db: Session, caller: Caller, goal_id: int | None, topic: str | None, provider: Provider) -> dict:
+    topic, query, gid = _topic(db, caller, goal_id, topic)
+    passages, info = retrieve(query, PRACTICE_PASSAGES, provider)
+    try:
+        task = guide.practice(provider, topic, passages)
+    except guide.GuideFailed as e:
+        _fail(e)
+    p = LearningPractice(owner_id=caller.id, goal_id=gid, topic=topic[:200], task=task)
+    db.add(p)
+    db.flush()
+    audit.record(db, caller.id, "learning.practice", "learning_practice", p.id, provider=provider.name)
+    db.commit()
+    return {**_practice_out(p), "retrieval": _with_used(info, set(task["sources"]))}
+
+
+def latest_practice(db: Session, caller: Caller, goal_id: int) -> dict | None:
+    own_goal(db, caller, goal_id)
+    p = db.scalar(select(LearningPractice).where(LearningPractice.owner_id == caller.id, LearningPractice.goal_id == goal_id)
+                  .order_by(LearningPractice.id.desc()))
+    return _practice_out(p) if p else None
+
+
+def review_attempt(db: Session, caller: Caller, practice_id: int, attempt: str, provider: Provider) -> dict:
+    p = db.get(LearningPractice, practice_id)
+    if not p or p.owner_id != caller.id:
+        raise HTTPException(404, "Not found")
+    attempt = (attempt or "").strip()
+    if not attempt:
+        raise HTTPException(422, "Paste your attempt first")
+    if len(attempt) > MAX_ATTEMPT:
+        raise HTTPException(422, f"Keep the attempt under {MAX_ATTEMPT} characters")
+    if guide.looks_secret(attempt):
+        raise HTTPException(422, "Your attempt looks like it contains a password or key. Remove it (use an environment variable) and try again.")
+    ids = list(p.task.get("sources") or [])
+    passages = [{"id": c.id, "title": c.doc_title, "section": c.section, "text": c.text} for c in (library.get(x) for x in ids) if c]
+    if len(passages) < 2:
+        passages, _ = retrieve(p.topic + " " + p.task["task"], PRACTICE_PASSAGES, None)
+    try:
+        fb = guide.feedback(provider, p.task, attempt, passages)
+    except guide.GuideFailed as e:
+        _fail(e)
+    p.attempt, p.feedback = attempt, fb
+    audit.record(db, caller.id, "learning.practice_feedback", "learning_practice", p.id, provider=provider.name)  # attempt text not logged
+    db.commit()
+    return _practice_out(p)
+
+
+def weak_areas(db: Session, caller: Caller, goal_id: int, provider: Provider) -> dict:
+    """Library sections the learner missed in quizzes or marked "review again", worst first, with 1 to 3 next steps."""
+    own_goal(db, caller, goal_id)
+    stats: dict[str, dict] = {}
+
+    def bump(src: str, missed: bool, where: str):
+        s = stats.setdefault(src, {"id": src, "seen": 0, "missed": 0, "from": set()})
+        s["seen"] += 1
+        s["missed"] += int(missed)
+        if missed:
+            s["from"].add(where)
+
+    for q in db.scalars(select(LearningQuiz).where(LearningQuiz.owner_id == caller.id, LearningQuiz.goal_id == goal_id,
+                                                   LearningQuiz.answers.is_not(None))):
+        for x, a in zip(q.questions, q.answers or []):
+            bump(x["source"], a != x["answer_index"], "quiz")
+    for c in db.scalars(select(LearningCards).where(LearningCards.owner_id == caller.id, LearningCards.goal_id == goal_id)):
+        for x in c.cards:
+            if x["status"] in ("knew", "review"):
+                bump(x["source"], x["status"] == "review", "flashcards")
+    weak = sorted((s for s in stats.values() if s["missed"]), key=lambda s: (-s["missed"] / s["seen"], -s["missed"]))[:5]
+    sections = [{**source_info(s["id"]), "seen": s["seen"], "missed": s["missed"], "from": sorted(s["from"])} for s in weak]
+    if not stats:
+        return {"sections": [], "next_steps": [], "source": "rules", "checked": 0,
+                "note": "Take a quiz or mark some flashcards first; weak areas come from your results."}
+    if not sections:
+        return {"sections": [], "next_steps": [], "source": "rules", "checked": len(stats),
+                "note": "No weak areas: you got everything right so far. Try a practice task next."}
+    passages = [{"id": c.id, "title": c.doc_title, "section": c.section, "text": c.text} for c in (library.get(s["id"]) for s in sections) if c]
+    view = [{"id": s["id"], "section": s["section"], "doc": s["doc_title"], "missed": s["missed"], "seen": s["seen"]} for s in sections]
+    try:
+        steps, source = guide.next_steps(provider, view, passages), "ai"
+    except guide.GuideFailed:
+        steps = [{"text": f"Re-read '{s['section']}' in {s['doc_title']}, then retake the quiz.", "sources": [s["id"]], "basis": "library"}
+                 for s in sections[:3]]
+        source = "rules"
+    return {"sections": sections, "checked": len(stats), "source": source, "note": None,
+            "next_steps": [{**st, "sources": [source_info(x) for x in st["sources"]]} for st in steps]}

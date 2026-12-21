@@ -228,3 +228,27 @@ class Reminder(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime)
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class LearningCards(Base):
+    """A flashcard set. Each card keeps the learner's own mark: new, knew or review."""
+    __tablename__ = "learning_cards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    goal_id: Mapped[int | None] = mapped_column(ForeignKey("goals.id"))
+    topic: Mapped[str] = mapped_column(String(200))
+    cards: Mapped[list] = mapped_column(JSON, default=list)  # [{front, back, source, status}]
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class LearningPractice(Base):
+    """A practice task, the learner's latest attempt and the AI's learning feedback (never a score)."""
+    __tablename__ = "learning_practice"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    goal_id: Mapped[int | None] = mapped_column(ForeignKey("goals.id"))
+    topic: Mapped[str] = mapped_column(String(200))
+    task: Mapped[dict] = mapped_column(JSON)
+    attempt: Mapped[str | None] = mapped_column(Text)
+    feedback: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

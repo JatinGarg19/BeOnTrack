@@ -110,7 +110,8 @@ class FakeProvider:
     def complete_json(self, system: str, user: str, schema: dict, context: dict | None = None) -> dict:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
-                        ("picks", _fake_rank), ("first", _fake_summary)):
+                        ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
+                        ("task", _fake_practice), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -203,6 +204,78 @@ def _fake_summary(ctx: dict) -> dict:
         groups.setdefault(r["topic_label"], []).append(r["reminder_id"])
     return {"first": [{"reminder_ids": ids, "action": f"{label}." if len(ids) == 1 else f"{label} ({len(ids)} reminders)."}
                       for label, ids in list(groups.items())[:3]]}
+
+
+def _sentences(text: str) -> list[str]:
+    return [x.strip().rstrip(".") + "." for x in text.split(". ") if x.strip()]
+
+
+def _fake_notes(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    if not ps:
+        return {"key_points": [{"text": "The library has no material on this topic yet.", "sources": []},
+                               {"text": "Start with the official documentation and one small exercise.", "sources": []}],
+                "worked_example": [], "common_mistakes": [], "check_questions": ["What would you try first?"]}
+    kp = [{"text": _sentences(p["text"])[0], "sources": [p["id"]]} for p in ps[:4]]
+    first = ps[0]
+    ex = _sentences(first["text"])[1:2] or _sentences(first["text"])[:1]
+    return {"key_points": kp, "worked_example": [{"text": f"Example: {ex[0]}", "sources": [first["id"]]}],
+            "common_mistakes": [{"text": f"Skipping '{p['section']}' before you start.", "sources": [p["id"]]} for p in ps[1:3]],
+            "check_questions": [f"What does '{p['section']}' recommend?" for p in ps[:2]]}
+
+
+def _fake_cards(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    cards = [{"front": f"What is the main idea of '{p['section']}'?", "back": _sentences(p["text"])[0], "source": p["id"]} for p in ps[:8]]
+    for p in ps:
+        if len(cards) >= 6:
+            break
+        more = _sentences(p["text"])[1:2]
+        if more:
+            cards.append({"front": f"In '{p['section']}', what else matters?", "back": more[0], "source": p["id"]})
+    return {"cards": cards}
+
+
+def _fake_practice(ctx: dict) -> dict:
+    ps = ctx.get("passages", [])
+    sec = ps[0]["section"] if ps else ctx.get("request", "the topic").removeprefix("Topic: ")
+    return {"task": f"Apply '{sec}' to a small made-up example and write down what you did.",
+            "instructions": ["Read the cited section.", "Create a small sample with made-up data.", "Apply the idea and note the result."],
+            "success_criteria": ["The example follows the section's main advice.", "No real passwords, keys or customer data are used."],
+            "sources": [p["id"] for p in ps[:2]]}
+
+
+def _fake_feedback(ctx: dict) -> dict:
+    ps, task, attempt = ctx.get("passages", []), ctx.get("task", {}), ctx.get("attempt", "")
+    met = "partly" if len(attempt.split()) >= 8 else "no"
+    src = [ps[0]["id"]] if ps else []
+    return {"criteria": [{"criterion": c, "met": met, "note": "Covered in part; add one more concrete detail." if met == "partly"
+                          else "Not covered in the attempt."} for c in task.get("success_criteria", [])],
+            "strengths": [{"text": "You worked on the task with your own example.", "sources": []}] if met == "partly" else [],
+            "improvements": [{"text": f"Compare your attempt with '{ps[0]['section']}' and add what is missing." if ps
+                              else "Add a concrete example.", "sources": src}]}
+
+
+_SYNONYMS = {"exception": ["error", "errors", "handling"], "exceptions": ["error", "errors", "handling"], "bug": ["error"],
+             "crash": ["error", "exit"], "logs": ["logging"], "log": ["logging"], "secret": ["password", "environment"],
+             "secrets": ["password", "environment"], "credentials": ["secrets", "password"], "query": ["jql", "search"],
+             "rule": ["rules", "conditions"], "rules": ["conditions", "actions"], "script": ["automation", "scripts"],
+             "version": ["git", "commit"], "retry": ["retries", "network"], "rerun": ["idempotent", "twice"]}
+
+
+def _fake_keywords(ctx: dict) -> dict:
+    import re as _re
+    words = [w for w in _re.findall(r"[a-z0-9]+", ctx.get("request", "").lower()) if len(w) > 3]
+    out = []
+    for w in words:
+        for k in [w, *_SYNONYMS.get(w, [])]:
+            if k not in out:
+                out.append(k)
+    return {"keywords": out[:8] or ["learning"]}
+
+
+def _fake_next(ctx: dict) -> dict:
+    return {"next_steps": [{"text": f"Re-read '{w['section']}' and retake the quiz.", "sources": [w["id"]]} for w in ctx.get("weak", [])[:3]]}
 
 
 def get_provider() -> Provider:

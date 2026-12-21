@@ -419,6 +419,59 @@ def learning_quiz_answers(quiz_id: int, body: QuizAnswersIn, caller: Caller = De
     return learning.submit_quiz(db, caller, quiz_id, body.answers)
 
 
+class ToolIn(BaseModel):
+    goal_id: int | None = None
+    topic: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/learning/notes")
+def learning_notes(body: ToolIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.make_notes(db, caller, body.goal_id, body.topic, get_provider())
+
+
+@router.post("/learning/flashcards")
+def learning_cards(body: ToolIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.make_cards(db, caller, body.goal_id, body.topic, get_provider())
+
+
+@router.get("/learning/goals/{goal_id}/flashcards")
+def learning_cards_latest(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"set": learning.latest_cards(db, caller, goal_id)}
+
+
+class CardMarkIn(BaseModel):
+    status: str = Field(max_length=10)
+
+
+@router.put("/learning/flashcards/{cards_id}/cards/{index}")
+def learning_card_mark(cards_id: int, index: int, body: CardMarkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.mark_card(db, caller, cards_id, index, body.status)
+
+
+@router.post("/learning/practice")
+def learning_practice(body: ToolIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.make_practice(db, caller, body.goal_id, body.topic, get_provider())
+
+
+@router.get("/learning/goals/{goal_id}/practice")
+def learning_practice_latest(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"practice": learning.latest_practice(db, caller, goal_id)}
+
+
+class AttemptIn(BaseModel):
+    attempt: str = Field(max_length=8000)
+
+
+@router.post("/learning/practice/{practice_id}/attempt")
+def learning_practice_attempt(practice_id: int, body: AttemptIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.review_attempt(db, caller, practice_id, body.attempt, get_provider())
+
+
+@router.get("/learning/goals/{goal_id}/weak-areas")
+def learning_weak_areas(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return learning.weak_areas(db, caller, goal_id, get_provider())
+
+
 # ---------------- reminders ----------------
 
 @router.get("/reminders")

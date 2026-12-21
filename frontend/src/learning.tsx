@@ -1,17 +1,29 @@
 // Learning guide: plans, questions and quizzes for the user's own goals, answered from the learning library with citations.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import { TYPE_KEY } from "./employee";
 import { PageHead, useLoad } from "./ui";
 
 type Source = { id: string; doc: string | null; doc_title: string; section: string };
+type Retrieval = { query: string; added_terms: string[]; used: number;
+  retrieved: { id: string; doc: string; doc_title: string; section: string; score: number | null; used: boolean }[] };
+type Item = { text: string; sources: Source[]; basis: "library" | "general" };
+type Notes = { topic: string; key_points: Item[]; worked_example: Item[]; common_mistakes: Item[]; check_questions: string[]; retrieval: Retrieval };
+type Card = { front: string; back: string; source: Source; status: "new" | "knew" | "review" };
+type CardSet = { id: number; topic: string; cards: Card[]; counts: Record<Card["status"], number>; retrieval?: Retrieval };
+type Practice = { id: number; topic: string; task: { task: string; instructions: string[]; success_criteria: string[]; sources: Source[] };
+  attempt: string | null; feedback: { criteria: { criterion: string; met: "yes" | "partly" | "no"; note: string }[]; strengths: Item[]; improvements: Item[] } | null;
+  retrieval?: Retrieval };
+type Weak = { sections: (Source & { seen: number; missed: number; from: string[] })[]; next_steps: Item[]; source: "ai" | "rules"; checked: number; note: string | null };
 type Step = { week: number; title: string; activity: string; sources: Source[]; basis: "library" | "general"; done: boolean; evidence_id: number | null };
-type Plan = { id: number; goal_id: number; topic: string; provider: string; created_at: string; steps: Step[]; library_steps: number; general_steps: number; note?: string };
+type Plan = { id: number; goal_id: number; topic: string; provider: string; created_at: string; steps: Step[]; library_steps: number; general_steps: number; note?: string;
+  retrieval?: Retrieval };
 type LGoal = { goal_id: number; title: string; category: string; status: string; agreed: boolean; library_matches: Source[]; plan: Plan | null };
 type Doc = { slug: string; title: string; topics: string[]; level: string; sections: number };
 type Overview = { goals: LGoal[]; library: Doc[] };
-type Answer = { parts: { text: string; sources: Source[]; basis: "library" | "general" | "declined" }[]; in_library: boolean; passages_found: number };
-type Quiz = { id: number; topic: string; questions: { question: string; options: string[] }[] };
+type Answer = { parts: { text: string; sources: Source[]; basis: "library" | "general" | "declined" }[]; in_library: boolean; passages_found: number;
+  retrieval?: Retrieval };
+type Quiz = { id: number; topic: string; questions: { question: string; options: string[] }[]; retrieval?: Retrieval };
 type QuizResult = { id: number; score: number; of: number; results: { question: string; options: string[]; chosen: number; correct_index: number; correct: boolean; explanation: string; source: Source }[] };
 type FullDoc = { slug: string; title: string; topics: string[]; sections: { id: string; section: string; text: string }[] };
 
@@ -26,6 +38,177 @@ function Basis({ basis }: { basis: string }) {
   if (basis === "declined") return <span className="lg-basis dec">Declined</span>;
   return <span className="lg-basis gen" title="Not from the library: check it before relying on it">General knowledge · not from the library</span>;
 }
+
+/** What the search found for this answer, how well each section matched, and which ones the AI actually cited. */
+function SourcesPanel({ r, onOpen }: { r?: Retrieval; onOpen: (s: Source) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!r) return null;
+  const top = Math.max(1, ...r.retrieved.map((x) => x.score ?? 0));
+  return (
+    <div className="lg-srcpanel">
+      <button className="linkbtn small" onClick={() => setOpen(!open)}>{open ? "▾" : "▸"} Sources: {r.retrieved.length} found in the library, {r.used} used
+        {r.added_terms.length > 0 && <> · AI search terms: {r.added_terms.join(", ")}</>}</button>
+      {open && (
+        <ul>
+          {r.retrieved.length === 0 && <li className="muted small">Nothing in the library matched, so any content is general knowledge.</li>}
+          {r.retrieved.map((x) => (
+            <li key={x.id}>
+              <button className="lg-src" onClick={() => onOpen({ id: x.id, doc: x.doc, doc_title: x.doc_title, section: x.section })}>▤ {x.doc_title} · {x.section}</button>
+              {x.score != null && <span className="lg-score-bar" title={`Match score ${x.score}`}><i style={{ width: `${Math.round(100 * x.score / top)}%` }} /></span>}
+              {x.used ? <span className="lg-used">cited</span> : <span className="muted small">not cited</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ItemList({ items, onOpen }: { items: Item[]; onOpen: (s: Source) => void }) {
+  return <ul className="lg-items">{items.map((it, i) => (
+    <li key={i}><p>{it.text}</p><div className="row"><Basis basis={it.basis} /><Sources sources={it.sources} onOpen={onOpen} /></div></li>))}</ul>;
+}
+
+function useTool<T>(): [T | null, (t: T | null) => void, boolean, string | null, (f: () => Promise<T>) => Promise<void>] {
+  const [data, setData] = useState<T | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (f: () => Promise<T>) => {
+    setBusy(true); setErr(null);
+    try { setData(await f()); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return [data, setData, busy, err, run];
+}
+
+function NotesTool({ goal, onOpen }: { goal: LGoal; onOpen: (s: Source) => void }) {
+  const [n, , busy, err, run] = useTool<Notes>();
+  return (
+    <div>
+      <div className="row"><span className="muted small">Short study notes on this goal: key points, a worked example and common mistakes, each with its source.</span>
+        <button className="right" onClick={() => run(() => api.post<Notes>("/learning/notes", { goal_id: goal.goal_id }))} disabled={busy}>
+          {busy ? "Writing…" : n ? "✦ Refresh notes" : "✦ Make study notes"}</button></div>
+      {err && <p className="error">{err}</p>}
+      {n && (
+        <div className="lg-notes">
+          <h3>Key points</h3><ItemList items={n.key_points} onOpen={onOpen} />
+          {n.worked_example.length > 0 && <><h3>Worked example</h3><ItemList items={n.worked_example} onOpen={onOpen} /></>}
+          {n.common_mistakes.length > 0 && <><h3>Common mistakes</h3><ItemList items={n.common_mistakes} onOpen={onOpen} /></>}
+          {n.check_questions.length > 0 && <><h3>Check yourself</h3><ul>{n.check_questions.map((q) => <li key={q}>{q}</li>)}</ul></>}
+          <SourcesPanel r={n.retrieval} onOpen={onOpen} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CardsTool({ goal, onOpen }: { goal: LGoal; onOpen: (s: Source) => void }) {
+  const [set, setSet, busy, err, run] = useTool<CardSet>();
+  const [i, setI] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  useEffect(() => { api.get<{ set: CardSet | null }>(`/learning/goals/${goal.goal_id}/flashcards`).then((r) => setSet(r.set)).catch(() => undefined); }, [goal.goal_id]);
+  const make = () => run(() => api.post<CardSet>("/learning/flashcards", { goal_id: goal.goal_id })).then(() => { setI(0); setFlipped(false); });
+  const mark = async (status: "knew" | "review") => {
+    if (!set) return;
+    const r = await api.put<CardSet>(`/learning/flashcards/${set.id}/cards/${i}`, { status });
+    setSet({ ...r, retrieval: set.retrieval }); setFlipped(false); setI((i + 1) % r.cards.length);
+  };
+  const card = set?.cards[i];
+  return (
+    <div>
+      <div className="row"><span className="muted small">Flip each card, then mark it. Cards you mark "review again" show up in Weak areas.</span>
+        <button className="right" onClick={make} disabled={busy}>{busy ? "Writing…" : set ? "✦ New cards" : "✦ Make flashcards"}</button></div>
+      {err && <p className="error">{err}</p>}
+      {set && card && (
+        <>
+          <div className="lg-counts"><span>Card {i + 1} of {set.cards.length}</span><span className="ok">{set.counts.knew} knew it</span>
+            <span className="rev">{set.counts.review} review again</span><span>{set.counts.new} not marked</span></div>
+          <div className={`lg-card ${flipped ? "flipped" : ""}`} onClick={() => setFlipped(!flipped)} role="button" tabIndex={0}
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setFlipped(!flipped)}>
+            {!flipped ? <><span className="muted small">Question</span><b>{card.front}</b><span className="muted small">Click to show the answer</span></>
+              : <><span className="muted small">Answer</span><p>{card.back}</p><Sources sources={[card.source]} onOpen={onOpen} /></>}
+          </div>
+          <div className="row lg-cardbtns">
+            <button onClick={() => { setFlipped(false); setI((i - 1 + set.cards.length) % set.cards.length); }}>← Previous</button>
+            <button className="primary" onClick={() => mark("knew")} disabled={!flipped}>✓ Knew it</button>
+            <button className="rev" onClick={() => mark("review")} disabled={!flipped}>↻ Review again</button>
+            <button onClick={() => { setFlipped(false); setI((i + 1) % set.cards.length); }}>Next →</button>
+          </div>
+          <SourcesPanel r={set.retrieval} onOpen={onOpen} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const MET = { yes: "Met", partly: "Partly", no: "Not yet" } as const;
+
+function PracticeTool({ goal, onOpen }: { goal: LGoal; onOpen: (s: Source) => void }) {
+  const [p, setP, busy, err, run] = useTool<Practice>();
+  const [attempt, setAttempt] = useState("");
+  useEffect(() => {
+    api.get<{ practice: Practice | null }>(`/learning/goals/${goal.goal_id}/practice`).then((r) => { setP(r.practice); setAttempt(r.practice?.attempt ?? ""); }).catch(() => undefined);
+  }, [goal.goal_id]);
+  const make = () => run(() => api.post<Practice>("/learning/practice", { goal_id: goal.goal_id })).then(() => setAttempt(""));
+  const review = () => p && run(() => api.post<Practice>(`/learning/practice/${p.id}/attempt`, { attempt }).then((r) => ({ ...r, retrieval: p.retrieval })));
+  return (
+    <div>
+      <div className="row"><span className="muted small">A small hands-on task. Paste your attempt to get feedback based on the library.</span>
+        <button className="right" onClick={make} disabled={busy}>{busy && !p ? "Writing…" : p ? "✦ New task" : "✦ Give me a practice task"}</button></div>
+      {err && <p className="error">{err}</p>}
+      {p && (
+        <div className="lg-practice">
+          <p className="lg-task"><b>{p.task.task}</b></p>
+          <ol>{p.task.instructions.map((x) => <li key={x}>{x}</li>)}</ol>
+          <p className="small"><b>A good result:</b></p>
+          <ul>{p.task.success_criteria.map((x) => <li key={x} className="small">{x}</li>)}</ul>
+          <Sources sources={p.task.sources} onOpen={onOpen} />
+          <label className="small"><b>Your attempt</b> (code, steps or notes; up to 6,000 characters; never paste real passwords or keys)
+            <textarea className="lg-full lg-attempt" value={attempt} onChange={(e) => setAttempt(e.target.value)} rows={7} maxLength={6000} /></label>
+          <button className="primary" onClick={review} disabled={busy || !attempt.trim()}>{busy ? "Reviewing…" : "✦ Get feedback"}</button>
+          {p.feedback && (
+            <div className="aibox lg-feedback">
+              <p className="muted small">Learning feedback only: no score, and it is not used in your appraisal.</p>
+              <table><tbody>{p.feedback.criteria.map((c) => (
+                <tr key={c.criterion}><td>{c.criterion}</td><td><span className={`lg-met ${c.met}`}>{MET[c.met]}</span></td><td className="small">{c.note}</td></tr>))}</tbody></table>
+              {p.feedback.strengths.length > 0 && <><h3>What works</h3><ItemList items={p.feedback.strengths} onOpen={onOpen} /></>}
+              {p.feedback.improvements.length > 0 && <><h3>To improve</h3><ItemList items={p.feedback.improvements} onOpen={onOpen} /></>}
+            </div>
+          )}
+          <SourcesPanel r={p.retrieval} onOpen={onOpen} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WeakTool({ goal, onOpen }: { goal: LGoal; onOpen: (s: Source) => void }) {
+  const [w, , busy, err, run] = useTool<Weak>();
+  const load = () => run(() => api.get<Weak>(`/learning/goals/${goal.goal_id}/weak-areas`));
+  useEffect(() => { load(); }, [goal.goal_id]);
+  return (
+    <div>
+      <div className="row"><span className="muted small">Sections you missed in quizzes or marked "review again" on flashcards, worst first.</span>
+        <button className="right" onClick={load} disabled={busy}>{busy ? "Checking…" : "↻ Refresh"}</button></div>
+      {err && <p className="error">{err}</p>}
+      {w && w.note && <p className="muted">{w.note}</p>}
+      {w && w.sections.length > 0 && (
+        <>
+          <table className="lg-weak"><thead><tr><th>Section</th><th>Missed</th><th>From</th></tr></thead><tbody>
+            {w.sections.map((x) => (
+              <tr key={x.id}><td><button className="lg-src" onClick={() => onOpen(x)}>▤ {x.doc_title} · {x.section}</button></td>
+                <td>{x.missed} of {x.seen}</td><td className="small">{x.from.join(", ")}</td></tr>))}
+          </tbody></table>
+          <h3>✦ Next steps {w.source === "ai" ? <span className="rm-tag ai">AI</span> : <span className="rm-tag rules">Fixed rules</span>}</h3>
+          <ItemList items={w.next_steps} onOpen={onOpen} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const TOOLS = [["plan", "Plan"], ["notes", "Study notes"], ["cards", "Flashcards"], ["quiz", "Quiz"], ["practice", "Practice"], ["weak", "Weak areas"]] as const;
+type Tool = (typeof TOOLS)[number][0];
 
 /** Opens one library document, scrolled to the cited section. */
 function DocDrawer({ slug, focus, onClose }: { slug: string; focus?: string; onClose: () => void }) {
@@ -90,6 +273,7 @@ function PlanCard({ plan, onChange, onOpen }: { plan: Plan; onChange: (p: Plan) 
         ))}
       </ol>
       {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
+      <SourcesPanel r={plan.retrieval} onOpen={onOpen} />
     </div>
   );
 }
@@ -125,6 +309,7 @@ function QuizCard({ goal, onOpen }: { goal: LGoal; onOpen: (s: Source) => void }
             </fieldset>
           ))}
           <button className="primary" disabled={picks.includes(-1)} onClick={submit}>Check my answers</button>
+          <SourcesPanel r={quiz.retrieval} onOpen={onOpen} />
         </>
       )}
       {result && (
@@ -154,6 +339,7 @@ export function LearningGuide() {
   const [asking, setAsking] = useState(false);
   const [open, setOpen] = useState<Source | null>(null);
   const [newGoal, setNewGoal] = useState("");
+  const [tool, setTool] = useState<Tool>("plan");
   const propose = async () => {
     if (!newGoal.trim()) return;
     setErr(null);
@@ -181,7 +367,7 @@ export function LearningGuide() {
   };
   return (
     <>
-      <PageHead title="Learning guide" sub="Plans, answers and quizzes for your own learning goals, from the learning library. Every answer shows its source." />
+      <PageHead title="Learning guide" sub="Plans, study notes, flashcards, quizzes and practice for your own learning goals, from the learning library. Every answer shows its sources." />
       <div className="grid two">
         <div>
           <section className="card">
@@ -206,13 +392,25 @@ export function LearningGuide() {
           </section>
           {goal && (
             <section className="card">
-              <div className="row"><h2>{goal.title}</h2>
-                <button className="primary right" onClick={makePlan} disabled={busy}>{busy ? "Planning…" : goal.plan ? "✦ New plan" : "✦ Make a learning plan"}</button></div>
-              {err && <p className="error">{err}</p>}
-              {goal.plan ? <PlanCard plan={goal.plan} onChange={setPlan} onOpen={setOpen} />
-                : <p className="muted">{goal.library_matches.length ? `The library has material for this goal: ${goal.library_matches.map((m) => m.section).join(", ")}.`
-                  : "The library has nothing on this goal yet. A plan will use general knowledge and say so."}</p>}
-              <QuizCard key={goal.goal_id} goal={goal} onOpen={setOpen} />
+              <h2>{goal.title}</h2>
+              <div className="seg lg-tools" role="tablist">
+                {TOOLS.map(([id, name]) => <button key={id} role="tab" aria-selected={tool === id} className={tool === id ? "on" : ""} onClick={() => setTool(id)}>{name}</button>)}
+              </div>
+              {tool === "plan" && (
+                <>
+                  <div className="row"><span className="muted small">A week-by-week plan for this goal, built from the library.</span>
+                    <button className="primary right" onClick={makePlan} disabled={busy}>{busy ? "Planning…" : goal.plan ? "✦ New plan" : "✦ Make a learning plan"}</button></div>
+                  {err && <p className="error">{err}</p>}
+                  {goal.plan ? <PlanCard plan={goal.plan} onChange={setPlan} onOpen={setOpen} />
+                    : <p className="muted">{goal.library_matches.length ? `The library has material for this goal: ${goal.library_matches.map((m) => m.section).join(", ")}.`
+                      : "The library has nothing on this goal yet. A plan will use general knowledge and say so."}</p>}
+                </>
+              )}
+              {tool === "notes" && <NotesTool key={goal.goal_id} goal={goal} onOpen={setOpen} />}
+              {tool === "cards" && <CardsTool key={goal.goal_id} goal={goal} onOpen={setOpen} />}
+              {tool === "quiz" && <QuizCard key={goal.goal_id} goal={goal} onOpen={setOpen} />}
+              {tool === "practice" && <PracticeTool key={goal.goal_id} goal={goal} onOpen={setOpen} />}
+              {tool === "weak" && <WeakTool key={goal.goal_id} goal={goal} onOpen={setOpen} />}
             </section>
           )}
         </div>
@@ -229,6 +427,7 @@ export function LearningGuide() {
                 {answer.parts.map((p, i) => (
                   <div key={i} className="lg-part"><p>{p.text}</p><div className="row"><Basis basis={p.basis} /><Sources sources={p.sources} onOpen={setOpen} /></div></div>
                 ))}
+                <SourcesPanel r={answer.retrieval} onOpen={setOpen} />
               </div>
             )}
           </section>

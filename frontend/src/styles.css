@@ -713,3 +713,28 @@ textarea { min-height: 72px; resize: vertical; }
 .os-group td { vertical-align: top; padding: 6px 8px; border-top: 1px solid #eef2f7; }
 .os-leave { color: #9a3d0c; font-size: 12.5px; }
 .os-count.rejoin { background: #f6f3ff; } .os-rejoin { color: #5b3fd1; margin-bottom: 2px; }
+
+/* ---------- Learning tools ---------- */
+.lg-tools { margin: 6px 0 12px; flex-wrap: wrap; }
+.lg-srcpanel { margin-top: 8px; border-top: 1px dashed #dde4ec; padding-top: 6px; }
+.lg-srcpanel ul { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.lg-srcpanel li { display: flex; align-items: center; gap: 8px; }
+.lg-score-bar { width: 70px; height: 6px; background: #eef2f7; border-radius: 4px; overflow: hidden; display: inline-block; }
+.lg-score-bar i { display: block; height: 100%; background: #0a7a87; }
+.lg-used { font-size: 11px; font-weight: 700; color: #12684b; background: #e2f6ef; border-radius: 999px; padding: 1px 8px; }
+.lg-items { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 8px; }
+.lg-items p { margin: 0 0 2px; }
+.lg-notes h3, .lg-feedback h3 { font-size: 14px; margin: 12px 0 4px; }
+.lg-counts { display: flex; gap: 10px; font-size: 12.5px; margin: 8px 0; color: #475569; }
+.lg-counts .ok { color: #12684b; } .lg-counts .rev { color: #9a3d0c; }
+.lg-card { min-height: 130px; border: 1px solid #c7dcf5; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 8px;
+  justify-content: center; align-items: center; text-align: center; background: linear-gradient(180deg, #fff, #f2f7fd); cursor: pointer; }
+.lg-card b { font-size: 17px; } .lg-card.flipped { background: linear-gradient(180deg, #fff, #f3faf6); border-color: #cfe9da; }
+.lg-cardbtns { margin-top: 10px; justify-content: center; }
+button.rev { border-color: #e9a47f; color: #9a3d0c; }
+.lg-task { background: #f6f3ff; border: 1px solid #dcd2fa; border-radius: 10px; padding: 10px 12px; }
+.lg-attempt { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.lg-feedback table { width: 100%; margin: 6px 0; } .lg-feedback td { padding: 5px 6px; border-top: 1px solid #ece7fb; vertical-align: top; }
+.lg-met { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.lg-met.yes { background: #e2f6ef; color: #12684b; } .lg-met.partly { background: #fff2d2; color: #875900; } .lg-met.no { background: #fde8e8; color: #9b1c1c; }
+.lg-weak { width: 100%; margin: 6px 0; } .lg-weak td, .lg-weak th { padding: 5px 6px; text-align: left; }

@@ -54,11 +54,20 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```
 
 ## Learning guide and reminders
-- **Learning guide** (every role):
-  - Plans, answers and quizzes for the user's own learning goals, from a curated Markdown library in `backend/data/learning`, searched in code.
-  - Library content is cited. Anything else is labelled "General knowledge · not from the library".
-  - Quizzes are marked by the app. A finished step becomes goal evidence only after the user confirms it.
-  - The five starter documents are generic material written for the demo. Add approved team material, such as product rule guides, as new files.
+- **Learning guide** (every role). For each of the user's goals there are six AI tools, all built on RAG over a curated Markdown library in `backend/data/learning`:
+  - **Plan:** 3–6 weekly steps.
+  - **Study notes:** key points, a worked example and common mistakes.
+  - **Flashcards:** marked "knew it" or "review again".
+  - **Quiz:** marked by the app, not the AI.
+  - **Practice:** a hands-on task with AI learning feedback. There's no score, and attempts that look like they contain passwords or keys are refused before they reach the AI.
+  - **Weak areas:** missed sections from quizzes and flashcards, with suggested next steps.
+  - **Plus Ask the guide**, for free questions.
+- **How the RAG works:**
+  - Library search (BM25) picks the sections sent to the AI.
+  - When it finds fewer than 2, the AI first rewrites the question into search keywords (smarter search).
+  - Citations are checked against the sections actually sent; anything else is labelled general knowledge.
+  - Every answer has a **Sources** panel: sections found, how well each matched, which were cited, and any AI search terms.
+- **Library content:** five generic starter documents written for the demo. Add approved team material, such as product rule guides, as new files.
 - **Reminders:**
   - HR can remind anyone, a manager their reports, and an employee their own manager. One reminder per person and topic a day.
   - In-app only; email is designed in but off.

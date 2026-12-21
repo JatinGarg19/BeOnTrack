@@ -7,10 +7,12 @@ them to unlink it until it is finished. The notice is computed from the live lin
 issue is resolved again in Jira) it disappears for both.
 """
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from . import services
 from .jira_adapter.interface import JiraUnavailable, get_adapter
+from .jira_adapter.mapping import to_snapshot
 from datetime import timedelta
 
 from . import clock
@@ -45,12 +47,21 @@ def reopened_links(db: Session, caller: Caller, refresh: bool = True) -> dict:
             if k in checked:
                 continue
             issue = adapter.get_issue(snap.issue_key, people[goal.owner_id].jira_account_id or "")
-            if issue is not None:  # None: the owner can no longer see it in Jira; keep the stored snapshot
-                services._upsert_snapshot(db, issue)
             checked[k] = True
+            if issue is None:  # the owner can no longer see it in Jira; keep the stored snapshot
+                continue
+            fields, flagged = to_snapshot(issue)
+            if fields == snap.fields and flagged == snap.flagged_reason:
+                continue  # unchanged: no write, so no lock taken
+            # Write and commit one snapshot at a time. Home also refreshes snapshots (the Jira candidate search) in parallel;
+            # holding at most one row lock at a time means the two can never deadlock each other.
+            try:
+                snap.fields, snap.flagged_reason, snap.fetched_at = fields, flagged, clock.now()
+                db.commit()
+            except OperationalError:
+                db.rollback()  # a busy row: keep the stored snapshot; the next check picks the change up
     except (JiraUnavailable, NotImplementedError):
         return {"available": False, "items": [], "note": "Jira is unavailable, so reopened issues could not be checked."}
-    db.commit()
     for _, snap, _ in rows:
         db.refresh(snap)
     return {"available": True, "items": _items(rows, people, caller)}
