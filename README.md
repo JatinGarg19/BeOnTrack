@@ -18,6 +18,13 @@ docker compose up --build
 ```
 Open http://localhost:8080 and sign in as a demo user. The backend seeds the demo data on first start.
 
+**On Windows, double-click instead:**
+- **`Start BeOnTrack.bat`:**
+  - starts Docker Desktop if it isn't running;
+  - on first run, creates `.env` with random secrets;
+  - builds and starts the containers, then opens the browser.
+- **`Stop BeOnTrack.bat`:** stops the containers. The database is kept in the `dbdata` volume.
+
 ## Demo users (DEMO_MODE=true only, no passwords)
 | User | Role | Sees |
 |---|---|---|
