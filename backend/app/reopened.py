@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from . import services
+from . import cycles, services
 from .jira_adapter.interface import JiraUnavailable, get_adapter
 from .jira_adapter.mapping import to_snapshot
 from datetime import timedelta
@@ -32,7 +32,7 @@ def reopened_links(db: Session, caller: Caller, refresh: bool = True) -> dict:
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)
-                      .where(Goal.owner_id.in_(owners), Goal.cycle_id == cycle.id, GoalJiraLink.linked_as_done.is_(True))
+                      .where(Goal.owner_id.in_(owners), Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), GoalJiraLink.linked_as_done.is_(True))
                       .order_by(GoalJiraLink.id)).all()
     if not rows:
         return {"available": True, "items": [], "cleared": _recently_cleared(db, caller, owners)}

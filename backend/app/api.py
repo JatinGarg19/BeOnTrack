@@ -185,6 +185,30 @@ def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(c
     return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
 
 
+class DeleteAskIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class DeleteDecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/goals/{goal_id}/delete-request")
+def goal_delete_request(goal_id: int, body: DeleteAskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.request_goal_deletion(db, caller, goal_id, body.reason)
+
+
+@router.post("/goals/{goal_id}/delete-decision")
+def goal_delete_decision(goal_id: int, body: DeleteDecisionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.decide_goal_deletion(db, caller, goal_id, body.approve, body.comment)
+
+
+@router.post("/goals/{goal_id}/delete-withdraw")
+def goal_delete_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.withdraw_goal_deletion(db, caller, goal_id)
+
+
 @router.post("/goals/{goal_id}/change-seen")
 def goal_change_seen(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.acknowledge_goal_change(db, caller, goal_id)
@@ -234,17 +258,15 @@ class LinkIn(BaseModel):
     issue_key: str = Field(max_length=40, pattern=r"^[A-Z][A-Z0-9]+-\d+$")
     contribution_role: str
     contribution_note: str = Field(default="", max_length=2000)
-    weightage: int = Field(ge=1, le=100)  # required: how much this issue counts toward the goal, in percent
 
 
 @router.post("/goals/{goal_id}/jira-links")
 def jira_link(goal_id: int, body: LinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note, body.weightage)
+    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note)
 
 
 class ReviewLinkIn(BaseModel):
     decision: str
-    weightage: int | None = Field(default=None, ge=1, le=100)
     comment: str | None = Field(default=None, max_length=500)
 
 
@@ -255,24 +277,19 @@ def manager_jira_links(caller: Caller = Depends(current_caller), db: Session = D
 
 @router.post("/manager/jira-links/{link_id}/review")
 def manager_review_link(link_id: int, body: ReviewLinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return jira_approval.review(db, caller, link_id, body.decision, body.weightage, body.comment)
+    return jira_approval.review(db, caller, link_id, body.decision, body.comment)
 
-
-@router.get("/jira/links")
-def jira_links(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.list_my_links(db, caller)
 
 
 class LinkEditIn(BaseModel):
     goal_id: int | None = None
     contribution_role: str
     contribution_note: str = Field(default="", max_length=2000)
-    weightage: int = Field(ge=1, le=100)
 
 
 @router.patch("/goal-jira-links/{link_id}")
 def jira_link_edit(link_id: int, body: LinkEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note, body.weightage)
+    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note)
 
 
 @router.delete("/goal-jira-links/{link_id}")

@@ -4,7 +4,7 @@ import re
 
 from app import config
 
-from .conftest import login
+from .conftest import login, make_room
 
 
 def _goal_id(client, title_start):
@@ -548,6 +548,10 @@ def test_manager_is_also_an_employee(client):
 
 def test_employee_proposes_goal_and_manager_agrees(client):
     login(client, "employee.demo")
+    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Company Goals", "weight": 10})
+    assert over.status_code == 422 and "at most 80" in over.json()["detail"]   # the seeded person already has 100, so nothing more fits
+    make_room(client, by=30)                                                   # the manager lowers a goal: 70 used, 10 left
+    login(client, "employee.demo")
     bad = {"title": "Learn Rust basics", "category": "Hobbies", "weight": 10}
     assert client.post("/api/goals", json=bad).status_code == 422
     g = client.post("/api/goals", json={"title": "Resolve three customer escalations end to end", "category": "Customer Success",
@@ -563,7 +567,7 @@ def test_employee_proposes_goal_and_manager_agrees(client):
     assert client.post(f"/api/goals/{g['id']}/agree").status_code == 404
     login(client, "manager.demo")
     agreed = client.post(f"/api/goals/{g['id']}/agree").json()
-    assert agreed["status"] == "active" and agreed["weights_total"] == 110 and "add up to 110" in agreed["note"]
+    assert agreed["status"] == "active" and agreed["weights_total"] == 80 and agreed["note"] is None
     assert client.post(f"/api/goals/{g['id']}/agree").status_code == 409
 
     login(client, "employee.demo")

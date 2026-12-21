@@ -1,5 +1,5 @@
 """HR's quarterly / yearly cycle switch: Apply to self, Apply to all, and read-only past cycles (cycles.py)."""
-from .conftest import login
+from .conftest import login, make_room
 
 NEW_GOAL = {"title": "Write the on-call handbook", "category": "Company Goals", "weight": 10}
 
@@ -72,6 +72,7 @@ def test_a_past_cycle_is_read_only_until_hr_switches_back(client):
     assert coach["status"]["closed"] and coach["reminders"] == [] and coach["tips"] == []
     login(client, "hr.demo")
     assert _apply(client, "Q4-2026", "all").json()["source"] == "default"  # the open quarter: back to normal, no banner
+    make_room(client, by=30)
     login(client, "employee.demo")
     assert client.post("/api/goals", json=NEW_GOAL).status_code == 200
 

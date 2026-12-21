@@ -1,7 +1,7 @@
 """Learning Guide and Reminders: scope, validation and fallbacks (fake provider, no model cost)."""
 from app import config
 
-from .conftest import login
+from .conftest import login, make_room
 
 
 def _goal(client, start):
@@ -33,6 +33,8 @@ def test_plan_cites_library_or_is_labelled_general(client, monkeypatch):
                                               {"week": 3, "title": "Practise", "activity": "Practise.", "sources": []}]}
             return super().complete_json(system, user, schema, context)
     monkeypatch.setattr(api, "get_provider", lambda: Mixed())
+    make_room(client, by=30)
+    login(client, "employee.demo")
     gid = client.post("/api/goals", json={"title": "Learn to write automation scripts in Python", "category": "Own Goals", "weight": 5}).json()["id"]
     p = client.post(f"/api/learning/goals/{gid}/plan").json()
     assert [s["basis"] for s in p["steps"]] == ["library", "general", "general"]
@@ -41,6 +43,8 @@ def test_plan_cites_library_or_is_labelled_general(client, monkeypatch):
 
 
 def test_plan_and_quiz_are_owner_only(client):
+    login(client, "employee.demo")
+    make_room(client, by=30)
     login(client, "employee.demo")
     gid = client.post("/api/goals", json={"title": "Learn how business rules engines handle rule conflicts", "category": "Own Goals", "weight": 5}).json()["id"]
     plan = client.post(f"/api/learning/goals/{gid}/plan").json()

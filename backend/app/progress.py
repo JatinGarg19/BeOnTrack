@@ -113,5 +113,5 @@ def report_goals(db: Session, caller: Caller, user_id: int) -> dict:
         raise HTTPException(404, "Not found")
     u = db.get(User, user_id)
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == user_id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == user_id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     return {"user_id": u.id, "name": u.name, "goals": [_goal_out(db, g) for g in goals]}

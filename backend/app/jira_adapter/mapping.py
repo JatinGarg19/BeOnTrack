@@ -1,7 +1,7 @@
 """Turns a raw Jira v3 issue into an allowlisted snapshot and flags instruction-like text."""
 import re
 
-ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated", "comments")
+ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated", "comments", "time_by_account")
 MAX_COMMENTS, MAX_COMMENT_CHARS = 5, 300
 
 _INSTRUCTION_PATTERNS = [
@@ -67,6 +67,16 @@ def _comments(f: dict) -> list[dict]:
     return out
 
 
+def _time_by_account(f: dict) -> dict[str, int]:
+    """Seconds logged on the issue, per Jira account (the sum of that person's work logs). Used for the effort score."""
+    out: dict[str, int] = {}
+    for w in (f.get("worklog") or {}).get("worklogs") or []:
+        acc = (w.get("author") or {}).get("accountId")
+        if acc:
+            out[acc] = out.get(acc, 0) + int(w.get("timeSpentSeconds") or 0)
+    return out
+
+
 def to_snapshot(issue: dict) -> tuple[dict, str | None]:
     f = issue["fields"]
     fields = {
@@ -78,6 +88,7 @@ def to_snapshot(issue: dict) -> tuple[dict, str | None]:
         "resolved": (f.get("resolutiondate") or "")[:10] or None,
         "updated": (f.get("updated") or "")[:10] or None,
         "comments": _comments(f),
+        "time_by_account": _time_by_account(f),
     }
     text = " ".join([fields["summary"], adf_to_text(f.get("description"))])
     return fields, flag_reason(text)

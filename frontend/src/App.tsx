@@ -8,7 +8,7 @@ import { LearningGuide } from "./learning";
 import { JiraApprovals } from "./approvals";
 import { ProfileCard, ProfileRequests } from "./profile";
 import { Reminders } from "./reminders";
-import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
+import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, needsEmployee, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
 import { Logo, PageHead, label, stamp, useLoad } from "./ui";
 
 // Every role is also an employee with its own goals, evidence and appraisal; `extra` is what the role adds.
@@ -108,6 +108,20 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
       setEditing(null); data.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
+  // Deleting a goal needs the employee's approval (and the manager's, when the employee asks). Nothing is removed until the other side agrees.
+  const [del, setDel] = useState<{ id: number; title: string; mode: "ask" | "decline"; text: string } | null>(null);
+  const delCall = async (path: string, body: unknown, done: string) => {
+    try { const r = await api.post<{ deleted?: number }>(path, body); setMsg({ ok: true, text: done }); setDel(null); data.reload(); onChanged?.(); return r; }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  const deleteControls = (g: Goal) => {
+    const r = g.delete_request;
+    if (r?.by === "employee") return <>
+      <button className="danger solid" onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: true }, `Deleted “${g.title}”.`)}>Approve deletion</button>{" "}
+      <button onClick={() => setDel({ id: g.id, title: g.title, mode: "decline", text: "" })}>Decline…</button></>;
+    if (r?.by === "manager") return <button onClick={() => delCall(`/goals/${g.id}/delete-withdraw`, {}, "Deletion request withdrawn.")}>Withdraw deletion request</button>;
+    return <button className="danger" onClick={() => setDel({ id: g.id, title: g.title, mode: "ask", text: "" })}>Delete…</button>;
+  };
   const agree = async (g: Goal) => {
     try {
       const r = await api.post<Goal & { note: string | null }>(`/goals/${g.id}/agree`);
@@ -116,6 +130,7 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
   };
   if (!data.data) return null;
   const overall = weightedProgress(data.data.goals);
+  const empFirst = data.data.name.split(" ")[0];
   return (
     <section className="card">
       <h2>{data.data.name}: goals and targets <small>{overall != null ? `${overall}% overall progress · ` : ""}progress is not a rating</small>
@@ -130,23 +145,50 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
                 ? (g.awaiting === "employee" ? <b className="newgoal">Back with the employee · you recommended {g.recommended_weight}</b>
                   : <b className="newgoal">{g.manager_reason ? "Resubmitted · waiting for you" : "New · waiting for you"}</b>)
                 : label(g.status)}</div></td>
-              <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}</td>
+              <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}
+                {g.delete_request?.by === "employee" && <div className="delnote">{g.delete_request.by_name} asks to delete this goal: “{g.delete_request.reason}”</div>}
+                {g.delete_request?.by === "manager" && <div className="delnote">Deletion requested · waiting for {empFirst} to agree</div>}
+                {!g.delete_request && g.delete_declined && <div className="small muted">Deletion declined: “{g.delete_declined}”</div>}</td>
               <td>{g.weight} weightage</td>
               <td className="small">{g.metric ? <>{g.metric.label}<div className="muted">{fmtValue(g.metric.start, g.metric.unit)} → {fmtValue(g.metric.target, g.metric.unit)}</div></> : <span className="muted">Not set</span>}</td>
               <td><Meter m={g.metric} color={typeColor(g.category)} /></td>
               <td className="nowrap">
-                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee"}
+                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee" || !!g.delete_request}
                   title={g.awaiting === "employee" ? "Waiting for the employee to review your recommendation and resubmit" : editing?.id === g.id ? "Finish or cancel Modify first" : undefined} onClick={() => agree(g)}>Agree goal</button>}{" "}
-                <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button></td>
+                <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button>{" "}{deleteControls(g)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {del && (
+        <div className="confirmbox">
+          <p className="small"><b>{del.mode === "ask" ? `Ask ${empFirst} to delete “${del.title}”.` : `Decline deleting “${del.title}”.`}</b>{" "}
+            {del.mode === "ask" ? "The goal is only deleted if they agree." : "They will see your comment."}</p>
+          <label className="grow">{del.mode === "ask" ? "Reason (required)" : "Comment (required)"}<input value={del.text} maxLength={300} autoFocus
+            placeholder={del.mode === "ask" ? "Why should this goal be deleted?" : "Why is it staying?"} onChange={(e) => setDel({ ...del, text: e.target.value })} /></label>
+          <div className="row right">
+            <button onClick={() => setDel(null)}>Cancel</button>
+            <button className="primary" disabled={del.text.trim().length < 3}
+              onClick={() => del.mode === "ask" ? delCall(`/goals/${del.id}/delete-request`, { reason: del.text.trim() }, "Asked the employee to delete this goal. It is deleted only if they agree.")
+                : delCall(`/goals/${del.id}/delete-decision`, { approve: false, comment: del.text.trim() }, "Declined. The employee sees your comment.")}>
+              {del.mode === "ask" ? "Send request" : "Decline"}</button>
+          </div>
+        </div>
+      )}
       {editing && (
         <div className="confirmbox">
           <p className="small"><b>{editing.draft ? "Recommend a weightage for" : "Modify the weightage of"} “{editing.title}”.</b> It is {editing.current} now. {editing.draft
               ? "The goal goes back to the employee, who reviews your recommendation and resubmits it. You can agree it after that."
               : "The employee sees the new value on My goals; your reason is logged."}</p>
+          {(() => {
+            const limit = data.data.goals[0]?.weightage_limit ?? 80;
+            const others = data.data.goals.filter((x) => x.id !== editing.id && x.status !== "closed").reduce((n, x) => n + x.weight, 0);
+            const room = Math.max(limit - others, 0);
+            const over = Number(editing.weight) > editing.current && Number(editing.weight) > room;
+            return <p className={`small ${over ? "error" : "muted"}`}>{over
+              ? `At most ${limit} in total across all goal types: this person's other goals use ${others}, so at most ${room} is left for this goal.`
+              : `Total across all goal types is capped at ${limit}. Their other goals use ${others}, so up to ${room} fits here.`}</p>;
+          })()}
           <div className="progressform">
             <label>New weightage<input type="number" min={0} max={100} step={1} value={editing.weight} style={{ width: 120 }} autoFocus
               onChange={(e) => setEditing({ ...editing, weight: e.target.value })} /></label>
@@ -155,7 +197,8 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
           </div>
           <div className="row right">
             <button onClick={() => setEditing(null)}>Cancel</button>
-            <button className="primary" disabled={editing.reason.trim().length < 3 || editing.weight === "" || Number(editing.weight) === editing.current || Number(editing.weight) < 0 || Number(editing.weight) > 100}
+            <button className="primary" disabled={editing.reason.trim().length < 3 || editing.weight === "" || Number(editing.weight) === editing.current || Number(editing.weight) < 0 || Number(editing.weight) > 100
+              || (Number(editing.weight) > editing.current && Number(editing.weight) > Math.max((data.data.goals[0]?.weightage_limit ?? 80) - data.data.goals.filter((x) => x.id !== editing.id && x.status !== "closed").reduce((n, x) => n + x.weight, 0), 0))}
               onClick={save}>{editing.draft ? "Send to employee" : "Save"}</button>
           </div>
         </div>
@@ -199,7 +242,8 @@ function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number;
             <div key={r.user_id} className="revrow">
               <span className="revname">{r.name}</span>
               <span>{(r.goals_to_agree ?? 0) > 0 && <span className="chip amberchip" title="Goals this person proposed that wait for you to agree">{r.goals_to_agree} new goal{r.goals_to_agree === 1 ? "" : "s"} to agree</span>}
-                {!(r.goals_to_agree ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
+                {(r.delete_requests ?? 0) > 0 && <span className="chip bad" title="The employee asked to delete a goal; you approve or decline">{r.delete_requests} deletion request{r.delete_requests === 1 ? "" : "s"}</span>}
+                {!(r.goals_to_agree ?? 0) && !(r.delete_requests ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
               <span><span className="chip info">{label(r.stage)}</span></span>
               <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals{(r.goals_to_agree ?? 0) > 0 && <span className="navbadge inline">{r.goals_to_agree}</span>}</button>
               {r.appraisal_id ? <button onClick={() => setSelected(r.appraisal_id)}>Open</button> : <span />}
@@ -226,7 +270,7 @@ function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number;
           )}
         </section>}
       </div>
-      {goalsFor && <ReportGoals userId={goalsFor} onChanged={() => { reviewees.reload(); onChanged?.(); }} onClose={() => setGoalsFor(null)} />}
+      {goalsFor && <ReportGoals key={goalsFor} userId={goalsFor} onChanged={() => { reviewees.reload(); onChanged?.(); }} onClose={() => setGoalsFor(null)} />}
     </>
   );
 }
@@ -400,7 +444,17 @@ export default function App() {
   // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
   // ...and how many goals and appraisals wait for them in Team reviews (re-checked every minute and when the tab regains focus).
   const team = useLoad<Reviewee[]>(me.data?.capabilities.includes("manager") ? "/manager/reviewees" : null, [me.data?.id]);
-  const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
+  const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.delete_requests ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
+  // Everyone: how many of my goals the manager changed or sent back, as a badge on My goals.
+  const myGoals = useLoad<Goal[]>(me.data ? "/goals" : null, [me.data?.id]);
+  const goalsNeedYou = (myGoals.data ?? []).filter(needsEmployee).length;
+  useEffect(() => {
+    if (!me.data) return;
+    const tick = () => { if (!document.hidden) myGoals.reload(); };
+    const id = window.setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    return () => { window.clearInterval(id); window.removeEventListener("focus", tick); };
+  }, [me.data?.id]);
   const approvals = useLoad<{ pending: number }>(me.data?.capabilities.includes("manager") ? "/manager/jira-links" : null, [me.data?.id]);
   const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; appraisal?: number; n: number }>(
     () => ({ tab: tabInAddress() || "home", n: 0 }));
@@ -474,6 +528,7 @@ export default function App() {
           {tabs.map(([id, name]) => (
             <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)} title={collapsed ? name : undefined}><span className="ico">{ICONS[id]}</span><span className="navtext">{name}</span>
               {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
+              {id === "goals" && goalsNeedYou > 0 && <span className="navbadge" title="Goals your manager changed or sent back">{goalsNeedYou}</span>}
               {id === "review" && teamWaiting > 0 && <span className="navbadge" title="Goals to agree and appraisals to review">{teamWaiting}</span>}
               {id === "approvals" && approvals.data && approvals.data.pending > 0 && <span className="navbadge">{approvals.data.pending}</span>}
               {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
@@ -489,7 +544,7 @@ export default function App() {
         )}
         {cycle.data && <CycleBanner cycle={cycle.data} isHr={caps.includes("hr")} go={go} />}
         {shown === "home" && <EmployeeHome me={me.data} cycle={cycle.data} jira={jira} go={go} />}
-        {shown === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} />}
+        {shown === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} onChanged={() => myGoals.reload()} />}
         {shown === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
         {shown === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
         {shown === "learn" && <LearningGuide />}

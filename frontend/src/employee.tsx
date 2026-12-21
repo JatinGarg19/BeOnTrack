@@ -24,6 +24,11 @@ export function unlinkedThisWeek(issues: Issue[], today: string): Issue[] {
   return issues.filter((i) => !i.linked_goal_id && !i.flagged && i.resolved && daysBetween(i.resolved, today) <= 7 && daysBetween(i.resolved, today) >= 0);
 }
 
+/** Read-only effort: a bar from 0 to 100 (time you logged on the issue, as a share of your biggest issue). */
+export function EffortBar({ score, hours }: { score: number; hours?: number | null }) {
+  return <span className="effort" title={`${hours ?? "?"}h logged by you in Jira. Score ${score} of 100: the issue that took you longest is 100.`}><i style={{ width: `${score}%` }} /><b>{score}</b></span>;
+}
+
 /** The manager's decision on a linked Jira issue. */
 export function ApprovalChip({ status, comment }: { status?: string | null; comment?: string | null }) {
   const s = status ?? "pending";
@@ -458,7 +463,10 @@ function GoalProgressBox({ goal, color, onSaved }: { goal: Goal; color: string; 
   );
 }
 
-export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?: number; focusType?: string; n?: number; optional?: boolean }) {
+/** A goal that needs the employee: the manager changed its weightage (not yet acknowledged), or sent a proposed goal back for resubmission. */
+export const needsEmployee = (g: Goal) => !!g.manager_change || g.delete_request?.by === "manager" || (g.awaiting === "employee" && (g.status === "draft" || g.status === "pending_approval"));
+
+export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: Nav; focus?: number; focusType?: string; n?: number; optional?: boolean; onChanged?: () => void }) {
   const goals = useLoad<Goal[]>("/goals");
   const types = useLoad<GoalType[]>("/goal-types");
   const [details, setDetails] = useState<Record<number, GoalEvidence>>({});
@@ -492,11 +500,18 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
     try {
       await api.post(`/goals/${g.id}/resubmit`, { weight: Number(resub[g.id] ?? g.recommended_weight ?? g.weight) });
       setMsg({ ok: true, text: `Resubmitted “${g.success_criteria || g.title}” to your manager with weightage ${resub[g.id] ?? g.recommended_weight ?? g.weight}.` });
-      goals.reload();
+      goals.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   const seen = async (g: Goal) => {
-    try { await api.post(`/goals/${g.id}/change-seen`); goals.reload(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    try { await api.post(`/goals/${g.id}/change-seen`); goals.reload(); onChanged?.(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  // Deleting a goal needs your manager's approval; if your manager asks to delete one, you approve or decline it here.
+  const [delAsk, setDelAsk] = useState<{ id: number; text: string } | null>(null);
+  const [delNo, setDelNo] = useState<{ id: number; text: string } | null>(null);
+  const delCall = async (path: string, body: unknown, done: string) => {
+    try { await api.post(path, body); setMsg({ ok: true, text: done }); setDelAsk(null); setDelNo(null); goals.reload(); onChanged?.(); }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => {
@@ -508,6 +523,8 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const all = goals.data ?? [];
   const total = all.filter(agreed).reduce((n, g) => n + g.weight, 0);
+  const limit = all[0]?.weightage_limit ?? 80;                                   // the most all goal types may add up to
+  const used = all.filter((g) => g.status !== "closed").reduce((n, g) => n + g.weight, 0);  // proposed and agreed goals both count
   const overall = goals.data ? weightedProgress(goals.data) : null;
   const removeDraft = async (g: Goal) => {
     try { await api.del(`/goals/${g.id}`); setMsg({ ok: true, text: `Draft goal removed: ${g.title}` }); goals.reload(); }
@@ -518,12 +535,14 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
     const draft = !agreed(g);
     const isOpen = open.has(g.id);
     return (
-          <section key={g.id} id={`goal-${g.id}`} title={g.title} className={`card goalcard${flash === `goal-${g.id}` ? " flash" : ""}${draft ? " draft" : ""}${isOpen ? " open" : " closed"}`}>
+          <section key={g.id} id={`goal-${g.id}`} title={g.title} className={`card goalcard${flash === `goal-${g.id}` ? " flash" : ""}${draft ? " draft" : ""}${needsEmployee(g) ? " attention" : ""}${isOpen ? " open" : " closed"}`}>
             <div className="goalhead" role="button" tabIndex={0} aria-expanded={isOpen} onClick={() => toggle(g.id)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(g.id); } }}>
               <span className="goaltoggle" aria-hidden>{isOpen ? "▾" : "▸"}</span>
               <span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span>
               {!isOpen && <span className="goalline grow">{g.success_criteria || g.title}</span>}
+              {needsEmployee(g) && <span className="attnflag" title="Your manager changed this goal">{g.delete_request?.by === "manager" ? "Manager asks to delete" : g.awaiting === "employee" && !g.manager_change ? "Needs your resubmission" : "Changed by your manager"}</span>}
+              {g.delete_request?.by === "employee" && <span className="chip grey" title={g.delete_request.reason ?? undefined}>Deletion requested · waiting for your manager</span>}
               {g.manager_change && <span className="chip amberchip" title={g.manager_change.reason}>Manager changed weightage {g.manager_change.from} → {g.manager_change.to}</span>}
               <span className={`itemweight${isOpen ? " grow" : ""}`}><b>{g.weight}</b> weightage</span>
               {draft ? <>{g.awaiting === "employee"
@@ -539,6 +558,29 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
                 <div className="row"><button onClick={() => seen(g)}>Got it</button></div>
               </div>
             )}
+            {g.delete_request?.by === "manager" && (
+              <div className="recbox">
+                <p><b>Your manager asks to delete this goal.</b></p>
+                <p className="small">Reason: “{g.delete_request.reason}”</p>
+                <div className="row">
+                  <button className="danger solid" onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: true }, `Deleted “${g.success_criteria || g.title}”.`)}>Agree to delete</button>
+                  <button onClick={() => setDelNo({ id: g.id, text: "" })}>Keep this goal…</button>
+                </div>
+                {delNo?.id === g.id && (
+                  <div className="row">
+                    <input className="grow" value={delNo.text} maxLength={300} autoFocus placeholder="Why should it stay? (required)" onChange={(e) => setDelNo({ id: g.id, text: e.target.value })} />
+                    <button className="primary" disabled={delNo.text.trim().length < 3}
+                      onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: false, comment: delNo.text.trim() }, "Declined. Your manager sees your comment.")}>Send</button>
+                    <button onClick={() => setDelNo(null)}>Cancel</button>
+                  </div>
+                )}
+              </div>
+            )}
+            {g.delete_request?.by === "employee" && (
+              <p className="small"><b>You asked to delete this goal</b> (“{g.delete_request.reason}”). It is deleted only if your manager agrees.{" "}
+                <button className="linkbtn small" onClick={() => delCall(`/goals/${g.id}/delete-withdraw`, {}, "Deletion request withdrawn.")}>Withdraw</button></p>
+            )}
+            {!g.delete_request && g.delete_declined && <p className="small muted">Deletion was declined: “{g.delete_declined}”</p>}
             {draft && g.awaiting === "employee" && (
               <div className="recbox">
                 <p><b>Your manager sent this goal back.</b> Recommended weightage: <b>{g.recommended_weight}</b> (you proposed {g.weight}).</p>
@@ -546,8 +588,11 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
                 <div className="row">
                   <label>Resubmit with weightage <input type="number" min={0} max={100} style={{ width: 90 }} value={resub[g.id] ?? String(g.recommended_weight ?? g.weight)}
                     onChange={(e) => setResub({ ...resub, [g.id]: e.target.value })} /></label>
-                  <button className="primary" onClick={() => resubmit(g)}>Resubmit to manager</button>
+                  <button className="primary" disabled={Number(resub[g.id] ?? g.recommended_weight ?? g.weight) > g.weight && Number(resub[g.id] ?? g.recommended_weight ?? g.weight) > limit - (used - g.weight)}
+                    onClick={() => resubmit(g)}>Resubmit to manager</button>
                 </div>
+                {Number(resub[g.id] ?? g.recommended_weight ?? g.weight) > g.weight && Number(resub[g.id] ?? g.recommended_weight ?? g.weight) > limit - (used - g.weight) &&
+                  <p className="small error">At most {limit} in total across all goal types: your other goals use {used - g.weight}, so at most {Math.max(limit - (used - g.weight), 0)} is left for this goal.</p>}
               </div>
             )}
             <p className="criteria"><span className="muted">Success criteria:</span> {g.success_criteria || "Not set"}</p>
@@ -560,20 +605,28 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
                   <div key={j.link_id} className="evrow">
                     <code>{j.key}</code>
                     <div className="grow"><b>{j.summary}</b>
-                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.weightage != null ? ` · weightage: ${j.weightage}%` : ""}{j.employee_weightage != null && j.weightage != null && j.employee_weightage !== j.weightage ? ` (you proposed ${j.employee_weightage}%)` : ""} · <ApprovalChip status={j.approval_status} comment={j.manager_comment} /></div>
+                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.score != null ? ` · effort ${j.score} (${j.hours}h logged)` : ""} · <ApprovalChip status={j.approval_status} comment={j.manager_comment} /></div>
                       {j.approval_status === "changes_requested" && j.manager_comment && <div className="small error">Manager: {j.manager_comment}</div>}
                       {j.contribution_note && <div className="small">“{j.contribution_note}”</div>}</div>
                   </div>
                 ))}
               </div>
             </div>
+            {!g.delete_request && !draft && (delAsk?.id === g.id ? (
+              <div className="row">
+                <input className="grow" value={delAsk.text} maxLength={300} autoFocus placeholder="Why should this goal be deleted? (required)" onChange={(e) => setDelAsk({ id: g.id, text: e.target.value })} />
+                <button className="primary" disabled={delAsk.text.trim().length < 3}
+                  onClick={() => delCall(`/goals/${g.id}/delete-request`, { reason: delAsk.text.trim() }, "Asked your manager to delete this goal. It is deleted only if they agree.")}>Ask my manager to delete</button>
+                <button onClick={() => setDelAsk(null)}>Cancel</button>
+              </div>
+            ) : <button className="linkbtn small danger" onClick={() => setDelAsk({ id: g.id, text: "" })}>Delete goal…</button>)}
             </>}
           </section>
     );
   };
   return (
     <>
-      <PageHead title="My goals" sub={<>{optional ? "Goals are optional for your role · " : ""}Four goal types · {total} weightage in total{overall != null ? ` · ${overall}% overall progress` : ""} · progress is not a rating</>}
+      <PageHead title="My goals" sub={<>{optional ? "Goals are optional for your role · " : ""}Four goal types · <span className={used > limit ? "error" : ""}>{used} of {limit} weightage used</span>{overall != null ? ` · ${overall}% overall progress` : ""} · progress is not a rating</>}
         right={<>
           <button onClick={() => setOpen(open.size >= all.length && all.length > 0 ? new Set() : new Set(all.map((g) => g.id)))}>{open.size >= all.length && all.length > 0 ? "Collapse all" : "Expand all"}</button>
           <button onClick={() => go("jira")}>Link Jira work</button></>} />
@@ -591,7 +644,7 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
               <span className="muted small grow">{t.hint}</span>
               <button className="small" onClick={() => { setAdding(adding === t.label ? null : t.label); setMsg(null); }}>{adding === t.label ? "Cancel" : "+ Add goal"}</button>
             </div>
-            {adding === t.label && <AddGoalForm type={t} onDone={(text) => { setAdding(null); setMsg({ ok: true, text }); goals.reload(); }} />}
+            {adding === t.label && <AddGoalForm type={t} used={used} limit={limit} onDone={(text) => { setAdding(null); setMsg({ ok: true, text }); goals.reload(); }} />}
             {mine.length === 0 && adding !== t.label && <p className="muted small typeempty">No {t.label.toLowerCase()} yet.</p>}
             {mine.map(card)}
           </div>
@@ -604,11 +657,13 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
 const agreed = (g: Goal) => g.status !== "draft" && g.status !== "pending_approval";
 
 /** Propose a goal under one type. It is saved as a draft until the manager agrees it in Team reviews. */
-function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) => void }) {
+function AddGoalForm({ type, used, limit, onDone }: { type: GoalType; used: number; limit: number; onDone: (text: string) => void }) {
   const [v, setV] = useState({ title: "", criteria: "", weight: "10" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ok = v.title.trim().length >= 5;
+  const room = Math.max(limit - used, 0);
+  const over = Number(v.weight) > room;  // the server refuses it too; this tells the person why before they press Propose
+  const ok = v.title.trim().length >= 5 && !over;
   const save = async () => {
     setBusy(true); setErr(null);
     try {
@@ -626,7 +681,8 @@ function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) 
         <label className="grow">Success<input value={v.title} maxLength={200} placeholder={type.key === "customer_success" ? "e.g. Resolve three customer escalations end to end"
           : type.key === "company" ? "e.g. Cut connector setup steps from 12 to 6" : type.key === "own" ? "e.g. Learn to use AI coding tools in my daily setup"
           : "e.g. Work on the HSC App connector settings feature"} onChange={(e) => setV({ ...v, title: e.target.value })} /></label>
-        <label>Weightage<input type="number" min={0} max={100} value={v.weight} style={{ width: 90 }} onChange={(e) => setV({ ...v, weight: e.target.value })} /></label>
+        <label>Weightage<input type="number" min={0} max={room} value={v.weight} style={{ width: 90 }} onChange={(e) => setV({ ...v, weight: e.target.value })} />
+          <span className={`small ${over ? "error" : "muted"}`}>{over ? `Over the limit: at most ${limit} in total across all goal types, ${used} is used, so ${room} is left.` : `${room} of ${limit} left`}</span></label>
       </div>
       <div className="progressform">
         <label className="grow">Description<input value={v.criteria} maxLength={500} placeholder="What does done look like?" onChange={(e) => setV({ ...v, criteria: e.target.value })} /></label>
@@ -644,8 +700,10 @@ function AddGoalForm({ type, onDone }: { type: GoalType; onDone: (text: string) 
 
 export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: string; onChanged: () => void }) {
   const goals = useLoad<Goal[]>("/goals");
+  const goalTypes = useLoad<GoalType[]>("/goal-types");
+  const [pickType, setPickType] = useState<string>("");  // the category chosen in the popup; it can be one with no goal yet
   const [selected, setSelected] = useState<string | null>(focus ?? null);
-  const [form, setForm] = useState<{ goal: number; role: string; note: string; weightage: string }>({ goal: 0, role: "implementer", note: "", weightage: "" });
+  const [form, setForm] = useState<{ goal: number; role: string; note: string }>({ goal: 0, role: "implementer", note: "" });
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   type Suggestion = { goal_id: number; goal_type: string; goal: string; confidence: string; reason: string };
@@ -669,14 +727,18 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   useEffect(() => {
     if (!issue) return;
     if (issue.linked_goal_id) {
-      setForm({ goal: issue.linked_goal_id, role: issue.contribution_role ?? "implementer", note: issue.contribution_note ?? "", weightage: issue.weightage != null ? String(issue.weightage) : "" });
+      setForm({ goal: issue.linked_goal_id, role: issue.contribution_role ?? "implementer", note: issue.contribution_note ?? "" });
+      setPickType(g.find((x) => x.id === issue.linked_goal_id)?.category ?? "");
       return;
     }
     // A sensible starting role from how you worked on the issue; you can change it.
     const how = issue.involvement ?? [];
     const role = how.includes("assignee") || how.includes("past_assignee") || how.includes("logged_work") ? "implementer"
       : how.includes("reporter") ? "owner" : how.includes("changed_status") ? "coordinator" : "reviewer";
-    setForm({ goal: issue.suggested_goal_id ?? g[0]?.id ?? 0, role, note: "", weightage: "" });
+    const ofSuggestedType = issue.suggested_type ? (g.find((x) => x.category === issue.suggested_type && isAgreed(x)) ?? g.find((x) => x.category === issue.suggested_type)) : undefined;
+    const goalId = issue.suggested_goal_id ?? ofSuggestedType?.id ?? (issue.suggested_type ? 0 : g[0]?.id ?? 0);  // no goal of the recommended category: none picked yet
+    setForm({ goal: goalId, role, note: "" });
+    setPickType(issue.suggested_type ?? g.find((x) => x.id === goalId)?.category ?? "");
   }, [selected, !!goals.data]);
 
   const done = async (text: string) => {
@@ -688,33 +750,6 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   const goalName = (id: number) => { const x = g.find((y) => y.id === id); return x ? `the ${x.category} goal "${x.success_criteria || x.title}"` : "the goal"; };
   const fail = (e: unknown) => setMessage({ ok: false, text: (e as Error).message });
 
-  const weightageOk = (() => {
-    const goal = g.find((x) => x.id === form.goal);
-    if (goal && goal.weightage_used == null) return Number.isInteger(Number(form.weightage)) && Number(form.weightage) >= 1 && Number(form.weightage) <= 100;
-    const own = issue?.link_id ? (issue?.weightage ?? 0) : 0;
-    const left = Math.max((goal?.weightage_limit ?? 80) - ((goal?.weightage_used ?? 0) - own), 0);
-    const w = Number(form.weightage);
-    return Number.isInteger(w) && w >= 1 && w <= left;
-  })();
-  // Every other linked issue (on any goal), so the 80% pool can be freed up by lowering their weightage.
-  type Sibling = { link_id: number; key: string; summary: string; goal_type: string; contribution_role: string; contribution_note: string; weightage?: number | null };
-  const [siblings, setSiblings] = useState<Sibling[]>([]);
-  const [sibEdit, setSibEdit] = useState<Record<number, string>>({});
-  const loadSiblings = () => {
-    if (!issue) { setSiblings([]); return; }
-    api.get<{ links: Sibling[] }>("/jira/links").then((d) => setSiblings(d.links.filter((j) => j.link_id !== issue.link_id))).catch(() => setSiblings([]));
-  };
-  useEffect(() => { setSibEdit({}); loadSiblings(); }, [selected]);
-  const saveSibling = async (r: Sibling) => {
-    setBusy(true);
-    try {
-      await api.patch(`/goal-jira-links/${r.link_id}`, { contribution_role: r.contribution_role, contribution_note: r.contribution_note, weightage: Number(sibEdit[r.link_id]) });
-      setMessage({ ok: true, text: `Updated ${r.key} to ${sibEdit[r.link_id]}%.` });
-      await jira.refresh(); goals.reload(); onChanged(); loadSiblings();
-      setSibEdit((e) => { const n = { ...e }; delete n[r.link_id]; return n; });
-    } catch (e) { fail(e); }
-    setBusy(false);
-  };
   const askAi = async (auto = false) => {
     if (!issue) return;
     setAi({ busy: true });
@@ -738,8 +773,8 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue) return;
     setBusy(true);
     try {
-      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
-      await done(`Linked ${issue.key} to ${goalName(form.goal)} (${form.weightage}%).`);
+      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note });
+      await done(`Linked ${issue.key} to ${goalName(form.goal)}.`);
       setSelected(null);  // saved: close the popup; the confirmation shows on the page
     } catch (e) { fail(e); }
     setBusy(false);
@@ -748,7 +783,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue?.link_id) return;
     setBusy(true);
     try {
-      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
+      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_role: form.role, contribution_note: form.note });
       await done(`Saved your changes to ${issue.key}.`);
       setSelected(null);
     } catch (e) { fail(e); }
@@ -791,9 +826,9 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
 
       <div className="jirastack">
         <section className="card">
-          <h2>Issues <small>Linked automatically from the skill file. Click an issue to change its goal, role or weightage.</small></h2>
+          <h2>Issues <small>Linked automatically from the skill file. Click an issue to change its goal or role. Effort shows which issues took the most time.</small></h2>
           <table className="issues">
-            <thead><tr><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Status</th><th>Manager status</th></tr></thead>
+            <thead><tr><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Effort</th><th>Status</th><th>Manager status</th></tr></thead>
             <tbody>
               {issues.map((i) => (
                 <tr key={i.key} className={`clickable ${i.key === selected ? "sel" : ""}`} onClick={() => { setSelected(i.key); setMessage(null); }}>
@@ -801,6 +836,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   <td><b>{i.summary}</b><div className="muted small">{i.issue_type} · {i.relation}</div></td>
                   <td>{statusChip(i.status)}</td>
                   <td className="nowrap">{day(i.resolved)}</td>
+                  <td>{i.link_id != null && i.score != null ? <EffortBar score={i.score} hours={i.hours} /> : <span className="muted">—</span>}</td>
                   <td>{linkCell(i)}</td>
                   <td>{approvalCell(i)}</td>
                 </tr>
@@ -827,7 +863,16 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   <button onClick={() => askAi()} disabled={ai.busy}>{ai.busy ? "Thinking…" : "✦ AI suggestions"}</button>
                   <span className="muted small">Suggests a goal type and goal for this issue.</span>
                   {ai.error && <p className="error">{ai.error}</p>}
-                  {ai.items && ai.items.length === 0 && <p className="muted small">No clear match. Pick the goal yourself.</p>}
+                  {issue.suggested_type && (
+                    <div className="aitype">
+                      <div><b>Suggested goal type: {issue.suggested_type}</b></div>
+                      {issue.suggested_reason && <div className="muted small">{issue.suggested_reason}</div>}
+                      {g.some((x) => x.category === issue.suggested_type)
+                        ? <div className="muted small">It is preselected below; change it if it is not right.</div>
+                        : <div className="small">You have no {issue.suggested_type} goal yet. Add one on My goals and, once your manager agrees it, this issue links itself on the next refresh.</div>}
+                    </div>
+                  )}
+                  {ai.items && ai.items.length === 0 && !issue.suggested_type && <p className="muted small">No clear match. Pick the goal yourself.</p>}
                   {ai.items?.map((x) => (
                     <div key={x.goal_id} className={`aiitem${form.goal === x.goal_id ? " on" : ""}`}>
                       <div className="grow"><b>{x.goal_type}</b> <span className={`chip ${x.confidence === "high" ? "ok" : "grey"}`}>{x.confidence}</span>
@@ -838,62 +883,34 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   {ai.items && ai.items.length > 0 && <p className="muted small">{ai.source === "ai" ? "Suggested by AI" : "AI was not available, so these come from fixed keyword rules"} · a hint until you press Use this and save.</p>}
                 </div>
                 {(() => {
-                  const types = Array.from(new Set(g.map((x) => x.category)));
-                  const curType = g.find((x) => x.id === form.goal)?.category ?? types[0] ?? "";
+                  const typeList = goalTypes.data?.map((t) => t.label) ?? Array.from(new Set(g.map((x) => x.category)));
+                  const curType = pickType || g.find((x) => x.id === form.goal)?.category || typeList[0] || "";
                   const inType = g.filter((x) => x.category === curType);
                   return (
                     <>
                       <label>Goal type
                         <select value={curType} onChange={(e) => {
+                          setPickType(e.target.value);
                           const list = g.filter((x) => x.category === e.target.value);
-                          setForm({ ...form, goal: (list.find((x) => x.id === issue.suggested_goal_id) ?? list[0])?.id ?? 0 });
+                          setForm({ ...form, goal: (list.find((x) => x.id === issue.suggested_goal_id) ?? list.find(isAgreed) ?? list[0])?.id ?? 0 });
                         }}>
-                          {types.map((t) => <option key={t} value={t}>{t}</option>)}
+                          {typeList.map((t) => <option key={t} value={t}>{t}{t === issue.suggested_type ? " (suggested)" : ""}</option>)}
                         </select>
                       </label>
                       <label>Goal
-                        <select value={form.goal} onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
+                        <select value={inType.some((x) => x.id === form.goal) ? form.goal : ""} disabled={inType.length === 0}
+                          onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
+                          {inType.length === 0 && <option value="">No {curType} goal yet</option>}
                           {inType.map((x) => <option key={x.id} value={x.id}>{x.success_criteria || x.title} · {x.weight} weightage{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
                         </select>
                       </label>
+                      {inType.length === 0 && <p className="small error">You have no {curType} goal yet. Add one on My goals and, once your manager agrees it, link this issue (or wait for it to link itself).</p>}
                     </>
                   );
                 })()}
-                {(() => {
-                  const goal = g.find((x) => x.id === form.goal);
-                  const limit = goal?.weightage_limit ?? 80;
-                  const known = goal?.weightage_used != null;
-                  // what the other issues on this goal already use (this issue's own share is not counted against itself)
-                  const own = issue.link_id ? (issue.weightage ?? 0) : 0;
-                  const left = Math.max(limit - ((goal?.weightage_used ?? 0) - own), 0);
-                  const over = known && Number(form.weightage) > left;
-                  const needRoom = known && (left < 1 || over);
-                  return (
-                    <>
-                      <label>Weightage (%) <span className="bad">*</span>
-                        <input type="number" min={1} max={known ? Math.min(100, left) : 100} step={1} required value={form.weightage}
-                          onChange={(e) => setForm({ ...form, weightage: e.target.value })} />
-                        {known && <span className={`small ${over ? "error" : "muted"}`}>{left}% left across all your goals (all goals together can use up to {limit}%)</span>}
-                      </label>
-                      {needRoom && (
-                        <div className="freeup">
-                          <b className="small">{left < 1 ? `The ${limit}% is used up.` : "Not enough room left."} Lower an older issue to free up weightage:</b>
-                          {siblings.length === 0 && <p className="muted small">No other Jira issues are linked, so there is nothing to lower. Use a smaller weightage.</p>}
-                          {siblings.map((r) => (
-                            <div key={r.link_id} className="freerow">
-                              <div className="grow small"><code>{r.key}</code> {r.summary} <span className="muted">· {r.goal_type}</span></div>
-                              <input type="number" min={1} max={100} value={sibEdit[r.link_id] ?? String(r.weightage ?? "")} aria-label={`Weightage for ${r.key}`}
-                                onChange={(e) => setSibEdit({ ...sibEdit, [r.link_id]: e.target.value })} />
-                              <span className="muted small">%</span>
-                              <button className="small" disabled={busy || sibEdit[r.link_id] == null || sibEdit[r.link_id] === String(r.weightage ?? "") || !(Number(sibEdit[r.link_id]) >= 1)}
-                                onClick={() => saveSibling(r)}>Update</button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
+                {issue.link_id != null && issue.score != null && (
+                  <p className="effortbox">Effort score <b>{issue.score}</b> · {issue.hours}h logged by you in Jira. Read-only: it shows which of your issues took the most time and effort.</p>
+                )}
                 <label>Your role</label>
                 <div className="chips">
                   {ROLES.map((r) => <button key={r} className={`rolechip ${form.role === r ? "on" : ""}`} onClick={() => setForm({ ...form, role: r })}>{label(r)}</button>)}
@@ -904,7 +921,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                 </label>
                 <p className="muted small">Done in Jira does not prove impact. Describe what changed and who else contributed.</p>
                 <div className="row">
-                  <button className="primary" onClick={issue.linked_goal_id ? save : link} disabled={busy || !form.goal || !weightageOk}>{issue.linked_goal_id ? "Save changes" : "Link evidence"}</button>
+                  <button className="primary" onClick={issue.linked_goal_id ? save : link} disabled={busy || !form.goal}>{issue.linked_goal_id ? "Save changes" : "Link evidence"}</button>
                   {issue.linked_goal_id && <button className="danger" onClick={unlink} disabled={busy}>Remove link</button>}
                   <button onClick={() => setSelected(null)}>{issue.linked_goal_id ? "Close" : "Cancel"}</button>
                 </div>
@@ -928,7 +945,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
 
 type WorkItem = { link_id: number; goal_id: number; goal: string; category: string; key: string; summary: string; issue_type: string | null;
   status: string | null; resolved: string | null; contribution_role: string; contribution_note: string; description: string | null;
-  source: "ai" | "rules" | "employee" | null; flagged: boolean; weightage?: number | null; approval_status?: string; manager_comment?: string | null };
+  source: "ai" | "rules" | "employee" | null; flagged: boolean; hours?: number | null; score?: number | null; approval_status?: string; manager_comment?: string | null };
 type WorkItems = { locked: boolean; items: WorkItem[]; described?: number; note?: string | null };
 const SOURCE_LABEL: Record<string, [string, string]> = { ai: ["AI draft", "ai"], rules: ["Fixed rules", "rules"], employee: ["Your words", "mine"] };
 
@@ -1010,7 +1027,8 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
       <div key={i.link_id} className={`wd-item ${i.flagged ? "flagged" : ""}`}>
         <div className="wd-head">
           <code>{i.key}</code><b className="grow">{i.summary}</b>
-          <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}{i.weightage != null ? ` · ${i.weightage}%` : ""}</span>
+          <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}</span>
+          {!i.flagged && i.score != null && <EffortBar score={i.score} hours={i.hours} />}
           {!i.flagged && <ApprovalChip status={i.approval_status} comment={i.manager_comment} />}
         </div>
         {i.approval_status === "changes_requested" && i.manager_comment && <p className="small error">Manager: {i.manager_comment}</p>}

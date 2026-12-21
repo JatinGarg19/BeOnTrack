@@ -1,16 +1,16 @@
-// Manager: approve the Jira issues employees linked to their goals, and keep or re-rate each weightage.
+// Manager: approve the Jira issues employees linked to their goals, or ask for changes. Each issue shows its read-only effort score.
 // Laid out as a tree: employee, then goal type, then goal, then the linked Jira issues.
 import { useState } from "react";
 import { api } from "./api";
-import { ApprovalChip } from "./employee";
+import { ApprovalChip, EffortBar } from "./employee";
 import { PageHead, label, useLoad } from "./ui";
 
 type Link = {
   link_id: number; key: string; summary: string; issue_type: string | null; status: string | null; goal_id: number; goal_type: string; goal: string; goal_weight: number;
-  contribution_role: string; contribution_note: string; description: string | null; weightage: number | null; employee_weightage: number | null;
+  contribution_role: string; contribution_note: string; description: string | null; hours: number | null; score: number | null;
   approval_status: string; manager_comment: string | null; auto_linked: boolean; flagged: boolean;
 };
-type Person = { user_id: number; name: string; title: string | null; pending: number; used: number; limit: number; links: Link[] };
+type Person = { user_id: number; name: string; title: string | null; pending: number; links: Link[] };
 type Data = { pending: number; people: Person[] };
 
 const TYPE_ORDER = ["Customer Success", "Company Goals", "Own Goals", "Future Goals"];
@@ -18,19 +18,16 @@ const TYPE_ORDER = ["Customer Success", "Company Goals", "Own Goals", "Future Go
 export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
   const data = useLoad<Data>("/manager/jira-links");
   const [filter, setFilter] = useState<"pending" | "all">("pending");
-  const [w, setW] = useState<Record<number, string>>({});
   const [asking, setAsking] = useState<Record<number, string | null>>({});  // link id -> comment being written
   const [open, setOpen] = useState<Set<string>>(new Set());  // opened tree nodes ("p:<user>", "t:<user>:<type>", "g:<goal>"); everything starts closed
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const flip = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const empW = (l: Link) => l.employee_weightage ?? l.weightage;  // what the employee proposed
-  const weightOf = (l: Link) => w[l.link_id] ?? String(l.weightage ?? l.employee_weightage ?? 10);
   const send = async (l: Link, decision: "approved" | "changes_requested", comment?: string) => {
     setBusy(l.link_id); setMsg(null);
     try {
-      await api.post(`/manager/jira-links/${l.link_id}/review`, decision === "approved" ? { decision, weightage: Number(weightOf(l)) } : { decision, comment });
-      setMsg({ ok: true, text: decision === "approved" ? `Approved ${l.key} at ${weightOf(l)}%.` : `Asked for changes on ${l.key}.` });
+      await api.post(`/manager/jira-links/${l.link_id}/review`, decision === "approved" ? { decision } : { decision, comment });
+      setMsg({ ok: true, text: decision === "approved" ? `Approved ${l.key}.` : `Asked for changes on ${l.key}.` });
       setAsking((a) => ({ ...a, [l.link_id]: null }));
       await data.reload(); onChanged();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
@@ -52,15 +49,12 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
         {l.manager_comment && l.approval_status === "changes_requested" && <div className="small error">You asked: {l.manager_comment}</div>}
       </div>
       <div className="apv-role">{label(l.contribution_role)}</div>
-      <div className="apv-emp">{empW(l) != null ? <b>{empW(l)}%</b> : <span className="muted small">Not set</span>}</div>
-      <div className="apv-you nowrap">
-        <input type="number" min={1} max={100} value={weightOf(l)} disabled={l.flagged} aria-label={`Your weightage for ${l.key}`}
-          onChange={(e) => setW({ ...w, [l.link_id]: e.target.value })} /> %
-      </div>
+      <div className="apv-emp">{l.score != null ? <EffortBar score={l.score} hours={l.hours} /> : <span className="muted small">—</span>}</div>
+      <div className="apv-you muted small">{l.hours != null ? `${l.hours}h logged` : ""}</div>
       <div className="apv-status"><ApprovalChip status={l.approval_status} comment={l.manager_comment} /></div>
       <div className="apv-act">
         {l.flagged ? <span className="muted small">Flagged</span> : <>
-          <button className="primary small" disabled={busy === l.link_id || !(Number(weightOf(l)) >= 1)} onClick={() => send(l, "approved")}>
+          <button className="primary small" disabled={busy === l.link_id} onClick={() => send(l, "approved")}>
             {l.approval_status === "approved" ? "Update" : "Approve"}</button>
           <button className="small" disabled={busy === l.link_id} onClick={() => setAsking({ ...asking, [l.link_id]: asking[l.link_id] == null ? "" : null })}>Request changes</button></>}
       </div>
@@ -77,7 +71,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
 
   return (
     <>
-      <PageHead title="Jira approvals" sub="Approve the Jira issues your team linked to their goals. Keep each weightage or set a new one; approved values show on the employee's dashboards." />
+      <PageHead title="Jira approvals" sub="Approve the Jira issues your team linked to their goals. The effort score shows which issues took the most time. Approved issues show as approved on the employee's dashboards." />
       <section className="card">
         <div className="row">
           <h2>Linked Jira issues <small className="muted">{data.data ? `${data.data.pending} waiting for you` : ""}</small></h2>
@@ -99,7 +93,6 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
                 <h3>{p.name}</h3>
                 <span className="muted small grow">{p.title}</span>
                 <span className="chip amberchip">{p.pending} pending</span>
-                <span className="muted small">weightage used <b>{p.used}%</b> of {p.limit}%</span>
               </div>
               {pOpen && types.map((t) => {
                 const tLinks = p.shown.filter((l) => l.goal_type === t);
@@ -124,8 +117,8 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
                           </div>
                           {gOpen && <div className="apv-table">
                             <div className="apv-row apv-cols muted small">
-                              <div className="apv-issue">Issue</div><div className="apv-role">Role</div><div className="apv-emp">Employee's weightage</div>
-                              <div className="apv-you">Your weightage</div><div className="apv-status">Status</div><div className="apv-act" />
+                              <div className="apv-issue">Issue</div><div className="apv-role">Role</div><div className="apv-emp">Effort</div>
+                              <div className="apv-you">Time</div><div className="apv-status">Status</div><div className="apv-act" />
                             </div>
                             {gl.map(row)}
                           </div>}
