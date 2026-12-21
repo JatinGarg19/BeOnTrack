@@ -88,6 +88,17 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 - **People not in the file** stay as they are.
 - **Sample files and the column reference:** [docs/samples/org](docs/samples/org/README.md).
 
+## Open it by hostname (other computers on the network)
+- **Address:** the development frontend listens on all network interfaces, so it opens at `http://<computer-name>:5173` and at `http://<ip-address>:5173`, as well as at localhost.
+  - It answers only to this computer's name, its company-domain form (`<name>.<USERDNSDOMAIN>`), localhost and IP addresses.
+  - Add other names (for example a DNS alias) with `BEONTRACK_ALLOWED_HOSTS=name1,name2` before `npm run dev`.
+- **Backend stays private:** it listens on `127.0.0.1:8000` only and is reached through the frontend's `/api` proxy, so the API is never exposed directly.
+- **Other computers need a firewall rule.** Windows Firewall blocks inbound connections by default; on the same computer it works without one. An administrator can allow the port on the company and private networks only:
+  `New-NetFirewallRule -DisplayName "BeOnTrack dev 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Domain,Private`
+  Company-managed computers may block this by policy; ask IT.
+- **Security:** with `DEMO_MODE=true`, anyone who can reach the address can sign in as a demo user without a password. That is acceptable only for synthetic demo data on a trusted network. Turn the firewall rule off after the demo.
+- **Docker:** `docker compose up` already publishes the app on port 8080 on all interfaces.
+
 ## Tests and evals
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
