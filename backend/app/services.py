@@ -83,10 +83,11 @@ def _goal_out(db: Session, goal: Goal) -> dict:
     snaps = db.scalars(select(JiraIssueSnapshot).join(GoalJiraLink, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                        .where(GoalJiraLink.goal_id == goal.id)).all()
     jira = len(snaps)
+    approved = db.scalar(select(func.count()).select_from(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id, GoalJiraLink.approval_status == "approved")) or 0
     done = sum(1 for s in snaps if (s.fields or {}).get("resolved"))  # resolved in Jira = done; the rest are in progress
     coverage = "gap" if (jira == 0 or goal.status == "at_risk") else "covered"  # evidence coverage, never a score
     return {"id": goal.id, "title": goal.title, "category": goal.category, "weight": goal.weight, "status": goal.status,
-            "success_criteria": goal.success_criteria, "linked_jira": jira, "linked_jira_done": done,
+            "success_criteria": goal.success_criteria, "linked_jira": jira, "linked_jira_done": done, "linked_jira_approved": approved,
             "coverage": coverage, "metric": metric_out(goal),
             "weightage_used": _used_weightage(db, goal.owner_id, goal.cycle_id), "weightage_limit": MAX_LINK_WEIGHTAGE}
 
@@ -172,7 +173,9 @@ def goal_evidence(db: Session, caller: Caller, goal_id: int) -> dict:
     return {
         "goal": _goal_out(db, goal),
         "jira": [{"link_id": l.id, "key": s.issue_key, **s.fields, "contribution_role": l.contribution_role,
-                  "contribution_note": l.contribution_note, "weightage": l.weightage, "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
+                  "contribution_note": l.contribution_note, "weightage": l.weightage, "approval_status": l.approval_status,
+                  "manager_comment": l.manager_comment, "employee_weightage": l.employee_weightage,
+                  "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
                  for l, s in rows],
     }
 
@@ -288,6 +291,8 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
                     "contribution_role": link.contribution_role if link else None,
                     "contribution_note": link.contribution_note if link else None,
                     "weightage": link.weightage if link else None,
+                    "approval_status": link.approval_status if link else None, "manager_comment": link.manager_comment if link else None,
+                    "employee_weightage": link.employee_weightage if link else None,
                     "auto_linked": bool(link.auto_linked) if link else False, "auto_reason": link.auto_reason if link else None,
                     "suggested_goal_id": None if (link or snap.flagged_reason) else suggest(snap.fields)})
     # Resolved and unlinked first (newest first), then in-progress, then linked, then flagged.
@@ -354,7 +359,7 @@ def _auto_link(db: Session, caller: Caller, pairs: list, open_goals: list, linke
             continue  # the 80% is used up: the issue stays unlinked until the employee frees some weightage
         how = involvement(issue, caller.user.jira_account_id or "")
         link = GoalJiraLink(goal_id=pick["goal_id"], snapshot_id=snap.id, linked_by=caller.id, contribution_role=_default_role(how),
-                            contribution_note="", weightage=min(DEFAULT_WEIGHTAGE, room), linked_as_done=bool(snap.fields.get("resolved")),
+                            contribution_note="", weightage=min(DEFAULT_WEIGHTAGE, room), employee_weightage=min(DEFAULT_WEIGHTAGE, room), approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")),
                             auto_linked=True, auto_reason=f"{pick['reason']} ({pick['confidence']} confidence, {'AI' if source == 'ai' else 'keyword rules'})"[:300])
         db.add(link)
         db.flush()
@@ -383,6 +388,8 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
     before = (link.goal_id, link.contribution_role, link.weightage)
     link.goal_id, link.contribution_role, link.contribution_note, link.weightage = target.id, role, (note or "")[:2000], weightage
     link.auto_linked = False  # the employee has reviewed it
+    if (link.goal_id, link.contribution_role, link.weightage) != before:  # goal, role or weightage changed: the manager looks again
+        link.approval_status, link.employee_weightage, link.manager_comment, link.approved_by, link.approved_at = "pending", weightage, None, None, None
     audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1], from_weightage=before[2])
     db.commit()
     return {"link_id": link.id, "goal_id": link.goal_id}
@@ -440,7 +447,8 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
         raise HTTPException(409, "This issue is already linked to this goal")
     _check_weightage_room(db, goal.owner_id, goal.cycle_id, weightage)
     link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role,
-                        contribution_note=(note or "")[:2000], weightage=weightage, linked_as_done=bool(snap.fields.get("resolved")))
+                        contribution_note=(note or "")[:2000], weightage=weightage, employee_weightage=weightage,
+                        approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")))
     db.add(link)
     db.flush()
     for skip in db.scalars(select(JiraAutoLinkSkip).where(JiraAutoLinkSkip.user_id == caller.id, JiraAutoLinkSkip.issue_key == issue_key)):
@@ -628,6 +636,11 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
             reminders.append({"kind": "stale", "text": f"{name(g)} has no Jira work linked yet.", "action": {"tab": "jira", "label": "Link Jira work"}})
         elif (g["days_since_evidence"] or 0) >= 14:
             reminders.append({"kind": "stale", "text": f"{name(g)}: nothing new for {g['days_since_evidence']} days.", "action": {"tab": "jira", "label": "Link Jira work"}})
+    changes = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
+                        .where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, GoalJiraLink.approval_status == "changes_requested")) or 0
+    if changes:
+        reminders.append({"kind": "manager", "text": f"Your manager asked for changes on {changes} linked Jira issue{'s' if changes > 1 else ''}.",
+                          "action": {"tab": "jira", "label": "Review"}})
     for g in ctx_goals:  # measured goals whose actual value has gone quiet
         if g["progress_pct"] is not None and g["status"] in ("active", "at_risk"):
             quiet = g["days_since_progress"]

@@ -32,7 +32,7 @@ def test_describe_all_then_edit_and_draft_uses_the_employees_words(client):
 def test_descriptions_are_owner_only_and_validated(client):
     login(client, "employee.demo")
     link_id = _items(client)["items"][0]["link_id"]
-    too_long = client.put(f"/api/appraisals/work-items/{link_id}", json={"description": "x" * 301})
+    too_long = client.put(f"/api/appraisals/work-items/{link_id}", json={"description": "x" * 451})
     assert too_long.status_code == 422
     cleared = client.put(f"/api/appraisals/work-items/{link_id}", json={"description": ""}).json()
     assert cleared["description"] is None and cleared["source"] is None
@@ -63,7 +63,7 @@ def test_bad_model_text_falls_back_to_rules(client, monkeypatch):
             if "descriptions" in schema["properties"]:
                 items = context["items"]
                 bad = ["I cut errors by 87% for every customer.", "I did outstanding work, better than my colleagues.",
-                       "One. Two. Three sentences here."]
+                       "One. Two. Three. Four sentences here."]
                 return {"descriptions": [{"ref": i["ref"], "text": bad[n % 3]} for n, i in enumerate(items)] +
                                        [{"ref": "jira:CONN-999", "text": "I worked on something else."}]}
             return super().complete_json(system, user, schema, context)

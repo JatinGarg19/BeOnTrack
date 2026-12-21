@@ -203,7 +203,7 @@ def seed(reset: bool = False) -> None:
 
     snaps = {}
 
-    def link(g, key, role, note="", at=None):
+    def link(g, key, role, note="", at=None, weightage=None, approval=None, comment=None):
         if key not in snaps:
             issue = fixture[key]
             if issue.get("_resolved_before"):  # reopened since it was linked: store the snapshot as it was when linked
@@ -217,7 +217,9 @@ def seed(reset: bool = False) -> None:
             snaps[key] = s
         when = at or datetime(2026, 12, 14, 9, 0)
         db.add(GoalJiraLink(goal_id=g.id, snapshot_id=snaps[key].id, linked_by=g.owner_id, contribution_role=role, contribution_note=note,
-                            created_at=when, linked_as_done=bool(snaps[key].fields.get("resolved"))))
+                            created_at=when, linked_as_done=bool(snaps[key].fields.get("resolved")),
+                            weightage=weightage, employee_weightage=weightage, approval_status=approval or "pending", manager_comment=comment,
+                            approved_by=mgr.id if approval else None, approved_at=when if approval else None))
         db.add(AuditLog(actor_id=g.owner_id, action="goal.jira_link", entity_type="goal", entity_id=g.id,
                         detail={"issue_key": key, "role": role}, created_at=when))
 
@@ -262,10 +264,11 @@ def seed(reset: bool = False) -> None:
               [(datetime(2026, 12, 9, 9, 20), 2, "Page layout story done."), (datetime(2026, 12, 16, 9, 20), 3, "")])
     # Weights: Customer Success 40 · Company Goals 30 (15 + 15) · Own Goals 15 (10 + 5) · Future Goals 15 = 100.
     # The weekly habit: a few minutes each Monday, so the trail spans the quarter.
-    link(e1, "CONN-101", "implementer", "Retries with back-off for timeouts.", datetime(2026, 11, 9, 9, 10))
-    link(e1, "CONN-108", "owner", "Found and fixed the start-up failure.", datetime(2026, 11, 23, 9, 5))
+    link(e1, "CONN-101", "implementer", "Retries with back-off for timeouts.", datetime(2026, 11, 9, 9, 10), weightage=10, approval="approved")
+    link(e1, "CONN-108", "owner", "Found and fixed the start-up failure.", datetime(2026, 11, 23, 9, 5), weightage=5, approval="approved")
     link(e1, "CONN-115", "implementer", "Kai Demo reviewed the tests.", datetime(2026, 12, 14, 9, 6))
-    link(e2, "CONN-121", "owner", "", datetime(2026, 12, 14, 9, 8))
+    link(e2, "CONN-121", "owner", "", datetime(2026, 12, 14, 9, 8), weightage=5, approval="changes_requested",
+         comment="Add a note on who used the guide and what it changed.")
     link(e4, "CONN-126", "owner", "Draft ready; pilot not run yet.", datetime(2026, 12, 18, 16, 30))
     link(e5, "CONN-182", "owner", "Setup notes shared with the team.", datetime(2026, 12, 8, 9, 14))
     link(e6, "CONN-180", "owner", "First HSC App story.", datetime(2026, 12, 9, 9, 18))

@@ -38,7 +38,8 @@ def _item_out(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:
     return {"link_id": link.id, "goal_id": goal.id, "goal": goal.title, "category": goal.category, "key": snap.issue_key,
             "summary": f.get("summary", ""), "issue_type": f.get("issue_type"), "status": f.get("status"), "resolved": f.get("resolved"),
             "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
-            "description": link.work_summary, "source": link.work_summary_source, "flagged": bool(snap.flagged_reason)}
+            "description": link.work_summary, "source": link.work_summary_source, "flagged": bool(snap.flagged_reason),
+            "weightage": link.weightage, "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment}
 
 
 def list_items(db: Session, caller: Caller) -> dict:
@@ -51,7 +52,8 @@ def _model_input(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dic
     f = snap.fields
     return {"ref": f"jira:{snap.issue_key}", "key": snap.issue_key, "summary": f.get("summary", ""), "issue_type": f.get("issue_type"),
             "status": f.get("status"), "resolved": f.get("resolved"), "goal": goal.title,
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or ""}
+            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
+            "comments": [{"author": c.get("author", ""), "text": c.get("text", "")} for c in (f.get("comments") or [])[-3:]]}
 
 
 def describe(db: Session, caller: Caller, provider: Provider, link_ids: list[int] | None = None) -> dict:

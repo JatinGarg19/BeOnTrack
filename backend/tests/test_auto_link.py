@@ -28,7 +28,7 @@ def test_refresh_links_every_unflagged_issue(auto):
             assert not i["linked_goal_id"]
         elif i["linked_goal_id"]:
             if i["auto_linked"]:
-                assert i["linked_goal_id"] in open_ids and i["weightage"] == 10 and i["auto_reason"]
+                assert i["linked_goal_id"] in open_ids and 1 <= i["weightage"] <= 10 and i["auto_reason"]
     assert sum(1 for i in issues if i["auto_linked"]) > 0
     again = _refresh(auto)
     assert {i["key"]: i["link_id"] for i in again} == {i["key"]: i["link_id"] for i in issues}  # nothing re-linked or duplicated
