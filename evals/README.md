@@ -19,7 +19,7 @@ Other cases run fixed code with no model:
 - **stub** (4 cases): output validation, using scripted bad model output.
 - **pytest** (15 cases): API, security and role-based access tests, such as cross-employee access, Leadership privacy, sign-in and CSRF.
 
-That makes 69 golden cases in total, 55 of them automated (pytest now covers 15 API, security and access-control cases). The other 14 cover features not built yet, such as AI goal drafting. The full list, with inputs, is in [CASES.md](CASES.md); rebuild it with `python evals/make_cases_md.py`.
+That makes 75 golden cases in total, 61 of them automated (pytest now covers 15 API, security and access-control cases). The other 14 cover features not built yet, such as AI goal drafting. The full list, with inputs, is in [CASES.md](CASES.md); rebuild it with `python evals/make_cases_md.py`.
 
 ## How a case is graded
 

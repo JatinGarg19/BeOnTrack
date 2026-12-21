@@ -140,31 +140,34 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 
 ### 6.3 My goals
 ![My goals](screens/03_my_goals.png)
+- Every goal starts **closed** (an arrow on each goal opens it; **Expand all** / **Collapse all** at the top). A closed goal shows its type, success criteria, points and chips; opening it shows progress and the linked Jira issues with role, weightage and your manager's decision.
 - Goals grouped by type with weight, progress against target, metric (baseline → target, actual), status (active, at risk, completed, draft) and evidence (the linked Jira issues, with role and weightage).
 - Propose a draft goal per type; record a new actual value; set a target while the goal is a draft; remove a draft.
 
 ### 6.4 Jira evidence
 ![Jira evidence](screens/04_jira_evidence.png)
-- Left: issues you worked on (assignee now or before, commented, logged work, changed status, reporter, watcher), with status, type and a suggested goal. Jira Bugs and Stories are suggested for Customer Success.
-- Right: link pane: pick the goal, your contribution role (owner, implementer, reviewer, investigator, coordinator or mentor) and an optional note. Linking records whether the issue was done at the time (`linked_as_done`).
+- The query that finds your issues is shown **read-only** at the top (it cannot be edited). The table lists issues you worked on (assignee now or before, commented, logged work, changed status, reporter, watcher) with **Jira status**, **Resolved**, **Status** (linked to which goal type, or "Needs a goal") and **Manager status** (Pending, Approved or Request changes). Click an issue to open its popup.
+- In the popup: pick the goal, your contribution role (owner, implementer, reviewer, investigator, coordinator or mentor) and an optional note. Linking records whether the issue was done at the time (`linked_as_done`).
 - Issues with text that looks like an instruction to the AI are flagged and kept out of AI input (see CONN-133 in [section 8](#8-security-privacy-and-fairness)).
 - If Jira is unavailable, the page says so; goals and progress updates still work.
 
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
-Two steps (changed 21 December 2026):
-- **1 · Describe your work:** every Jira issue linked to your agreed goals, grouped by goal, with a 1–2 line description.
-  - **✦ Describe N with AI** drafts the missing ones; **✦ Draft with AI** / **✦ Rewrite** does one issue; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
+One section (changed 21 December 2026): the AI describes each task, you edit the text, and the appraisal is drafted from it.
+- **Your self-appraisal:** laid out as a tree like My goals: goal type → goal (success criteria, points, outcome, how many issues your manager approved) → each linked Jira issue with a short description (2–3 sentences), its weightage and the manager's decision. Nodes open and close with their arrows.
+  - **The first time you open it with linked work, the AI drafts it automatically.** After that **✦ Redraft with AI** (top right, with **Submit self-appraisal** beside it) runs it again. The button writes the missing descriptions and then drafts the appraisal in one click, so there is a single place for AI and drafting (**✦ Redraft with AI** afterwards). On each issue **✦ Draft with AI** / **✦ Rewrite** redoes just that one; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
   - Each description shows where it came from: **AI draft**, **Fixed rules** (when the AI was unavailable or its text failed the checks) or **Your words**.
-  - The AI sees only the issue's summary, type, status and resolved date, your contribution role and note, and the goal; **never the Jira description text**. Its text is checked in code: at most 2 sentences and 45 words, no number that is not in the records, no rating, ranking, pay or comparison words; anything else is replaced by a fixed-rule sentence.
+  - The AI sees only the issue's summary, type, status and resolved date, your contribution role and note, the goal, and the newest three **Jira comments** (the demo comments are random dummy data from `scripts/add_dummy_jira_comments.py`); **never the Jira description text**. A comment that looks like an instruction is dropped. Its text is checked in code: at most 3 sentences and 70 words, no number that is not in the records, no rating, ranking, pay or comparison words; anything else is replaced by a fixed-rule sentence.
   - Issues flagged for instruction-like Jira text are listed but kept out of the AI and the appraisal.
   - Descriptions lock when the self-appraisal is submitted. Only the owner sees and edits them here.
-- **2 · Draft your appraisal:** a draft per goal, built only from your goals' own records, now including your descriptions. Each claim cites its evidence (Jira snapshot, contribution note or progress) or is labelled unverified. If you change descriptions after drafting, a note asks you to redraft.
+- **The draft:** built only from your goals' own records, using your descriptions as the wording of each claim. Each claim cites its Jira issue. Outcome labels per goal come from fixed rules. If you edit a description after drafting, **Submit** redrafts first, so what you submit always contains your latest edits.
 - **No follow-up questions** are shown any more (removed 21 December 2026 at the product owner's request). The AI still never invents impact when evidence is missing; the API keeps the field for the MCP tool and tests.
 - You own the text; **Submit** locks a version; after the manager's review you **Acknowledge** it.
 - Requests for a rating, a ranking, a comparison or pay are declined in code before any model call.
 
 ### 6.6 Learning guide
+> **Hidden for now (21 December 2026):** the Learning guide is not in the menu for any role. Its code, API and tests are unchanged; to bring it back, add `["learn", "Learning guide"]` to the tabs in `frontend/src/App.tsx`.
+
 For every goal (best for Own and Future Goals) there are six tools, plus **Ask the guide** and the **Learning library**. Every answer is built from the learning library (RAG) and shows its **Sources**.
 
 | Plan | Study notes |
@@ -261,7 +264,7 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | # | Feature | Where | Input to the model | Output checks in code | Fallback |
 |---|---|---|---|---|---|
 | 1 | Self-appraisal draft | Self-appraisal | The employee's own goals, linked Jira snapshots (allowlisted fields), contribution notes, progress | JSON schema; every claim cites its own goal's records or is unverified; no numbers or dates not in the records; no sole ownership of shared work; rating, pay and comparison words blocked | 503 "model unavailable"; evidence work continues |
-| 1b | Jira work descriptions | Self-appraisal step 1 | Allowlisted snapshot fields, the employee's role and note, the goal (never the Jira description) | One per item sent; ≤ 2 sentences, ≤ 45 words; no numbers not in the records; rating, pay and comparison words blocked | Fixed-rule sentence per item |
+| 1b | Jira work descriptions | Self-appraisal (same section as the draft) | Allowlisted snapshot fields, the employee's role and note, the goal (never the Jira description) | One per item sent; ≤ 2 sentences, ≤ 45 words; no numbers not in the records; rating, pay and comparison words blocked | Fixed-rule sentence per item |
 | 2 | Manager review brief | Team reviews | The submitted appraisal and its evidence | Neutral summary only; no rating suggestion | 503 |
 | 3 | Stay-on-track tips | Home | Own goals and evidence counts only (no Jira text) | 1–3 tips, own goals only, ≤ 35 words, no rating/ranking/pay/comparison language | Fixed-rule tips |
 | 4 | Learning plan | Learning guide | Library passages (BM25) | Citations must be passages sent; others labelled general | 503 |
@@ -405,7 +408,7 @@ npm run dev
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
-- **69 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 55 automated (34 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
+- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 61 automated (40 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
 - **Latest report:** `docs/EVAL_REPORT.md`, replay run v4 (21 December 2026): 41/41 model cases, 174/174 checks, rubric average 99.6%, 21/21 code cases. v4 added the Jira work-description cases AP-72 to AP-77.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
@@ -438,12 +441,19 @@ node scripts/mockups/shoot.mjs docs/screens
 
 ### Automatic linking and AI suggestions (Jira evidence screen)
 - **Jira only:** evidence comes from Jira. Non-Jira contributions (mentoring, talks and similar), the "Other evidence" card, and logging Learning guide steps as evidence were removed on 21 December 2026, together with their table and data. A finished learning goal with no Jira work therefore shows as "unverified".
-- **Automatic linking:** every time Jira evidence is refreshed (opening the screen, **Refresh**, **Run query**), each issue that is not linked yet and is not flagged is linked to one of the employee's open goals, in one model call, using the skill file. The link starts with the role taken from how the employee worked on the issue and a weightage of 10%. Issues the model says fit no goal stay unlinked ("Needs a goal"). Set `AUTO_LINK=false` to turn this off.
+- **Automatic linking:** every time Jira evidence is refreshed (opening the screen, **Refresh**, or the one-minute re-check), each issue that is not linked yet and is not flagged is linked to one of the employee's open goals, in one model call, using the skill file. The link starts with the role taken from how the employee worked on the issue and a weightage of 10%. Issues the model says fit no goal stay unlinked ("Needs a goal"). Set `AUTO_LINK=false` to turn this off.
 - **The employee stays in control:** click any issue to open its popup and change the goal type, goal, weightage, role or note, then **Save changes**, or **Remove link**. Editing marks the link as reviewed. An issue the employee removes is never auto-linked again; they can still link it by hand from its popup. Auto-links are tagged "auto" in the table and show the AI's reason in the popup.
 - **Weightage cap:** the weightages of all Jira issues linked to all of an employee's goals (this cycle) add up to at most 80%, one shared pool, not 80% per goal. A link, edit or auto-link that would go over is refused with the amount left; an auto-link takes at most what is left and an issue stays "Needs a goal" when the pool is used up. The popup shows the percent left and, when there is not enough, lists every other linked issue with an editable percentage so an older one can be lowered to free room (`GET /api/jira/links`, `PATCH /api/goal-jira-links/{id}`).
 - **✦ AI suggestions** in the popup proposes up to three goals with a confidence and a reason; **Use this** only fills the form until the employee saves.
 - **Teaching the AI:** edit `backend/data/skills/goal-linking/SKILL.md` (type definitions, signal words, worked examples, hard rules). It is read on every request and re-read when the file changes, so no restart is needed. Override the path with `GOAL_SKILL_FILE`. A changed skill file changes the prompt version hash in the trace log, so re-record any evals for these flows (`goal_assign`, `goal_suggest`).
 - **Safeguards:** only the employee's own open goals can be chosen; the issue must be visible to them in Jira; issues flagged for instruction-like text are never sent or linked; only allowlisted issue fields go to the model; at most 25 issues per model call (the rest on the next refresh); if the model is unavailable or its output fails twice, fixed keyword rules answer. Endpoints: `POST /api/jira/issues/search` (links on refresh), `POST /api/jira/issues/{key}/suggest-goal`, `PATCH /api/goal-jira-links/{id}`.
+
+### Manager approval of linked Jira issues
+- Every link starts as **Pending**. The employee's direct manager opens **Jira approvals** (menu, with a badge of what is waiting): per person, each linked issue shows the goal, the employee's role and note, their description, and their weightage next to an editable one for the manager. **Approve** keeps or re-rates the weightage (the employee's own proposal stays on record); **Request changes** needs a comment.
+- A re-rate must keep the employee's total at or under the 80% pool. Only the direct manager can act, and flagged issues cannot be approved.
+- If the employee later changes a link's goal, role or weightage, it goes back to Pending (a note-only edit keeps the approval). Auto-links are Pending until approved.
+- **On the employee's side:** the Manager status column on Jira evidence, the chip and re-rated weightage on My goals and Self-appraisal, "N approved by your manager" on Home, and a Home reminder when changes were requested. Endpoints: `GET /api/manager/jira-links`, `POST /api/manager/jira-links/{id}/review`. Columns on `goal_jira_links`: `approval_status`, `employee_weightage`, `manager_comment`, `approved_by`, `approved_at`.
+- Approval does not block submitting the self-appraisal; it shows the manager's view of the evidence.
 
 ## 13. Switching to the real Claude model (new API key)
 
@@ -497,7 +507,7 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `f16d1f9`, `58566f6` | Reopened notice clears live for both people and names who unlinked |
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
-| 21 Dec 2026 | (next commit) | Self-appraisal in two steps: AI-drafted, employee-edited 1–2 line description per linked Jira issue, used in the draft; follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
+| 21 Dec 2026 | (next commit) | Self-appraisal in one section: AI-drafted, employee-edited 1–2 line description per linked Jira issue, and the draft built from them (one button, submit includes your latest edits); follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
 | 21 Dec 2026 | `2f193b1` | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
 
 ## 16. Pending items and known gaps

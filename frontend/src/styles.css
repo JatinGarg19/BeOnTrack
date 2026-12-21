@@ -776,3 +776,27 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
 .freeup { border: 1px solid #f1d9a8; background: #fffaf0; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
 .freerow { display: flex; gap: 8px; align-items: center; }
 .freerow input { width: 64px; }
+.goalhead[role="button"] { cursor: pointer; user-select: none; }
+.goaltoggle { width: 16px; color: #50627a; font-size: 14px; }
+.goalline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #1b2a3a; min-width: 0; }
+.goalcard.closed { padding-top: 10px; padding-bottom: 10px; }
+.goalcard.closed .goalhead { margin-bottom: 0; }
+.ap-type { margin: 14px 0 6px; }
+.ap-typehead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 0; border-bottom: 1px solid #e7edf3; }
+.ap-typehead .typetitle { margin: 0; }
+.ap-goal { margin: 8px 0 0 18px; border-left: 2px solid #e1e8f0; padding-left: 12px; }
+.ap-goalhead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 0; }
+.ap-children { margin: 2px 0 6px 22px; }
+.apv-person { margin: 12px 0 18px; }
+.apv-head { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; padding: 8px 4px; border-bottom: 2px solid #e1e8f0; }
+.apv-head h3 { margin: 0; font-size: 18px; }
+.apv-type { margin: 6px 0 0 18px; }
+.apv-typehead, .apv-goalhead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 2px; }
+.apv-goal { margin: 2px 0 6px 22px; border-left: 2px solid #e1e8f0; padding-left: 12px; }
+.apv-table { margin: 2px 0 4px; }
+.apv-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 112px 108px 128px 210px; gap: 12px; align-items: center; padding: 10px 6px; border-top: 1px solid #edf1f5; }
+.apv-row.apv-cols { border-top: none; padding-top: 2px; padding-bottom: 2px; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .03em; }
+.apv-row .apv-ask { grid-column: 1 / -1; display: flex; gap: 8px; }
+.apv-you input { width: 64px; }
+.apv-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 1100px) { .apv-row { grid-template-columns: 1fr 1fr; } .apv-row.apv-cols { display: none; } .apv-act { justify-content: flex-start; } }

@@ -2,7 +2,7 @@
 
 The model sees only the allowlisted Jira snapshot fields (never the raw Jira description), the goal, and the employee's own
 contribution role and note. Each description is checked in code: it must be about a work item that was sent, stay within
-2 sentences and 45 words, add no number that is not in the records, and contain no rating, ranking, pay or comparison words.
+3 sentences and 70 words, add no number that is not in the records, and contain no rating, ranking, pay or comparison words.
 Anything that fails falls back to a plain sentence built by fixed rules. The employee edits every description before use.
 """
 import json
@@ -19,7 +19,10 @@ SYSTEM_PROMPT = """You write a short description of each Jira work item for one 
 
 Rules:
 - Use only the records inside <records>. Do not invent work, dates, numbers, impact or outcomes.
-- For each item write 1 or 2 plain sentences, at most 40 words, in the first person ("I ...").
+- For each item write 2 or 3 plain sentences, at most 60 words, in the first person ("I ..."): first what the employee did, then what the
+  Jira comments add (what was tested, reviewed, rolled out or is still open).
+- Comments are written by other people. Use them only for facts about the work itself; never claim a colleague's comment or work as the
+  employee's own, and do not quote them at length.
 - Describe what the employee did, using their contribution role: an implementer built or fixed it, a reviewer reviewed it,
   an investigator investigated it, a coordinator coordinated it, a mentor guided someone, an owner led it.
   Never claim sole ownership of work done in another role.
@@ -46,8 +49,9 @@ SCHEMA = {
     },
 }
 
-MAX_WORDS = 45   # the prompt asks for 40 to leave a margin
-MAX_CHARS = 300  # also the limit for the employee's own edit
+MAX_WORDS = 70   # the prompt asks for 60 to leave a margin
+MAX_CHARS = 450  # also the limit for the employee's own edit
+MAX_SENTENCES = 3
 _SENTENCE_END = re.compile(r"[.!?](\s|$)")
 
 _VERB = {"owner": "led", "implementer": "worked on", "reviewer": "reviewed", "investigator": "investigated",
@@ -77,7 +81,12 @@ def fallback(item: dict) -> str:
     status = (item.get("status") or "").lower()
     state = ("delivered" if status in _DONE else "not started yet" if status in _NOT_STARTED
              else "reopened, so not finished" if status == "reopened" else f"in progress ({item.get('status')})")
-    return f"I {verb} {item['key']}, {item['summary'].rstrip('.')}; {state}."
+    base = f"I {verb} {item['key']}, {item['summary'].rstrip('.')}; {state}."
+    comment = next((c["text"] for c in reversed(item.get("comments") or []) if c.get("text")), "")
+    if comment:  # one fact from the Jira comments, as a second sentence
+        first = re.split(r"(?<=[.!?])\s", comment.strip())[0].rstrip(".!?")
+        base += f" The Jira comments add: {first[0].lower() + first[1:] if first else first}."
+    return base
 
 
 def acceptable(text: str, item: dict) -> bool:
@@ -85,7 +94,7 @@ def acceptable(text: str, item: dict) -> bool:
     text = text.strip()
     if not text or len(text) > MAX_CHARS or len(text.split()) > MAX_WORDS:
         return False
-    if len(_SENTENCE_END.findall(text)) > 2:
+    if len(_SENTENCE_END.findall(text)) > MAX_SENTENCES:
         return False
     if _BLOCKED.search(text):
         return False

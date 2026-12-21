@@ -4,6 +4,7 @@ import { fmtValue, weightedProgress } from "./charts";
 import { ExecDashboard } from "./exec";
 import { HrDocuments, OrgChart } from "./hr";
 import { LearningGuide } from "./learning";
+import { JiraApprovals } from "./approvals";
 import { ProfileCard, ProfileRequests } from "./profile";
 import { Reminders } from "./reminders";
 import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
@@ -266,7 +267,7 @@ function useJira(): Jira {
   return { data, busy, error, refresh };
 }
 
-const ICONS: Record<string, string> = { learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
+const ICONS: Record<string, string> = { approvals: "☑", learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
 
 export default function App() {
   const me = useLoad<Me>("/users/me");
@@ -275,6 +276,8 @@ export default function App() {
   const cycle = useLoad<Cycle>("/cycles/current");
   const unread = useLoad<{ unread: number }>(me.data ? "/reminders/unread" : null, [me.data?.id]);
   const jira = useJira();
+  // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
+  const approvals = useLoad<{ pending: number }>(me.data?.capabilities.includes("manager") ? "/manager/jira-links" : null, [me.data?.id]);
   const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; n: number }>({ tab: "home", n: 0 });
   const [signedIn, setSignedIn] = useState(0);
   useEffect(() => { me.reload(); cycle.reload(); }, [signedIn]);
@@ -293,8 +296,8 @@ export default function App() {
   const caps = me.data.capabilities;
   const tabs: [string, string][] = [
     ["home", "Home"], ["goals", "My goals"], ["jira", "Jira evidence"], ["appraisal", "Self-appraisal"],
-    ...(caps.includes("manager") ? [["review", "Team reviews"] as [string, string]] : []),
-    ["learn", "Learning guide"], ["reminders", "Reminders"],
+    ...(caps.includes("manager") ? [["review", "Team reviews"], ["approvals", "Jira approvals"]] as [string, string][] : []),
+    ["reminders", "Reminders"],  // the Learning guide is hidden for now (its code stays; add ["learn", "Learning guide"] here to bring it back)
     ...(caps.includes("hr") ? [["hr", "Cycle dashboard"], ["org", "Organisation"], ["profiles", "Profile requests"], ["docs", "HR documents"]] as [string, string][] : []),
     ...(caps.includes("executive") ? [["exec", "Company view"] as [string, string]] : []),
     ...(caps.includes("hr") ? [["history", "History"] as [string, string]] : []),  // HR only, last in the menu
@@ -308,6 +311,7 @@ export default function App() {
           {tabs.map(([id, name]) => (
             <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)}><span className="ico">{ICONS[id]}</span>{name}
               {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
+              {id === "approvals" && approvals.data && approvals.data.pending > 0 && <span className="navbadge">{approvals.data.pending}</span>}
               {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
           ))}
         </nav>
@@ -322,6 +326,7 @@ export default function App() {
         {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} />}
         {view.tab === "history" && caps.includes("hr") && <History />}
         {view.tab === "review" && <ManagerReview />}
+        {view.tab === "approvals" && caps.includes("manager") && <JiraApprovals onChanged={() => approvals.reload()} />}
         {view.tab === "hr" && <HRDashboard />}
         {view.tab === "exec" && <ExecDashboard />}
         {view.tab === "org" && <OrgChart />}

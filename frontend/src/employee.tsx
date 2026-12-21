@@ -24,6 +24,13 @@ export function unlinkedThisWeek(issues: Issue[], today: string): Issue[] {
   return issues.filter((i) => !i.linked_goal_id && !i.flagged && i.resolved && daysBetween(i.resolved, today) <= 7 && daysBetween(i.resolved, today) >= 0);
 }
 
+/** The manager's decision on a linked Jira issue. */
+export function ApprovalChip({ status, comment }: { status?: string | null; comment?: string | null }) {
+  const s = status ?? "pending";
+  const [text, cls] = s === "approved" ? ["Approved", "ok"] : s === "changes_requested" ? ["Request changes", "bad"] : ["Pending", "amberchip"];
+  return <span className={`chip ${cls}`} title={comment || undefined}>{text}</span>;
+}
+
 // ---------------------------------------------------------------- Home
 
 type ReopenedItem = { link_id: number; key: string; summary: string; status: string; updated: string | null; goal_id: number; goal_type: string;
@@ -313,7 +320,7 @@ function StatTiles({ goals, jira, today, ap, loaded, windowClose, onOpen, option
   return (
     <div className="stats three">
       <div className="stat" role="group" aria-label="Jira issues linked by goal type">
-        <div className="stattext"><span>Jira issues linked</span><b>{nJira}</b><small>{jiraDone} done · {jiraCount - jiraDone} in progress</small></div>
+        <div className="stattext"><span>Jira issues linked</span><b>{nJira}</b><small>{jiraDone} done · {jiraCount - jiraDone} in progress · {goals.reduce((n, x) => n + (x.linked_jira_approved ?? 0), 0)} approved by your manager</small></div>
         <Ring segments={evidenceSegs} total={Math.max(1, jiraCount)} label={`Jira issues linked per goal type, done and in progress: ${types.map((t) => `${t.label} ${t.jiraDone} done, ${t.jira - t.jiraDone} in progress`).join("; ")}`}
           center={(h) => h ? <><b>{h.value}</b><small>Jira</small></> : <><b>{jiraCount}</b><small>Jira</small></>}
           onSelect={(i) => onOpen("goals", { type: segTypes[i].key })} />
@@ -453,6 +460,14 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
     const t3 = setTimeout(() => setFlash(null), 2800);
     return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
   }, [focus, focusType, n, !!goals.data, !!types.data]);
+  // Goals start closed; the arrow on a goal (or Expand all) opens it. Opening a goal from Home opens that goal (or every goal of that type).
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  useEffect(() => {
+    if (!goals.data || (!focus && !focusType)) return;
+    const ids = goals.data.filter((g) => (focus ? g.id === focus : TYPE_KEY[g.category] === focusType)).map((g) => g.id);
+    setOpen((s) => new Set([...s, ...ids]));
+  }, [focus, focusType, n, !!goals.data]);
   const [adding, setAdding] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const all = goals.data ?? [];
@@ -465,14 +480,19 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
   const card = (g: Goal) => {
     const d = details[g.id];
     const draft = !agreed(g);
+    const isOpen = open.has(g.id);
     return (
-          <section key={g.id} id={`goal-${g.id}`} title={g.title} className={`card goalcard${flash === `goal-${g.id}` ? " flash" : ""}${draft ? " draft" : ""}`}>
-            <div className="goalhead">
+          <section key={g.id} id={`goal-${g.id}`} title={g.title} className={`card goalcard${flash === `goal-${g.id}` ? " flash" : ""}${draft ? " draft" : ""}${isOpen ? " open" : " closed"}`}>
+            <div className="goalhead" role="button" tabIndex={0} aria-expanded={isOpen} onClick={() => toggle(g.id)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(g.id); } }}>
+              <span className="goaltoggle" aria-hidden>{isOpen ? "▾" : "▸"}</span>
               <span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span>
-              <span className="itemweight grow"><b>{g.weight}</b> pts</span>
-              {draft ? <><span className="chip grey">Proposed · waiting for your manager</span><button className="linkbtn small" onClick={() => removeDraft(g)}>Remove draft</button></>
+              {!isOpen && <span className="goalline grow">{g.success_criteria || g.title}</span>}
+              <span className={`itemweight${isOpen ? " grow" : ""}`}><b>{g.weight}</b> pts</span>
+              {draft ? <><span className="chip grey">Proposed · waiting for your manager</span><button className="linkbtn small" onClick={(e) => { e.stopPropagation(); removeDraft(g); }}>Remove draft</button></>
                 : <>{coverageChip(g.coverage)} {goalChip(g.status)}</>}
             </div>
+            {isOpen && <>
             <p className="criteria"><span className="muted">Success criteria:</span> {g.success_criteria || "Not set"}</p>
             <GoalProgressBox goal={g} color={typeColor(g.category)} onSaved={goals.reload} />
             <div className="grid evid">
@@ -483,19 +503,23 @@ export function MyGoals({ go, focus, focusType, n, optional }: { go: Nav; focus?
                   <div key={j.link_id} className="evrow">
                     <code>{j.key}</code>
                     <div className="grow"><b>{j.summary}</b>
-                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.weightage != null ? ` · weightage: ${j.weightage}%` : ""}</div>
+                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.weightage != null ? ` · weightage: ${j.weightage}%` : ""}{j.employee_weightage != null && j.weightage != null && j.employee_weightage !== j.weightage ? ` (you proposed ${j.employee_weightage}%)` : ""} · <ApprovalChip status={j.approval_status} comment={j.manager_comment} /></div>
+                      {j.approval_status === "changes_requested" && j.manager_comment && <div className="small error">Manager: {j.manager_comment}</div>}
                       {j.contribution_note && <div className="small">“{j.contribution_note}”</div>}</div>
                   </div>
                 ))}
               </div>
             </div>
+            </>}
           </section>
     );
   };
   return (
     <>
       <PageHead title="My goals" sub={<>{optional ? "Goals are optional for your role · " : ""}Four goal types · {total} points in total{overall != null ? ` · ${overall}% overall progress` : ""} · progress is not a rating</>}
-        right={<button onClick={() => go("jira")}>Link Jira work</button>} />
+        right={<>
+          <button onClick={() => setOpen(open.size >= all.length && all.length > 0 ? new Set() : new Set(all.map((g) => g.id)))}>{open.size >= all.length && all.length > 0 ? "Collapse all" : "Expand all"}</button>
+          <button onClick={() => go("jira")}>Link Jira work</button></>} />
       {goals.error && <p className="error">{goals.error}</p>}
       {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
       {goals.data && types.data?.map((t) => {
@@ -577,7 +601,6 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   type Suggestion = { goal_id: number; goal_type: string; goal: string; confidence: string; reason: string };
   const [ai, setAi] = useState<{ busy: boolean; error?: string; source?: string; items?: Suggestion[] }>({ busy: false });
   useEffect(() => setAi({ busy: false }), [selected]);
-  const [query, setQuery] = useState<string | null>(null); // null = the standard query; text = the user's edit
 
   useEffect(() => { if (!jira.data && !jira.busy) jira.refresh(); }, []);
   useEffect(() => { if (focus) setSelected(focus); }, [focus]);
@@ -655,11 +678,11 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   useEffect(() => { if (issue && !issue.linked_goal_id && !issue.flagged) askAi(true); }, [selected]);
   // New Jira work shows up (and is linked) without pressing Refresh: re-check every minute and when the tab regains focus.
   useEffect(() => {
-    const tick = () => { if (!document.hidden && !jira.busy && !selected) jira.refresh(query ?? undefined); };
+    const tick = () => { if (!document.hidden && !jira.busy && !selected) jira.refresh(); };
     const id = window.setInterval(tick, 60000);
     window.addEventListener("focus", tick);
     return () => { window.clearInterval(id); window.removeEventListener("focus", tick); };
-  }, [selected, query, jira.busy]);
+  }, [selected, jira.busy]);
 
   const link = async () => {
     if (!issue) return;
@@ -667,6 +690,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     try {
       await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
       await done(`Linked ${issue.key} to ${goalName(form.goal)} (${form.weightage}%).`);
+      setSelected(null);  // saved: close the popup; the confirmation shows on the page
     } catch (e) { fail(e); }
     setBusy(false);
   };
@@ -676,17 +700,23 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     try {
       await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_role: form.role, contribution_note: form.note, weightage: Number(form.weightage) });
       await done(`Saved your changes to ${issue.key}.`);
+      setSelected(null);
     } catch (e) { fail(e); }
     setBusy(false);
   };
   const unlink = async () => {
     if (!issue?.link_id) return;
     setBusy(true);
-    try { await api.del(`/goal-jira-links/${issue.link_id}`); await done(`Removed the link for ${issue.key}.`); } catch (e) { fail(e); }
+    try { await api.del(`/goal-jira-links/${issue.link_id}`); await done(`Removed the link for ${issue.key}.`); setSelected(null); } catch (e) { fail(e); }
     setBusy(false);
   };
 
   const flagged = issues.filter((i) => i.flagged);
+  // What the manager decided about this link: approved, pending, or asked for changes (with their comment on hover).
+  const approvalCell = (i: Issue) => {
+    if (i.flagged || !i.linked_goal_id) return <span className="muted">—</span>;
+    return <ApprovalChip status={i.approval_status} comment={i.manager_comment} />;
+  };
   const linkCell = (i: Issue) => {
     if (i.flagged) return <span className="chip bad">Flagged</span>;
     if (i.linked_goal_id) return <span className="chip ok" title={g.find((x) => x.id === i.linked_goal_id)?.success_criteria}>Linked · {g.find((x) => x.id === i.linked_goal_id)?.category}{i.auto_linked ? " · auto" : ""}</span>;
@@ -696,16 +726,10 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   return (
     <>
       <PageHead title="Link Jira work to goals"
-        right={<button onClick={() => jira.refresh(query ?? undefined)} disabled={jira.busy}>{jira.busy ? "Refreshing…" : "↻ Refresh Jira evidence"}</button>} />
+        right={<button onClick={() => jira.refresh()} disabled={jira.busy}>{jira.busy ? "Refreshing…" : "↻ Refresh Jira evidence"}</button>} />
       <div className="querybar">
-        <label className="muted" htmlFor="jql-box">Query</label>
-        <textarea id="jql-box" className="jql jqledit" rows={2} spellCheck={false} value={query ?? jira.data?.jql ?? ""}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) jira.refresh(query ?? undefined); }} />
-        <button className="primary" onClick={() => jira.refresh(query ?? undefined)} disabled={jira.busy || query === ""}>Run query</button>
-        <button onClick={() => { setQuery(null); jira.refresh(); }} disabled={jira.busy || query === null}>Reset</button>
-        <span className="muted small queryhint">You can edit the query: assignee, reporter, watcher, status, issuetype, summary ~ "text", updated &gt;= "date" with AND / OR. It only ever returns issues you worked on and can see in Jira (Ctrl+Enter runs it).
-          {jira.data?.query_note && <> <span className="querynote">{jira.data.query_note}</span></>}</span>
+        <span className="muted">Query</span><code className="jql">{jira.data?.jql ?? "…"}</code>
+        {jira.data?.query_note && <span className="small querynote">{jira.data.query_note}</span>}
       </div>
       {jira.error && <p className="error">{jira.error}</p>}
       {jira.data && !jira.data.available && <p className="warnbox">{jira.data.reason}</p>}
@@ -714,7 +738,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
         <section className="card">
           <h2>Issues <small>Linked automatically from the skill file. Click an issue to change its goal, role or weightage.</small></h2>
           <table className="issues">
-            <thead><tr><th>Key</th><th>Issue</th><th>Status</th><th>Resolved</th><th></th></tr></thead>
+            <thead><tr><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Status</th><th>Manager status</th></tr></thead>
             <tbody>
               {issues.map((i) => (
                 <tr key={i.key} className={`clickable ${i.key === selected ? "sel" : ""}`} onClick={() => { setSelected(i.key); setMessage(null); }}>
@@ -723,6 +747,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   <td>{statusChip(i.status)}</td>
                   <td className="nowrap">{day(i.resolved)}</td>
                   <td>{linkCell(i)}</td>
+                  <td>{approvalCell(i)}</td>
                 </tr>
               ))}
             </tbody>
@@ -848,26 +873,54 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
 
 type WorkItem = { link_id: number; goal_id: number; goal: string; category: string; key: string; summary: string; issue_type: string | null;
   status: string | null; resolved: string | null; contribution_role: string; contribution_note: string; description: string | null;
-  source: "ai" | "rules" | "employee" | null; flagged: boolean };
+  source: "ai" | "rules" | "employee" | null; flagged: boolean; weightage?: number | null; approval_status?: string; manager_comment?: string | null };
 type WorkItems = { locked: boolean; items: WorkItem[]; described?: number; note?: string | null };
 const SOURCE_LABEL: Record<string, [string, string]> = { ai: ["AI draft", "ai"], rules: ["Fixed rules", "rules"], employee: ["Your words", "mine"] };
 
-/** Step 1: a 1-2 line description of each linked Jira issue, drafted by the AI and edited by the employee. */
-function DescribeWork({ onChanged }: { onChanged: () => void }) {
+/** One section, laid out like My goals: goal type, then goal, then each linked Jira issue with its description.
+ *  The AI describes each issue (the first visit drafts everything automatically), the employee edits the text, the appraisal is drafted from it. */
+export function SelfAppraisal({ optional }: { optional?: boolean }) {
+  const mine = useLoad<{ appraisal: Appraisal | null }>("/appraisals/mine");
+  const goals = useLoad<Goal[]>("/goals");
+  const types = useLoad<GoalType[]>("/goal-types");
   const work = useLoad<WorkItems>("/appraisals/work-items");
+  const noGoals = !!goals.data && !goals.data.some(isAgreed);
+  const [ap, setAp] = useState<Appraisal | null>(null);
   const [data, setData] = useState<WorkItems | null>(null);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
-  const [busy, setBusy] = useState<number | "all" | null>(null);
+  const [busy, setBusy] = useState<number | "all" | "submit" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);  // descriptions changed since the last draft
+  const [shut, setShut] = useState<Set<string>>(new Set());  // tree nodes the employee closed ("t:<type>" or "g:<goal id>")
+  const tried = useRef(false);
+  useEffect(() => { if (mine.data) setAp(mine.data.appraisal); }, [mine.data]);
   useEffect(() => { if (work.data) setData(work.data); }, [work.data]);
   const items = data?.items ?? [];
-  const locked = !!data?.locked;
+  const locked = !!data?.locked || ap?.status === "submitted";
   const usable = items.filter((i) => !i.flagged);
   const done = usable.filter((i) => i.description).length;
-  const describe = async (ids?: number[]) => {
-    setBusy(ids ? ids[0] : "all"); setError(null);
-    try { const r = await api.post<WorkItems>("/appraisals/work-items/describe", ids ? { link_ids: ids } : {}); setData(r); setNote(r.note ?? null); onChanged(); }
+  const redraft = async () => { const a = await api.post<Appraisal>("/appraisals/draft"); setAp(a); setStale(false); return a; };
+  const draftAll = async (fresh?: WorkItem[]) => {
+    setBusy("all"); setError(null);
+    try {
+      if ((fresh ?? usable).some((i) => !i.description)) {  // the AI writes the missing descriptions first, then the appraisal is drafted from them
+        const r = await api.post<WorkItems>("/appraisals/work-items/describe", {});
+        setData(r); setNote(r.note ?? null);
+      }
+      await redraft();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(null);
+  };
+  // The first time the employee opens a self-appraisal with linked work, the AI drafts it automatically; after that only the Redraft button runs it.
+  useEffect(() => {
+    if (tried.current || !mine.data || !work.data || !goals.data) return;
+    tried.current = true;
+    if (!mine.data.appraisal && !work.data.locked && work.data.items.some((i) => !i.flagged)) draftAll(work.data.items.filter((i) => !i.flagged));
+  }, [mine.data, work.data, goals.data]);
+  const rewrite = async (id: number) => {
+    setBusy(id); setError(null);
+    try { const r = await api.post<WorkItems>("/appraisals/work-items/describe", { link_ids: [id] }); setData(r); setNote(r.note ?? null); setStale(true); }
     catch (e) { setError((e as Error).message); }
     setBusy(null);
   };
@@ -876,86 +929,60 @@ function DescribeWork({ onChanged }: { onChanged: () => void }) {
     setBusy(editing.id); setError(null);
     try {
       const it = await api.put<WorkItem>(`/appraisals/work-items/${editing.id}`, { description: editing.text });
-      setData((d) => d && { ...d, items: d.items.map((x) => (x.link_id === it.link_id ? it : x)) });
-      setEditing(null); onChanged();
+      setData((d) => d && { ...d, items: d.items.map((x) => (x.link_id === it.link_id ? { ...x, ...it } : x)) });
+      setEditing(null); setStale(true);
     } catch (e) { setError((e as Error).message); }
     setBusy(null);
   };
-  const groups: [string, WorkItem[]][] = [];
-  items.forEach((i) => { const g = groups.find(([t]) => t === i.goal); if (g) g[1].push(i); else groups.push([i.goal, [i]]); });
-  return (
-    <section className="card">
-      <div className="row">
-        <h2>1 · Describe your work <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
-        {!locked && usable.length > done && <button className="ai right" onClick={() => describe()} disabled={busy !== null}>
-          {busy === "all" ? "Writing…" : `✦ Describe ${usable.length - done} with AI`}</button>}
-      </div>
-      <p className="muted small">One or two lines per Jira issue, in your words. The AI drafts them from the issue's summary, status and your contribution role and note (never the Jira description text); edit anything before you draft the appraisal.</p>
-      {work.error && <p className="error">{work.error}</p>}
-      {error && <p className="error">{error}</p>}
-      {note && <p className="muted small">{note}</p>}
-      {work.data && items.length === 0 && <p className="muted">No Jira issues are linked to your agreed goals yet. Link your work on Jira evidence first.</p>}
-      {groups.map(([goal, list]) => (
-        <div key={goal} className="wd-goal">
-          <h3>{goal}</h3>
-          {list.map((i) => {
-            const isEditing = editing?.id === i.link_id;
-            const src = i.source ? SOURCE_LABEL[i.source] : null;
-            return (
-              <div key={i.link_id} className={`wd-item ${i.flagged ? "flagged" : ""}`}>
-                <div className="wd-head">
-                  <code>{i.key}</code><b className="grow">{i.summary}</b>
-                  <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}</span>
-                </div>
-                {i.flagged && <p className="muted small">⚠ Kept out of the AI: this issue's Jira text looks like an instruction. It is not used in the appraisal draft.</p>}
-                {isEditing ? (
-                  <div className="wd-edit">
-                    <textarea value={editing.text} maxLength={300} rows={2} autoFocus onChange={(e) => setEditing({ id: i.link_id, text: e.target.value })} />
-                    <div className="row"><span className="muted small">{editing.text.length}/300 · 1–2 lines</span>
-                      <button className="right" onClick={() => setEditing(null)}>Cancel</button>
-                      <button className="primary" onClick={save} disabled={busy === i.link_id}>{busy === i.link_id ? "Saving…" : "Save"}</button></div>
-                  </div>
-                ) : !i.flagged && (
-                  <div className="wd-desc">
-                    {i.description ? <p>{i.description}</p> : <p className="muted">No description yet.</p>}
-                    <div className="row">
-                      {src && <span className={`wd-src ${src[1]}`}>{src[0]}</span>}
-                      {!locked && <>
-                        <button className="linkbtn small right" onClick={() => setEditing({ id: i.link_id, text: i.description ?? "" })}>✎ {i.description ? "Edit" : "Write"}</button>
-                        <button className="linkbtn small" onClick={() => describe([i.link_id])} disabled={busy !== null}>{busy === i.link_id ? "Writing…" : i.description ? "✦ Rewrite" : "✦ Draft with AI"}</button>
-                      </>}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-      {locked && <p className="muted small">Your self-appraisal is submitted, so these descriptions are locked.</p>}
-    </section>
-  );
-}
-
-export function SelfAppraisal({ optional }: { optional?: boolean }) {
-  const mine = useLoad<{ appraisal: Appraisal | null }>("/appraisals/mine");
-  const goals = useLoad<Goal[]>("/goals");
-  const noGoals = !!goals.data && !goals.data.some(isAgreed);
-  const [ap, setAp] = useState<Appraisal | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [stale, setStale] = useState(false);  // descriptions changed since the last draft
-  useEffect(() => { if (mine.data) setAp(mine.data.appraisal); }, [mine.data]);
-  const draft = async () => {
-    setBusy(true);
-    setError(null);
-    try { setAp(await api.post<Appraisal>("/appraisals/draft")); setStale(false); } catch (e) { setError((e as Error).message); }
-    setBusy(false);
-  };
   const submit = async () => {
     if (!ap) return;
-    try { setAp(await api.post<Appraisal>(`/appraisals/${ap.id}/submit`)); } catch (e) { setError((e as Error).message); }
+    setBusy("submit"); setError(null);
+    try {
+      const current = stale ? await redraft() : ap;  // your latest edits are in what you submit
+      setAp(await api.post<Appraisal>(`/appraisals/${current.id}/submit`));
+    } catch (e) { setError((e as Error).message); }
+    setBusy(null);
   };
+  const flip = (k: string) => setShut((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const hasWork = !(noGoals && !ap);
+  const agreedGoals = (goals.data ?? []).filter(isAgreed);
+  const byGoal = (id: number) => items.filter((i) => i.goal_id === id);
+
+  const renderItem = (i: WorkItem) => {
+    const isEditing = editing?.id === i.link_id;
+    const src = i.source ? SOURCE_LABEL[i.source] : null;
+    return (
+      <div key={i.link_id} className={`wd-item ${i.flagged ? "flagged" : ""}`}>
+        <div className="wd-head">
+          <code>{i.key}</code><b className="grow">{i.summary}</b>
+          <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}{i.weightage != null ? ` · ${i.weightage}%` : ""}</span>
+          {!i.flagged && <ApprovalChip status={i.approval_status} comment={i.manager_comment} />}
+        </div>
+        {i.approval_status === "changes_requested" && i.manager_comment && <p className="small error">Manager: {i.manager_comment}</p>}
+        {i.flagged && <p className="muted small">⚠ Kept out of the AI: this issue's Jira text looks like an instruction. It is not used in the appraisal draft.</p>}
+        {isEditing ? (
+          <div className="wd-edit">
+            <textarea value={editing.text} maxLength={450} rows={3} autoFocus onChange={(e) => setEditing({ id: i.link_id, text: e.target.value })} />
+            <div className="row"><span className="muted small">{editing.text.length}/450 · a few lines</span>
+              <button className="right" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="primary" onClick={save} disabled={busy === i.link_id}>{busy === i.link_id ? "Saving…" : "Save"}</button></div>
+          </div>
+        ) : !i.flagged && (
+          <div className="wd-desc">
+            {i.description ? <p>{i.description}</p> : <p className="muted">No description yet. Press ✦ Draft with AI, or write your own.</p>}
+            <div className="row">
+              {src && <span className={`wd-src ${src[1]}`}>{src[0]}</span>}
+              {!locked && <>
+                <button className="linkbtn small right" onClick={() => setEditing({ id: i.link_id, text: i.description ?? "" })}>✎ {i.description ? "Edit" : "Write"}</button>
+                <button className="linkbtn small" onClick={() => rewrite(i.link_id)} disabled={busy !== null}>{busy === i.link_id ? "Writing…" : i.description ? "✦ Rewrite" : "✦ Draft with AI"}</button>
+              </>}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
       <PageHead title="Self-appraisal" sub={ap ? <>{ap.cycle.replace("-", " ")} · {label(ap.status)} · version {ap.version}</> : "Not started yet"} />
@@ -964,30 +991,58 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
           ? "A self-appraisal is optional for your role, and you have no goals this cycle. If you add a goal on My goals, you can draft one from your evidence here."
           : "You have no agreed goals yet, so there is nothing to appraise. Agree your goals with your manager first."}</p></section>
       )}
-      {!(noGoals && !ap) && <DescribeWork onChanged={() => setStale(true)} />}
-      {!(noGoals && !ap) && <section className="card">
-        <div className="row"><h2>2 · Draft your appraisal</h2>
-          <button className="ai right" onClick={draft} disabled={busy || ap?.status === "submitted"}>{busy ? "Drafting…" : ap ? "✦ Redraft from my evidence" : "✦ Draft from my evidence"}</button></div>
-        <p className="muted small">The draft uses your goals, linked Jira issues with your descriptions, and your other contributions. Every claim shows its source.</p>
-        {stale && ap && ap.status !== "submitted" && <p className="wd-stale">You changed descriptions since this draft. Redraft to use them.</p>}
-        {error && <p className="error">{error}</p>}
-        {ap?.goals.map((g) => (
-          <div key={g.goal_id} className="goalblock">
-            <h3>{g.title} <span className="chip info">{label(g.outcome)}</span> <small className="muted">{g.weight} pts</small></h3>
-            {g.claims.length === 0 && <p className="muted">No claims yet.</p>}
-            {g.claims.map((c, i) => (
-              <div key={i} className="claim">
-                {c.text}
-                <div className="small">
-                  {c.evidence_refs.map((r) => <code key={r}>{r}</code>)}
-                  <span className={`src ${c.source_type}`}>{label(c.source_type)}</span>
-                  {c.label === "unverified" && <span className="chip warn">Unverified</span>}
-                </div>
+      {hasWork && <section className="card">
+        <div className="row">
+          <h2>Your self-appraisal <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
+          {!locked && <div className="right row">
+            <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0}>
+              {busy === "all" ? "Drafting…" : ap ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
+            {ap && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit self-appraisal"}</button>}
+          </div>}
+        </div>
+        <p className="muted small">Laid out like My goals. The AI describes each linked Jira issue from its summary, status, your role and note, and the Jira comments (never the Jira description text); the first visit drafts it for you. Edit any line in your own words; the appraisal is drafted from them.</p>
+        {stale && ap && !locked && <p className="wd-stale">You changed descriptions since the last draft. Redraft, or just submit: your latest edits are included.</p>}
+        {(work.error || error) && <p className="error">{work.error ?? error}</p>}
+        {note && <p className="muted small">{note}</p>}
+        {work.data && items.length === 0 && <p className="muted">No Jira issues are linked to your agreed goals yet. Link your work on Jira evidence first.</p>}
+        {types.data?.map((t) => {
+          const gs = agreedGoals.filter((g) => g.category === t.label);
+          if (gs.length === 0) return null;
+          const tItems = gs.flatMap((g) => byGoal(g.id));
+          const tOpen = !shut.has(`t:${t.label}`);
+          return (
+            <div key={t.key} className="ap-type">
+              <div className="ap-typehead" role="button" tabIndex={0} aria-expanded={tOpen} onClick={() => flip(`t:${t.label}`)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(`t:${t.label}`); } }}>
+                <span className="goaltoggle" aria-hidden>{tOpen ? "▾" : "▸"}</span>
+                <h3 className="typetitle"><i style={{ background: typeColor(t.label) }} />{t.label}</h3>
+                <span className="typestat"><b>{gs.reduce((n, g) => n + g.weight, 0)}</b> pts</span>
+                <span className="muted small grow">{tItems.filter((i) => !i.flagged && i.description).length} of {tItems.filter((i) => !i.flagged).length} issues described</span>
               </div>
-            ))}
-          </div>
-        ))}
-        {ap && ap.status !== "submitted" && <button className="primary" onClick={submit}>Submit self-appraisal</button>}
+              {tOpen && gs.map((g) => {
+                const list = byGoal(g.id);
+                const apg = ap?.goals.find((x) => x.goal_id === g.id);
+                const gOpen = !shut.has(`g:${g.id}`);
+                const okCount = list.filter((i) => i.approval_status === "approved").length;
+                return (
+                  <div key={g.id} className="ap-goal">
+                    <div className="ap-goalhead" role="button" tabIndex={0} aria-expanded={gOpen} onClick={() => flip(`g:${g.id}`)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(`g:${g.id}`); } }}>
+                      <span className="goaltoggle" aria-hidden>{gOpen ? "▾" : "▸"}</span>
+                      <b className="grow">{g.success_criteria || g.title}</b>
+                      {apg && <span className="chip info">{label(apg.outcome)}</span>}
+                      <span className="muted small">{g.weight} pts · {list.length} issue{list.length === 1 ? "" : "s"}{list.length ? ` · ${okCount} approved` : ""}</span>
+                    </div>
+                    {gOpen && <div className="ap-children">
+                      {list.length === 0 ? <p className="muted small">No Jira issues linked to this goal yet.</p> : list.map(renderItem)}
+                    </div>}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+        {locked && <p className="muted small">Your self-appraisal is submitted, so these descriptions are locked.</p>}
         <p className="muted small">Outcome labels come from fixed rules, not the AI. You own this text; submitting locks a version.</p>
       </section>}
     </>

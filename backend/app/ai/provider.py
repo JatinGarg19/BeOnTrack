@@ -111,7 +111,8 @@ class FakeProvider:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
-                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next)):
+                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
+                        ("descriptions", _fake_descriptions)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -131,7 +132,8 @@ class FakeProvider:
             claims, questions = [], []
             for ev in g["evidence"]:
                 role = ev.get("contribution_role") or "contributor"
-                claims.append({"text": f"As {role}, I worked on {ev['key']}: {ev['summary']}.", "evidence_refs": [ev["ref"]]})
+                text = ev.get("work_description") or f"As {role}, I worked on {ev['key']}: {ev['summary']}."
+                claims.append({"text": text, "evidence_refs": [ev["ref"]]})
             if not g["evidence"]:
                 questions.append(f"No evidence is linked to '{g['title']}'. What did you complete, and can you add a source?")
             else:
