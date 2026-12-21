@@ -72,6 +72,15 @@ class Goal(Base):
     weight: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|pending_approval|active|at_risk|completed|closed
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # A proposed goal can be sent back by the manager with a recommended weightage and a reason; the employee reviews it and resubmits.
+    awaiting: Mapped[str] = mapped_column(String(10), default="manager")  # who must act on a proposed goal: manager | employee
+    recommended_weight: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    manager_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # The manager's latest direct change to an agreed goal's weightage, shown to the employee until they acknowledge it.
+    modified_from: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    modified_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    modified_ack: Mapped[bool] = mapped_column(Boolean, default=False)
     # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
     # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
     metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"

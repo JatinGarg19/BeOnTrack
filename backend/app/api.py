@@ -175,6 +175,30 @@ def record_progress(goal_id: int, body: ProgressIn, caller: Caller = Depends(cur
     return progress.record(db, caller, goal_id, body.value, body.note)
 
 
+class WeightageIn(BaseModel):
+    weight: int = Field(ge=0, le=100)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.put("/goals/{goal_id}/weightage")
+def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
+
+
+@router.post("/goals/{goal_id}/change-seen")
+def goal_change_seen(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.acknowledge_goal_change(db, caller, goal_id)
+
+
+class ResubmitIn(BaseModel):
+    weight: int | None = Field(default=None, ge=0, le=100)  # none: accept the manager's recommendation
+
+
+@router.post("/goals/{goal_id}/resubmit")
+def resubmit_goal(goal_id: int, body: ResubmitIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.resubmit_goal(db, caller, goal_id, body.weight)
+
+
 @router.put("/goals/{goal_id}/target")
 def set_target(goal_id: int, body: TargetIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return progress.set_target(db, caller, goal_id, body.label, body.unit, body.start, body.target)

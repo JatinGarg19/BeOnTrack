@@ -670,7 +670,7 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
           {rec.goals.length === 0 && <p className="muted small">No goals in {rec.cycle.replace("-", " ")}.</p>}
           {rec.goals.map((g) => (
             <div key={g.id} className="recgoal">
-              <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} pts</span>{statusChip(g.status)}</div>
+              <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} weightage</span>{statusChip(g.status)}</div>
               {g.jira.length > 0 && <ul className="reclist">{g.jira.map((j) => (
                 <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {j.contribution_role}</span></li>))}</ul>}
               {g.jira.length === 0 && <p className="muted small">No evidence linked yet.</p>}

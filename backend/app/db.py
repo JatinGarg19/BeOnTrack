@@ -62,6 +62,12 @@ def ensure_schema() -> None:
         if name not in cols:
             with eng.begin() as conn:
                 conn.execute(text(f"ALTER TABLE goal_jira_links ADD COLUMN {name} {sql_type}"))
+    goal_cols = {c["name"] for c in inspect(eng).get_columns("goals")}
+    for name, sql_type in {"awaiting": "VARCHAR(10) DEFAULT 'manager'", "recommended_weight": "INTEGER", "manager_reason": "VARCHAR(300)",
+                                 "modified_from": "INTEGER", "modified_reason": "VARCHAR(300)", "modified_at": "TIMESTAMP", "modified_ack": "BOOLEAN DEFAULT FALSE"}.items():
+        if name not in goal_cols:
+            with eng.begin() as conn:
+                conn.execute(text(f"ALTER TABLE goals ADD COLUMN {name} {sql_type}"))
     with eng.begin() as conn:  # non-Jira contributions were removed from the product: drop their table and rows
         conn.execute(text("DROP TABLE IF EXISTS goal_evidence"))
     _backfill_linked_as_done()

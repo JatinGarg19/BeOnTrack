@@ -96,21 +96,22 @@ function Splash() {
 }
 
 /** A manager's view of one report's goals: progress against target, and agreeing or changing a target. */
-function ReportGoals({ userId, onClose }: { userId: number; onClose: () => void }) {
+function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
   const data = useLoad<{ user_id: number; name: string; goals: Goal[] }>(`/manager/reports/${userId}/goals`, [userId]);
-  const [editing, setEditing] = useState<{ id: number; label: string; unit: string; start: string; target: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; title: string; current: number; weight: string; reason: string; draft: boolean } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const save = async () => {
     if (!editing) return;
     try {
-      await api.put(`/goals/${editing.id}/target`, { label: editing.label, unit: editing.unit, start: Number(editing.start), target: Number(editing.target) });
-      setMsg({ ok: true, text: "Target saved. The employee sees it on My goals." }); setEditing(null); data.reload();
+      const r = await api.put<Goal & { note: string | null }>(`/goals/${editing.id}/weightage`, { weight: Number(editing.weight), reason: editing.reason.trim() });
+      setMsg({ ok: true, text: editing.draft ? (r.note ?? "Sent back to the employee.") : `Weightage of ${editing.title} changed from ${editing.current} to ${editing.weight}. The employee sees it on My goals.${r.note ? ` ${r.note}` : ""}` });
+      setEditing(null); data.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   const agree = async (g: Goal) => {
     try {
       const r = await api.post<Goal & { note: string | null }>(`/goals/${g.id}/agree`);
-      setMsg({ ok: true, text: `Agreed: ${g.title}. It now counts toward progress.${r.note ? ` ${r.note}` : ""}` }); data.reload();
+      setMsg({ ok: true, text: `Agreed: ${g.title}. It now counts toward progress.${r.note ? ` ${r.note}` : ""}` }); data.reload(); onChanged?.();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   if (!data.data) return null;
@@ -121,35 +122,41 @@ function ReportGoals({ userId, onClose }: { userId: number; onClose: () => void 
         <button className="linkbtn small right" onClick={onClose}>Close</button></h2>
       {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
       <table>
-        <thead><tr><th>Goal type</th><th>Goal</th><th>Points</th><th>Measure</th><th>Progress</th><th /></tr></thead>
+        <thead><tr><th>Goal type</th><th>Goal</th><th>Weightage</th><th>Measure</th><th>Progress</th><th /></tr></thead>
         <tbody>
           {data.data.goals.map((g) => (
-            <tr key={g.id}>
-              <td title={g.title}><span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span><div className="muted small">{label(g.status)}</div></td>
+            <tr key={g.id} className={g.status === "draft" || g.status === "pending_approval" ? "proposed" : ""}>
+              <td title={g.title}><span className={`typechip ${TYPE_KEY[g.category] ?? ""}`}>{g.category}</span><div className="muted small">{g.status === "draft" || g.status === "pending_approval"
+                ? (g.awaiting === "employee" ? <b className="newgoal">Back with the employee · you recommended {g.recommended_weight}</b>
+                  : <b className="newgoal">{g.manager_reason ? "Resubmitted · waiting for you" : "New · waiting for you"}</b>)
+                : label(g.status)}</div></td>
               <td className="goalcell"><b>{g.title}</b>{g.success_criteria && <div className="muted small">Success criteria: {g.success_criteria}</div>}</td>
-              <td>{g.weight} pts</td>
+              <td>{g.weight} weightage</td>
               <td className="small">{g.metric ? <>{g.metric.label}<div className="muted">{fmtValue(g.metric.start, g.metric.unit)} → {fmtValue(g.metric.target, g.metric.unit)}</div></> : <span className="muted">Not set</span>}</td>
               <td><Meter m={g.metric} color={typeColor(g.category)} /></td>
               <td className="nowrap">
-                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" onClick={() => agree(g)}>Agree goal</button>}{" "}
-                <button onClick={() => setEditing({ id: g.id, label: g.metric?.label ?? "", unit: g.metric?.unit ?? "", start: String(g.metric?.start ?? ""), target: String(g.metric?.target ?? "") })}>
-                {g.metric ? "Change target…" : "Set target…"}</button></td>
+                {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee"}
+                  title={g.awaiting === "employee" ? "Waiting for the employee to review your recommendation and resubmit" : editing?.id === g.id ? "Finish or cancel Modify first" : undefined} onClick={() => agree(g)}>Agree goal</button>}{" "}
+                <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button></td>
             </tr>
           ))}
         </tbody>
       </table>
       {editing && (
         <div className="confirmbox">
-          <p className="small">Agree what is measured, where it starts and where it should end. Lower targets work too (e.g. 120 → 60 min). The change is logged.</p>
+          <p className="small"><b>{editing.draft ? "Recommend a weightage for" : "Modify the weightage of"} “{editing.title}”.</b> It is {editing.current} now. {editing.draft
+              ? "The goal goes back to the employee, who reviews your recommendation and resubmits it. You can agree it after that."
+              : "The employee sees the new value on My goals; your reason is logged."}</p>
           <div className="progressform">
-            <label className="grow">What is measured<input value={editing.label} maxLength={80} placeholder="e.g. Recurring incidents per month" onChange={(e) => setEditing({ ...editing, label: e.target.value })} /></label>
-            <label>Unit<input value={editing.unit} maxLength={12} placeholder="%, min, days" style={{ width: 90 }} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} /></label>
-            <label>Baseline<input type="number" step="any" value={editing.start} onChange={(e) => setEditing({ ...editing, start: e.target.value })} /></label>
-            <label>Target<input type="number" step="any" value={editing.target} onChange={(e) => setEditing({ ...editing, target: e.target.value })} /></label>
+            <label>New weightage<input type="number" min={0} max={100} step={1} value={editing.weight} style={{ width: 120 }} autoFocus
+              onChange={(e) => setEditing({ ...editing, weight: e.target.value })} /></label>
+            <label className="grow">Reason (required)<input value={editing.reason} maxLength={300} placeholder="Why is the weightage changing?"
+              onChange={(e) => setEditing({ ...editing, reason: e.target.value })} /></label>
           </div>
           <div className="row right">
             <button onClick={() => setEditing(null)}>Cancel</button>
-            <button className="primary" disabled={!editing.label.trim() || editing.start === "" || editing.target === ""} onClick={save}>Save target</button>
+            <button className="primary" disabled={editing.reason.trim().length < 3 || editing.weight === "" || Number(editing.weight) === editing.current || Number(editing.weight) < 0 || Number(editing.weight) > 100}
+              onClick={save}>{editing.draft ? "Send to employee" : "Save"}</button>
           </div>
         </div>
       )}
@@ -157,7 +164,7 @@ function ReportGoals({ userId, onClose }: { userId: number; onClose: () => void 
   );
 }
 
-function ManagerReview({ focusAppraisal }: { focusAppraisal?: number }) {
+function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number; onChanged?: () => void }) {
   const reviewees = useLoad<Reviewee[]>("/manager/reviewees");
   const [selected, setSelected] = useState<number | null>(focusAppraisal ?? null);  // opened from a reminder: start on that appraisal
   const [goalsFor, setGoalsFor] = useState<number | null>(null);
@@ -185,23 +192,22 @@ function ManagerReview({ focusAppraisal }: { focusAppraisal?: number }) {
   return (
     <>
       <PageHead title="Team reviews" sub="Assigned reviewees only · the AI summarises evidence and never suggests ratings" />
-      <div className="grid two">
+      <div className={selected ? "grid two" : ""}>
         <section className="card">
           <h2>Reviewees <small>Assigned only · no ranking</small></h2>
           {reviewees.data?.map((r) => (
-            <div key={r.user_id} className="issue">
-              <span className="grow">{r.name}</span>
-              <span className="chip info">{label(r.stage)}</span>
-              <span className="revactions">
-                <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals</button>
-                {r.appraisal_id ? <button onClick={() => setSelected(r.appraisal_id)}>Open</button> : <span className="muted small">Not submitted</span>}
-              </span>
+            <div key={r.user_id} className="revrow">
+              <span className="revname">{r.name}</span>
+              <span>{(r.goals_to_agree ?? 0) > 0 && <span className="chip amberchip" title="Goals this person proposed that wait for you to agree">{r.goals_to_agree} new goal{r.goals_to_agree === 1 ? "" : "s"} to agree</span>}
+                {!(r.goals_to_agree ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
+              <span><span className="chip info">{label(r.stage)}</span></span>
+              <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals{(r.goals_to_agree ?? 0) > 0 && <span className="navbadge inline">{r.goals_to_agree}</span>}</button>
+              {r.appraisal_id ? <button onClick={() => setSelected(r.appraisal_id)}>Open</button> : <span />}
             </div>
           ))}
         </section>
-        <section className="card">
+        {selected && <section className="card">
           <h2>Review</h2>
-          {!selected && <p className="muted">Open a submitted self-appraisal.</p>}
           {brief && (
             <>
               <div className="aibox"><b>✦ Review brief</b><ul>{brief.summary.map((s) => <li key={s}>{s}</li>)}</ul>
@@ -218,9 +224,9 @@ function ManagerReview({ focusAppraisal }: { focusAppraisal?: number }) {
               {status && <p className="muted">Status: {status}</p>}
             </>
           )}
-        </section>
+        </section>}
       </div>
-      {goalsFor && <ReportGoals userId={goalsFor} onClose={() => setGoalsFor(null)} />}
+      {goalsFor && <ReportGoals userId={goalsFor} onChanged={() => { reviewees.reload(); onChanged?.(); }} onClose={() => setGoalsFor(null)} />}
     </>
   );
 }
@@ -392,6 +398,9 @@ export default function App() {
   const unread = useLoad<{ unread: number }>(me.data ? "/reminders/unread" : null, [me.data?.id]);
   const jira = useJira();
   // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
+  // ...and how many goals and appraisals wait for them in Team reviews (re-checked every minute and when the tab regains focus).
+  const team = useLoad<Reviewee[]>(me.data?.capabilities.includes("manager") ? "/manager/reviewees" : null, [me.data?.id]);
+  const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
   const approvals = useLoad<{ pending: number }>(me.data?.capabilities.includes("manager") ? "/manager/jira-links" : null, [me.data?.id]);
   const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; appraisal?: number; n: number }>(
     () => ({ tab: tabInAddress() || "home", n: 0 }));
@@ -402,6 +411,13 @@ export default function App() {
   const caps0 = useRef<string[] | null>(null);
   caps0.current = me.data?.capabilities ?? null;
   useEffect(() => { me.reload(); cycle.reload(); }, [signedIn]);
+  useEffect(() => {
+    if (!me.data?.capabilities.includes("manager")) return;
+    const tick = () => { if (!document.hidden) { team.reload(); approvals.reload(); } };
+    const id = window.setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    return () => { window.clearInterval(id); window.removeEventListener("focus", tick); };
+  }, [me.data?.id]);
   // After sign-in or a reload: stay on the screen named in the address if this person may open it. Otherwise each role starts
   // on its main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home.
   // A person with several roles gets the first match in that order.
@@ -458,6 +474,7 @@ export default function App() {
           {tabs.map(([id, name]) => (
             <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)} title={collapsed ? name : undefined}><span className="ico">{ICONS[id]}</span><span className="navtext">{name}</span>
               {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
+              {id === "review" && teamWaiting > 0 && <span className="navbadge" title="Goals to agree and appraisals to review">{teamWaiting}</span>}
               {id === "approvals" && approvals.data && approvals.data.pending > 0 && <span className="navbadge">{approvals.data.pending}</span>}
               {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
           ))}
@@ -478,7 +495,7 @@ export default function App() {
         {shown === "learn" && <LearningGuide />}
         {shown === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} go={go} />}
         {shown === "history" && caps.includes("hr") && <History />}
-        {shown === "review" && <ManagerReview focusAppraisal={view.appraisal} />}
+        {shown === "review" && <ManagerReview focusAppraisal={view.appraisal} onChanged={() => team.reload()} />}
         {shown === "approvals" && caps.includes("manager") && <JiraApprovals onChanged={() => approvals.reload()} />}
         {shown === "hr" && <HRDashboard onCycleChange={cycleChanged} />}
         {shown === "exec" && <ExecDashboard />}
