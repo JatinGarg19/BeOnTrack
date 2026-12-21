@@ -117,11 +117,20 @@ function ProfileDialog({ me, data, onClose }: { me: Me; data: MyProfile; onClose
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(data.pending);
   const changed = ORDER.filter((k) => (v[k] ?? "") !== (data.profile[k] ?? ""));
+  const isHr = me.capabilities.includes("hr");  // HR people update their own profile directly, without approval
+  const [saved, setSaved] = useState<Partial<ProfileFields>>({});
+  const unsaved = changed.filter((k) => (v[k] ?? "") !== (saved[k] ?? data.profile[k] ?? ""));
   const send = async () => {
     setBusy(true);
     try {
-      setPending(await api.post<ProfileReq>("/profile/requests", v));
-      setMsg({ ok: true, text: "Sent to HR. Your profile updates after HR approves it." });
+      const r = await api.post<ProfileReq>("/profile/requests", v);
+      if (r.status === "applied") {
+        setPending(null); setSaved({ ...saved, ...r.applied });
+        setMsg({ ok: true, text: "Saved. Your profile is updated, and the change is logged." });
+      } else {
+        setPending(r);
+        setMsg({ ok: true, text: "Sent to HR. Your profile updates after HR approves it." });
+      }
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
     setBusy(false);
   };
@@ -133,23 +142,24 @@ function ProfileDialog({ me, data, onClose }: { me: Me; data: MyProfile; onClose
   const last = data.recent[0];
   return (
     <Modal title="Edit my profile" onClose={onClose}>
-      <p className="muted small">Changes go to HR for approval. Your profile updates once HR approves them.</p>
+      <p className="muted small">{isHr ? "As HR, your changes apply straight away. Each change is logged." : "Changes go to HR for approval. Your profile updates once HR approves them."}</p>
       {pending && (
         <p className="warnbox">A request sent {stamp(pending.created_at)} is waiting for HR: {Object.keys(pending.requested).map((k) => LABELS[k as keyof ProfileFields]).join(", ")}.
-          Sending again replaces it. <button className="linkbtn small" onClick={withdraw}>Withdraw it</button></p>
+          {isHr ? "Save changes applies it now." : "Sending again replaces it."} <button className="linkbtn small" onClick={withdraw}>Withdraw it</button></p>
       )}
       {!pending && last && (
         <p className={last.status === "rejected" ? "warnbox" : "okbox"}>
-          Your last request was {last.status === "changed" ? "approved with changes" : last.status} by HR{last.decided_at ? ` on ${stamp(last.decided_at)}` : ""}.
+          {last.status === "applied" ? `Your last change was applied directly${last.decided_at ? ` on ${stamp(last.decided_at)}` : ""}.`
+            : `Your last request was ${last.status === "changed" ? "approved with changes" : last.status} by HR${last.decided_at ? ` on ${stamp(last.decided_at)}` : ""}.`}
           {last.decision_note ? ` Note: “${last.decision_note}”` : ""}
         </p>
       )}
       <ProfileForm v={v} setV={setV} />
-      <p className="muted small">{changed.length ? `Changing: ${changed.map((k) => LABELS[k]).join(", ")}.` : "Change at least one field to send a request."} Signed in as {me.name}.</p>
+      <p className="muted small">{unsaved.length ? `Changing: ${unsaved.map((k) => LABELS[k]).join(", ")}.` : isHr ? "Change at least one field to save." : "Change at least one field to send a request."} Signed in as {me.name}.</p>
       {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
       <div className="row right">
         <button onClick={onClose}>Close</button>
-        <button className="primary" disabled={busy || !changed.length} onClick={send}>{busy ? "Sending…" : "Send to HR for approval"}</button>
+        <button className="primary" disabled={busy || !unsaved.length} onClick={send}>{busy ? (isHr ? "Saving…" : "Sending…") : isHr ? "Save changes" : "Send to HR for approval"}</button>
       </div>
     </Modal>
   );
@@ -192,7 +202,7 @@ export function ProfileRequests({ onChange }: { onChange: () => void }) {
               <Avatar name={r.person!.name} photo={r.person!.photo} size={40} />
               <div className="grow"><b>{r.person!.name}</b><div className="muted small">{r.person!.title} · {r.person!.department} · sent {stamp(r.created_at)}</div></div>
               {r.status !== "pending" && <span className={`chip ${r.status === "rejected" || r.status === "withdrawn" ? "grey" : "ok"}`}>
-                {r.status === "changed" ? "Approved with changes" : r.status[0].toUpperCase() + r.status.slice(1)}{r.decided_by ? ` by ${r.decided_by}` : ""}</span>}
+                {r.status === "changed" ? "Approved with changes" : r.status === "applied" ? "Applied directly" : r.status[0].toUpperCase() + r.status.slice(1)}{r.decided_by ? ` by ${r.decided_by}` : ""}</span>}
             </div>
             <table className="preqtable">
               <thead><tr><th>Field</th><th>{r.status === "pending" ? "Current" : "Before"}</th><th>Requested</th>{r.applied && r.status === "changed" && <th>Applied</th>}</tr></thead>

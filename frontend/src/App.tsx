@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { api, ApiError, type Cycle, type CycleOptions, type Goal, type JiraResult, type Me, type ProfileReq, type Reviewee } from "./api";
 import { fmtValue, weightedProgress } from "./charts";
 import { ExecDashboard } from "./exec";
-import { HrDocuments, Modal, OrgChart } from "./hr";
+import { HrDocuments, Modal, OrgChart, TeamProgress } from "./hr";
 import { LearningGuide } from "./learning";
 import { JiraApprovals } from "./approvals";
 import { ProfileCard, ProfileRequests } from "./profile";
@@ -17,6 +17,7 @@ const DEMO_USERS = [
   { username: "harpreet.demo", name: "Harpreet Demo", dept: "Development · QA Engineer", extra: null, initials: "HA", color: "#6a4ce2" },
   { username: "anshul.demo", name: "Anshul Demo", dept: "Development · Engineering Manager", extra: "Review my team and approve their Jira links", initials: "AN", color: "#2370cd" },
   { username: "prerna.demo", name: "Prerna Demo", dept: "HR · Head of People", extra: "Track the cycle and the organisation", initials: "PR", color: "#c76a12" },
+  { username: "kaval.demo", name: "Kaval Demo", dept: "Leadership · Chief Financial Officer", extra: "Company overview", initials: "KA", color: "#6a4ce2" },
 ];
 
 function Login({ onSignedIn }: { onSignedIn: () => void }) {
@@ -369,33 +370,38 @@ function CycleBanner({ cycle, isHr, go }: { cycle: Cycle; isHr: boolean; go: Nav
 }
 
 function HRDashboard({ onCycleChange }: { onCycleChange: () => void }) {
-  const d = useLoad<{ cycle: string; is_open: boolean; window_close: string; totals: Record<string, number>; teams: { team: string; people: number; hidden: boolean; submitted?: number; reviewed?: number; acknowledged?: number }[]; note: string }>("/hr/cycle-dashboard");
+  const d = useLoad<{ cycle: string; is_open: boolean; window_close: string; totals: Record<string, number>; teams: { id: number; team: string; people: number; hidden: boolean; submitted?: number; reviewed?: number }[]; note: string }>("/hr/cycle-dashboard");
+  const [team, setTeam] = useState<number | null>(null);
+  useEffect(() => { if (team != null) setTimeout(() => document.getElementById("team-progress")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }, [team]);
   if (d.error) return <p className="error">{d.error}</p>;
   if (!d.data) return null;
   const t = d.data.totals;
-  const stages: [string, number][] = [["In cycle", t.people], ["Self-appraisals submitted", t.submitted], ["Manager reviews done", t.reviewed], ["Acknowledged", t.acknowledged]];
+  const stages: [string, number][] = [["In cycle", t.people], ["Self-appraisals submitted", t.submitted], ["Manager reviews done", t.reviewed]];
   return (
     <>
       <PageHead title={`${d.data.cycle.replace("-", " ")} appraisal cycle`} sub={`Window ${d.data.is_open ? "closes" : "closed"} ${d.data.window_close} · workflow counts only`} />
       <CycleSwitch onApplied={onCycleChange} />
       <section className="card">
-        <div className="stages">
+        <div className="stages three">
           {stages.map(([name, n]) => (
             <div key={name} className="stage"><b>{n}</b><span>{name}</span><span className="muted small">{Math.round((100 * n) / (t.people || 1))}% of {t.people}</span></div>
           ))}
         </div>
         <p className="muted">{d.data.note}</p>
         <table>
-          <thead><tr><th>Team</th><th>People</th><th>Self-appraisals submitted</th><th>Manager reviews done</th><th>Acknowledged</th></tr></thead>
+          <thead><tr><th>Team</th><th>People</th><th>Self-appraisals submitted</th><th>Manager reviews done</th></tr></thead>
           <tbody>
             {d.data.teams.map((row) => (
-              <tr key={row.team}><td><b>{row.team}</b></td><td>{row.people}</td>
-                {row.hidden ? <td colSpan={3} className="muted">Hidden: fewer than 5 people</td>
-                  : <><td>{row.submitted} of {row.people}</td><td>{row.reviewed} of {row.submitted}</td><td>{row.acknowledged}</td></>}</tr>
+              <tr key={row.team} className={`teamrow ${team === row.id ? "on" : ""}`} onClick={() => setTeam(team === row.id ? null : row.id)}
+                tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setTeam(team === row.id ? null : row.id)} title={`Show ${row.team}'s progress`}>
+                <td><b className="teamlink">{row.team}</b> <span className="muted small">{team === row.id ? "▾" : "▸"}</span></td>
+                <td>{row.people}</td>
+                {row.hidden ? <td colSpan={2} className="muted">Hidden: fewer than 5 people</td> : <><td>{row.submitted}</td><td>{row.reviewed}</td></>}</tr>
             ))}
           </tbody>
         </table>
       </section>
+      {team != null && <TeamProgress departmentId={team} onClose={() => setTeam(null)} />}
     </>
   );
 }
@@ -437,6 +443,7 @@ function tabsFor(caps: string[]): [string, string][] {
     ["reminders", "Reminders"],  // the Learning guide is hidden for now (its code stays; add ["learn", "Learning guide"] here to bring it back)
     ...(caps.includes("hr") ? [["hr", "Cycle dashboard"], ["org", "Organisation"], ["profiles", "Profile requests"], ["docs", "HR documents"]] as [string, string][] : []),
     ...(caps.includes("executive") ? [["exec", "Company view"] as [string, string]] : []),
+    ...(caps.includes("executive") && !caps.includes("hr") ? [["org", "Organisation"] as [string, string]] : []),  // view only: HR edits it
     ...(caps.includes("hr") ? [["history", "History"] as [string, string]] : []),  // HR only, last in the menu
   ];
 }

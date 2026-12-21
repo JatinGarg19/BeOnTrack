@@ -1253,11 +1253,13 @@ def acknowledge_review(db: Session, caller: Caller, appraisal_id: int) -> dict:
 def hr_dashboard(db: Session, caller: Caller) -> dict:
     if not caller.user.is_hr:
         raise HTTPException(403, "HR only")
-    return hr_dashboard_counts(db, current_cycle(db, caller))
+    # HR sees every team's counts (decided 21 December 2026): HR already sees each person's stage on the Organisation chart.
+    return hr_dashboard_counts(db, current_cycle(db, caller), hide_small=False)
 
 
-def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
-    """Workflow counts per department; callers check the role first."""
+def hr_dashboard_counts(db: Session, cycle: ReviewCycle, hide_small: bool = True) -> dict:
+    """Workflow counts per department; callers check the role first. hide_small hides teams under MIN_COHORT people
+    (kept for the executive company view, which must not single anyone out)."""
     teams, totals = [], {"people": 0, "submitted": 0, "reviewed": 0, "acknowledged": 0}
     for d in db.scalars(select(Department).order_by(Department.name)):
         people = db.scalars(select(User.id).where(User.department_id == d.id, User.is_active.is_(True))).all()
@@ -1273,14 +1275,91 @@ def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
         totals["submitted"] += submitted
         totals["reviewed"] += reviewed
         totals["acknowledged"] += acknowledged
-        if len(people) < MIN_COHORT:
-            teams.append({"team": d.name, "people": len(people), "hidden": True})
+        if hide_small and len(people) < MIN_COHORT:
+            teams.append({"id": d.id, "team": d.name, "people": len(people), "hidden": True})
         else:
-            teams.append({"team": d.name, "people": len(people), "hidden": False, "submitted": submitted, "reviewed": reviewed,
+            teams.append({"id": d.id, "team": d.name, "people": len(people), "hidden": False, "submitted": submitted, "reviewed": reviewed,
                           "acknowledged": acknowledged})
+    note = (f"Workflow counts only. Teams under {MIN_COHORT} people are hidden; totals include them." if hide_small
+            else "Workflow counts by team. Click a team to see each person's progress.")
     return {"cycle": cycle.code, "label": cycles.label(cycle), "type": cycle.cycle_type, "is_open": cycles.is_open(cycle),
             "window_open": cycle.window_open.isoformat(), "window_close": cycle.window_close.isoformat(), "totals": totals, "teams": teams,
-            "note": f"Workflow counts only. Teams under {MIN_COHORT} people are hidden; totals include them."}
+            "note": note}
+
+
+def hr_team_progress(db: Session, caller: Caller, department_id: int) -> dict:
+    """One team's cycle progress for HR, as a reporting tree: each person's goals (agreed or waiting), self-appraisal stage and
+    review, and for managers what is waiting on them. Workflow status only: never goal text, appraisal text, feedback or ratings.
+    Leadership members show their profile only, as everywhere else for HR."""
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    dept = db.get(Department, department_id)
+    if not dept:
+        raise HTTPException(404, "Not found")
+    cycle = current_cycle(db, caller)
+    goal_cycles = cycles.goal_cycle_ids(db, cycle)
+    everyone = db.scalars(select(User).where(User.is_active.is_(True))).all()
+    by_id = {u.id: u for u in everyone}
+    members = [u for u in everyone if u.department_id == dept.id]
+    reports_of: dict[int, list[int]] = {}
+    for u in everyone:
+        if u.manager_id:
+            reports_of.setdefault(u.manager_id, []).append(u.id)
+    dept_names = dict(db.execute(select(Department.id, Department.name)).all())
+    aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
+    reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
+    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(goal_cycles))).all()
+    goals_of: dict[int, list[Goal]] = {}
+    for g in goals:
+        goals_of.setdefault(g.owner_id, []).append(g)
+    pending_links = dict(db.execute(select(Goal.owner_id, func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
+                                    .where(Goal.cycle_id.in_(goal_cycles), GoalJiraLink.approval_status == "pending")
+                                    .group_by(Goal.owner_id)).all())
+
+    def goal_counts(uid: int) -> dict:
+        gs = goals_of.get(uid, [])
+        waiting = [g for g in gs if g.status in NOT_AGREED]
+        return {"agreed": len(gs) - len(waiting),
+                "waiting_manager": sum((g.awaiting or "manager") == "manager" for g in waiting),
+                "with_employee": sum((g.awaiting or "manager") == "employee" for g in waiting)}
+
+    def review_state(uid: int) -> str:
+        """none (nothing submitted yet) | pending (submitted, manager not started) | in_progress | done"""
+        ap = aps.get(uid)
+        if not ap or ap.status != "submitted":
+            return "none"
+        r = reviews.get(ap.id)
+        return "pending" if not r else "done" if r.status == "submitted" else "in_progress"
+
+    people = []
+    member_ids = {u.id for u in members}
+    for u in sorted(members, key=lambda x: x.name):
+        private = dept_names.get(u.department_id) == "Leadership"  # HR sees the profile only
+        reps = [r for r in reports_of.get(u.id, []) if dept_names.get(by_id[r].department_id) != "Leadership"]
+        team = None
+        if reports_of.get(u.id):
+            states = [review_state(r) for r in reps]
+            team = {"reports": len(reports_of[u.id]),
+                    "goals_to_agree": sum(goal_counts(r)["waiting_manager"] for r in reps),
+                    "jira_to_approve": sum(pending_links.get(r, 0) for r in reps),
+                    "reviews_pending": states.count("pending") + states.count("in_progress"),
+                    "reviews_done": states.count("done")}
+        ap = aps.get(u.id)
+        boss = by_id.get(u.manager_id) if u.manager_id else None
+        people.append({
+            "id": u.id, "name": u.name, "title": u.title, "manager_id": u.manager_id if u.manager_id in member_ids else None,
+            "reports_to": {"name": boss.name, "title": boss.title, "department": dept_names.get(boss.department_id)}
+                          if boss and boss.id not in member_ids else None,
+            "private": private,
+            "goals": None if private else goal_counts(u.id),
+            "stage": "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None),
+            "review": None if private else review_state(u.id),
+            "as_manager": team,
+        })
+    audit.record(db, caller.id, "hr.team_progress", "department", dept.id, team=dept.name)
+    db.commit()
+    return {"team": dept.name, "cycle": cycle.code, "label": cycles.label(cycle), "people": people,
+            "note": "Workflow status only: no goal text, appraisal text, feedback or ratings. Leadership members show their profile only."}
 
 
 def _stage(ap: SelfAppraisal | None, review: ManagerReview | None) -> str:
@@ -1296,9 +1375,12 @@ def _stage(ap: SelfAppraisal | None, review: ManagerReview | None) -> str:
 
 
 def hr_org(db: Session, caller: Caller) -> dict:
-    """Organisation chart for HR: structure, job details and cycle stage. Never appraisal text, claims, feedback or ratings."""
-    if not caller.user.is_hr:
+    """Organisation chart for HR: structure, job details and cycle stage. Never appraisal text, claims, feedback or ratings.
+    Executives get it read-only (21 December 2026) and structure only: no one's appraisal stage or goal count. Every change
+    (add, move, remove, import, export, records) stays HR only."""
+    if not (caller.user.is_hr or caller.user.is_executive):
         raise HTTPException(403, "HR only")
+    structure_only = not caller.user.is_hr
     cycle = current_cycle(db, caller)
     users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id)).all()
     names = dict(db.execute(select(Department.id, Department.name)).all())
@@ -1316,8 +1398,8 @@ def hr_org(db: Session, caller: Caller) -> dict:
         private = names.get(u.department_id) == "Leadership"  # Leadership: HR sees the profile only, not goals or appraisal stage
         people.append({"id": u.id, "name": u.name, "title": u.title, "department": names.get(u.department_id), "team": u.team,
                        "manager_id": u.manager_id, "location": u.location, "photo": u.photo, "start_date": u.start_date.isoformat() if u.start_date else None,
-                       "direct_reports": reports.get(u.id, 0), "goals": None if private else goals.get(u.id, 0),
-                       "stage": "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None)})
+                       "direct_reports": reports.get(u.id, 0), "goals": None if private or structure_only else goals.get(u.id, 0),
+                       "stage": "hidden" if structure_only else "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None)})
     by_dept: dict[str, list[dict]] = {}
     for p in people:
         by_dept.setdefault(p["department"], []).append(p)
@@ -1334,12 +1416,21 @@ def hr_org(db: Session, caller: Caller) -> dict:
         departments.append({"name": name, "people": len(staff), "head_id": head["id"] if head else None,
                             "reports_to_id": head["manager_id"] if head else None,
                             "teams": [{"name": t, "member_ids": m} for t, m in teams.items()]})
-    root = next((p["id"] for p in people if p["manager_id"] is None), None)
-    return {"cycle": cycle.code, "root_id": root, "departments": departments, "people": people,
-            "note": "This chart shows structure and cycle stage. Opening an employee record needs a reason and is logged."}
+    # Everyone with no manager heads their own chart; the biggest chart is the main one and comes first.
+    kids: dict[int, list[int]] = {}
+    for p in people:
+        if p["manager_id"]:
+            kids.setdefault(p["manager_id"], []).append(p["id"])
+    size = lambda i: 1 + sum(size(k) for k in kids.get(i, []))  # noqa: E731
+    roots = sorted((p["id"] for p in people if p["manager_id"] is None), key=lambda i: -size(i))
+    return {"cycle": cycle.code, "root_id": roots[0] if roots else None, "root_ids": roots, "departments": departments, "people": people,
+            "read_only": structure_only,
+            "note": "Organisation structure only, read-only: only HR can change it." if structure_only else
+                    "This chart shows structure and cycle stage. Opening an employee record needs a reason and is logged."}
 
 
-DEMO_SIGN_IN = {"employee.demo", "manager.demo", "hr.demo", "executive.demo"}  # used by the demo sign-in tiles
+DEMO_SIGN_IN = {"employee.demo", "manager.demo", "hr.demo", "executive.demo",  # used by the demo sign-in tiles (seed and reorg)
+                "amit.demo", "harpreet.demo", "anshul.demo", "prerna.demo", "kaval.demo"}
 RECORD_REASONS = {"Appraisal cycle support", "Calibration", "Employee request", "Manager request", "Other HR case"}
 
 
@@ -1520,12 +1611,73 @@ def hr_document(db: Session, caller: Caller, slug: str) -> dict:
     return _read_doc(path)
 
 
+def _hr_query(text: str) -> str:
+    try:
+        return check_input(text)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def _hr_hit(s, score: float, query: str, extra: list[str] | None = None) -> dict:
+    from . import hr_library
+    return {"id": s.id, "slug": s.slug, "title": s.title, "category": s.category, "section": s.section,
+            "snippet": hr_library.snippet(s.text, query, extra=extra), "score": score}
+
+
+def hr_documents_search(db: Session, caller: Caller, q: str) -> dict:
+    """Keyword search (BM25) over every section of the HR documents, widened by the search skill's meaning groups.
+    No AI; HR only."""
+    from . import hr_library
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    q = _hr_query(q)
+    hits, also = hr_library.retrieve(q, 8)
+    return {"query": q, "also_searched": also, "highlight": hr_library.highlight_words(q, also["guide"]),
+            "results": [_hr_hit(s, score, q, also["guide"]) for s, score in hits]}
+
+
+def hr_documents_ask(db: Session, caller: Caller, question: str, provider: Provider) -> dict:
+    """RAG answer from the HR documents only: the best sections are found in code, the AI answers from them with a citation
+    on every part (checked in code). If the AI is unavailable, the matching sections are still returned (fixed-rule fallback)."""
+    from . import hr_library
+    from .ai import hr_docs
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    question = _hr_query(question)
+    hits, also = hr_library.retrieve(question, 5)  # the question's words plus the search skill's meaning groups
+    if len(hits) < 2:  # still too little: the AI reads the search skill and suggests keywords (only used to search)
+        try:
+            keywords = hr_docs.expand_query(provider, question)
+        except hr_docs.HrDocsFailed:
+            keywords = []
+        if keywords:
+            hits, also = hr_library.retrieve(question, 5, ai_keywords=keywords)
+    extra = also["guide"] + also["ai"]
+    passages = [{"id": s.id, "title": s.title, "section": s.section, "text": s.text} for s, _ in hits]
+    note = None
+    try:
+        result = hr_docs.answer(provider, question, passages)
+    except hr_docs.HrDocsFailed:
+        result, note = None, "The AI answer is unavailable right now. These are the matching sections of the HR documents."
+    audit.record(db, caller.id, "hr.docs_ask", "user", caller.id, provider=provider.name, passages=len(passages),
+                 basis=result["basis"] if result else "unavailable")  # the question itself is not logged
+    db.commit()
+    by_id = {s.id: s for s, _ in hits}
+    answer = None if result is None else {
+        "in_documents": result["in_documents"], "basis": result["basis"],
+        "parts": [{"text": p["text"], "sources": [{"id": x, "slug": by_id[x].slug, "title": by_id[x].title, "section": by_id[x].section}
+                                                  for x in p["sources"]]} for p in result["parts"]]}
+    return {"question": question, "answer": answer, "results": [_hr_hit(s, score, question, extra) for s, score in hits], "note": note,
+            "also_searched": also, "highlight": hr_library.highlight_words(question, extra)}
+
+
 def exec_overview(db: Session, caller: Caller) -> dict:
-    """Company-level aggregates for senior management: counts and shares only, never a person, a rating or a ranking."""
+    """Company-level counts for senior management: never a rating, a ranking or an employee's name. Every team shows its
+    counts (decided 21 December 2026); managers are named only in the managers-only drill-downs below."""
     if not caller.user.is_executive:
         raise HTTPException(403, "Executives only")
     cycle = current_cycle(db, caller)
-    workflow = hr_dashboard_counts(db, cycle)
+    workflow = hr_dashboard_counts(db, cycle, hide_small=False)
     active = select(User.id).where(User.is_active.is_(True))
     goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.owner_id.in_(active),
                                           Goal.status.not_in(NOT_AGREED))).all()  # agreed goals only
@@ -1557,5 +1709,105 @@ def exec_overview(db: Session, caller: Caller) -> dict:
         "goals": {"total": len(goals), "evidenced": sum(1 for g in goals if g.id in evidenced), "status": status,
                   "categories": sorted(({"category": k, "goals": v} for k, v in categories.items()), key=lambda x: -x["goals"])},
         "teams": teams,
-        "note": f"Company-level counts only: no names, ratings or rankings of people. Teams under {MIN_COHORT} people are hidden; totals include them.",
+        "note": "Company-level counts: no employee names, ratings or rankings. Click a cycle step to see which managers are behind on it, "
+                "or a team to see its managers.",
     }
+
+
+def _manager_stats(db: Session, cycle: ReviewCycle) -> tuple[dict, dict, dict]:
+    """For every active person with direct reports: counts over those reports' goals, self-appraisals and reviews.
+    Returns (stats by manager id, users by id, department names)."""
+    everyone = db.scalars(select(User).where(User.is_active.is_(True))).all()
+    by_id = {u.id: u for u in everyone}
+    names = dict(db.execute(select(Department.id, Department.name)).all())
+    aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
+    reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
+    goal_cycles = cycles.goal_cycle_ids(db, cycle)
+    agreed = set(db.scalars(select(Goal.owner_id).where(Goal.cycle_id.in_(goal_cycles), Goal.status.not_in(NOT_AGREED))).all())
+    waiting = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(goal_cycles), Goal.status.in_(NOT_AGREED),
+                                                                         func.coalesce(Goal.awaiting, "manager") == "manager")
+                              .group_by(Goal.owner_id)).all())
+    stats: dict[int, dict] = {}
+    for u in everyone:
+        if not u.manager_id or u.manager_id not in by_id:
+            continue
+        st = stats.setdefault(u.manager_id, {"reports": 0, "without_agreed_goals": 0, "goals_to_agree": 0, "not_started": 0, "draft": 0,
+                                             "submitted": 0, "reviews_pending": 0, "reviews_done": 0, "not_acknowledged": 0, "acknowledged": 0})
+        st["reports"] += 1
+        st["without_agreed_goals"] += u.id not in agreed
+        st["goals_to_agree"] += waiting.get(u.id, 0)
+        ap = aps.get(u.id)
+        stage = _stage(ap, reviews.get(ap.id) if ap else None)
+        if stage in ("not_started", "draft"):
+            st[stage] += 1
+            continue
+        st["submitted"] += 1
+        if stage in ("submitted", "in_review"):
+            st["reviews_pending"] += 1
+        else:
+            st["reviews_done"] += 1
+            st["acknowledged" if stage == "acknowledged" else "not_acknowledged"] += 1
+    return stats, by_id, names
+
+
+# step -> (label, what counts as "behind" for a manager's direct reports)
+EXEC_STEPS = {
+    "in_cycle": ("In the cycle", lambda s: s["without_agreed_goals"]),
+    "submitted": ("Self-appraisals submitted", lambda s: s["not_started"] + s["draft"]),
+    "reviewed": ("Manager reviews done", lambda s: s["reviews_pending"]),
+    "acknowledged": ("Acknowledged by the employee", lambda s: s["not_acknowledged"]),
+}
+
+
+def _manager_row(uid: int, st: dict, by_id: dict, names: dict) -> dict:
+    u = by_id[uid]
+    return {"id": u.id, "name": u.name, "title": u.title, "department": names.get(u.department_id), **st}
+
+
+def exec_step_managers(db: Session, caller: Caller, step: str) -> dict:
+    """Managers behind on one cycle step, for senior management: each manager with how many of their direct reports are not
+    past that step. Managers only: employees are never named, and there is no appraisal text, feedback or rating."""
+    if not caller.user.is_executive:
+        raise HTTPException(403, "Executives only")
+    if step not in EXEC_STEPS:
+        raise HTTPException(404, "Unknown step")
+    label, behind = EXEC_STEPS[step]
+    cycle = current_cycle(db, caller)
+    stats, by_id, names = _manager_stats(db, cycle)
+    rows = [{**_manager_row(uid, st, by_id, names), "behind": behind(st)} for uid, st in stats.items() if behind(st) > 0]
+    rows.sort(key=lambda r: (-r["behind"], r["name"]))
+    audit.record(db, caller.id, "exec.step_managers", "cycle", cycle.id, step=step, managers=len(rows))
+    db.commit()
+    return {"step": step, "label": label, "cycle": cycle.code, "managers": rows,
+            "note": "Managers only, with counts over their direct reports. Employees are not named."}
+
+
+def exec_team_managers(db: Session, caller: Caller, department_id: int) -> dict:
+    """One team's managers as a tree, for senior management: each manager with counts over their direct reports.
+    Managers only: employees are never named."""
+    if not caller.user.is_executive:
+        raise HTTPException(403, "Executives only")
+    dept = db.get(Department, department_id)
+    if not dept:
+        raise HTTPException(404, "Not found")
+    cycle = current_cycle(db, caller)
+    stats, by_id, names = _manager_stats(db, cycle)
+    in_team = {uid for uid in stats if by_id[uid].department_id == dept.id}
+
+    def parent(uid: int) -> int | None:  # the nearest manager above who is also a manager in this team
+        m = by_id[uid].manager_id
+        while m and m in by_id:
+            if m in in_team:
+                return m
+            m = by_id[m].manager_id
+        return None
+    rows = []
+    for uid in sorted(in_team, key=lambda i: by_id[i].name):
+        boss = by_id.get(by_id[uid].manager_id) if by_id[uid].manager_id else None
+        rows.append({**_manager_row(uid, stats[uid], by_id, names), "parent_id": parent(uid),
+                     "reports_to": boss.name if boss and parent(uid) is None else None})
+    people = db.scalar(select(func.count()).select_from(User).where(User.department_id == dept.id, User.is_active.is_(True))) or 0
+    audit.record(db, caller.id, "exec.team_managers", "department", dept.id, team=dept.name)
+    db.commit()
+    return {"team": dept.name, "people": people, "cycle": cycle.code, "managers": rows,
+            "note": "Managers only, with counts over their direct reports (who may sit in other teams). Employees are not named."}

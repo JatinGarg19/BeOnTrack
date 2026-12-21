@@ -26,7 +26,7 @@ The local database holds a small organisation (loaded by `python -m app.reorg --
 | anshul.demo | Manager of Amit and Harpreet | Their goals, appraisals after submission, and the Jira issues they link (approve or re-rate) |
 | amit.demo | Employee (Jira account acc-employee) | Own goals, evidence and appraisal |
 | harpreet.demo | Employee (Jira account acc-kai) | Own goals, evidence and appraisal |
-| prerna.demo | HR | Cycle workflow counts; teams under 5 people hidden; organisation; profile requests |
+| prerna.demo | HR | Cycle workflow counts for every team, with a progress tree per team; organisation; profile requests |
 
 `python -m app.seed --reset` (and the automated tests) still create the larger original demo (employee.demo, manager.demo, hr.demo, executive.demo and about 60 others). The previous data of the local database is kept in `bak_<date>_<table>` tables.
 
@@ -92,6 +92,10 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 - **People not in the file** stay as they are.
 - **Sample files and the column reference:** [docs/samples/org](docs/samples/org/README.md).
 
+## HR documents search (HR only)
+- **Where:** HR → HR documents, search bar at the top.
+- **✦ Search (AI):** answers from the HR documents only (RAG). Sections are found in code (BM25, with common word variants such as weightage → weights); the AI answers from them, every part cites its sections, and a **Sources** list under the answer opens each section. **Search by meaning:** the HR search skill `backend/data/skills/hr-doc-search/SKILL.md` lists words that mean the same thing (for example "how much a goal counts" → weight, priority); edit it to teach the search your team's language, no restart needed. When a search still finds little, the AI reads the skill and suggests extra keywords. It says when the documents don't cover a question, and declines to rate, rank, promote or pay anyone. If the AI is unavailable it shows the matching sections. Code: `backend/app/hr_library.py`, `backend/app/ai/hr_docs.py`; tests: `backend/tests/test_hr_docs.py`.
+
 ## Open it by hostname (other computers on the network)
 - **Address:** the development frontend listens on all network interfaces, so it opens at `http://<computer-name>:5173` and at `http://<ip-address>:5173`, as well as at localhost.
   - It answers only to this computer's name, its company-domain form (`<name>.<USERDNSDOMAIN>`), localhost and IP addresses.
@@ -107,7 +111,7 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
 ```
-- **75 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 61 are automated: 40 run on the model, through the same functions the API uses, and 21 are code, security and access-control cases. The model cases cover the self-appraisal, coach, learning guide and reminders.
+- **75 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 60 are automated: 40 run on the model, through the same functions the API uses, and 20 are code, security and access-control cases (AP-21, small-team suppression, became manual on 21 December 2026 when every team's counts were shown). The model cases cover the self-appraisal, coach, learning guide and reminders.
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
 - **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) (replay run v4, 21 December 2026). 41/41 model cases passed both the checks and the rubric in that run, and 21/21 code cases pass. Since then AP-12 (non-Jira evidence) was removed and AP-36, AP-37 and AP-42 were rebuilt on Jira evidence, so those answers need re-recording. The Learning guide tools added on 21 December 2026 (study notes, flashcards, practice feedback, next steps, AI search keywords) have unit tests but no golden cases yet.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).
@@ -135,7 +139,7 @@ cd backend
 set BEONTRACK_CONTEXT=<output of: python -m app.mcp_context employee.demo>
 python -m app.mcp_server               # stdio MCP server with read tools and a draft-only tool
 ```
-No tool takes a user ID; the caller comes from the signed context. The Skill is in `skills/beontrack-appraisal/SKILL.md`.
+No tool takes a user ID; the caller comes from the signed context. The Skill is in `skills/beontrack-appraisal/SKILL.md`. The app also reads two run-time skills: `backend/data/skills/goal-linking/SKILL.md` (Jira auto-linking) and `backend/data/skills/hr-doc-search/SKILL.md` (HR documents search).
 
 ## Layout
 ```

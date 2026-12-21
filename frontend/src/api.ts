@@ -97,7 +97,7 @@ export type OrgPerson = {
   location: string | null; photo: string | null; start_date: string | null; direct_reports: number; goals: number | null; stage: string;  // goals null and stage "not_shown" for Leadership
 };
 export type Org = {
-  cycle: string; root_id: number; note: string; people: OrgPerson[];
+  cycle: string; root_id: number; root_ids?: number[]; note: string; read_only?: boolean; people: OrgPerson[];  // read_only: executives (structure only, no changes)
   departments: { name: string; people: number; head_id: number | null; reports_to_id: number | null; teams: { name: string; member_ids: number[] }[] }[];
 };
 export type HrRecord = {
@@ -110,5 +110,13 @@ export type HrRecord = {
   review: { status: string; feedback: string; rating: string | null; submitted_at: string | null; acknowledged: boolean } | null;
 };
 export type HrDoc = { slug: string; title: string; category: string; updated: string | null; summary: string; body?: string };
+/** A matching section of an HR document (keyword search, no AI). */
+export type HrDocHit = { id: string; slug: string; title: string; category: string; section: string; snippet: string; score: number };
+export type HrDocSource = { id: string; slug: string; title: string; section: string };
+/** AI answer from the HR documents only; every part cites the sections it used (checked in code). */
+export type HrDocAnswer = { in_documents: boolean; basis: "documents" | "not_found" | "declined"; parts: { text: string; sources: HrDocSource[] }[] };
+/** also_searched: words the search added: from the HR search skill's meaning groups ("guide") and from the AI ("ai"). */
+export type HrDocAsk = { question: string; answer: HrDocAnswer | null; results: HrDocHit[]; note: string | null; highlight?: string[];
+  also_searched?: { guide: string[]; ai: string[] } };
 export type Activity = { at: string; action: string; text: string; goal: string | null };
 export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number; change_requests?: number };

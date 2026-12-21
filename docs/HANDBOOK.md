@@ -74,8 +74,8 @@ Everyone is an employee first: every role has Home, My goals, Jira evidence, Sel
 |---|---|---|---|
 | Employee (`employee.demo`) | none | Own goals, evidence, appraisal, learning material, reminders | Anyone else's data |
 | Manager (`manager.demo`; reports: Employee, Priya, Kai, Sam and Leo Demo) | Team reviews | Direct reports' goals and progress; their appraisals **after submission**; can agree goals, modify goal weightage, review, brief, remind | People who are not their direct reports; drafts before submission |
-| HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts by team (teams under 5 people hidden); org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
-| Executive (`executive.demo`) | Company view | Company-level aggregates only | Any individual's data; no one is ranked |
+| HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts for every team, with a progress tree per team; org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
+| Executive (`executive.demo`, `kaval.demo`) | Company view, Organisation (view only) | Company-level counts; managers behind on each cycle step; each team's managers; the organisation structure | Any employee's appraisal data; no one is ranked; cannot change the organisation |
 
 - **Landing page:** Employee → Home, Manager → Team reviews, HR → Cycle dashboard, Executive → Company view.
 - **Leadership team** (department "Leadership": Executive Demo, CTO, CCO): goals and the self-appraisal are optional; HR sees profile only.
@@ -209,6 +209,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.8 Profile change request
 ![Profile request](screens/14_profile_request.png)
 - ✎ on the sidebar card opens "Edit my profile": name, title, location, phone, photo. Changes go to HR for approval ("Change pending HR approval" shows meanwhile); you can withdraw a pending request.
+- **HR people** (decided 21 December 2026): their own changes apply straight away, with no approval step. The button reads **Save changes**; the change is still recorded with before and after values, shows as "Applied directly" under Profile requests → Decided, and is audit-logged (`profile.self_applied`).
 
 ### 6.9 Manager: Team reviews and report goals
 ![Team reviews](screens/15_manager_team_reviews.png)
@@ -227,12 +228,15 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 ### 6.10 HR: Cycle dashboard
 ![HR cycle dashboard](screens/19_hr_cycle_dashboard.png)
-- Workflow counts only, by stage and team. Teams under 5 people are hidden so nobody can be singled out.
+- Workflow counts: in cycle, self-appraisals submitted and manager reviews done, in total and per team (the Acknowledged column and card were removed on 21 December 2026). Every team shows its counts, small teams included: HR already sees each person's stage on the Organisation chart (decided 21 December 2026). The executive company view shows every team too (counts only, managers named in its drill-downs).
+- **Team progress tree:** click a team row to open its reporting tree under the table. Each person shows their goals (agreed, submitted and waiting for the manager, or back with the employee), their self-appraisal stage and whether their manager's review is pending, in progress or done. Under each manager: how many direct reports they have, reviews pending and done, goals waiting for their agreement and Jira links waiting for their approval (all direct reports, including those in other teams). Arrows open and close each manager's branch. Workflow status only: no goal text, appraisal text, feedback or ratings; Leadership members show their profile only. Opening a team is audit-logged (`hr.team_progress`). Endpoint: `GET /api/hr/cycle-dashboard/teams/{department_id}`.
 
 ### 6.11 HR: Organisation
 ![Organisation, web view](screens/20_hr_organisation_web.png)
 ![Organisation, chart view](screens/21_hr_organisation_chart.png)
-- **Web** (radial) and **Chart** views; departments, heads and teams; each person shows their cycle stage; search by name or title.
+- **Web** (radial) and **Chart** views; each person shows their cycle stage; the department chips dim everyone outside that department.
+- **Search** by name or job title (HR and executives): each new search selects the first person found (the Web view lights their reporting line and the side panel shows them), opens any closed branch that holds a match, and scrolls to it, in whichever chart it is; the box shows how many people were found, or "No one found". Clearing the search clears the selection.
+- **Chart** (redrawn 21 December 2026): a top-down reporting tree per person at the top of the organisation (the main chart, then e.g. Kaval Demo's), with connector lines. It follows managers, not departments, because reporting lines cross departments (a Development manager runs the DevOps and Database teams); each card shows its department and team. Reports who manage nobody are stacked in one column under their manager, so the chart stays narrow; wider charts scroll sideways and open centred on the top person. ▾ / ▸ under a manager hides or shows their branch (branches of more than 8 people start closed).
 - Hover a person for **+** (add a person below them, or move an existing person there, with a loop check) and **−** (remove; for a manager: Yes = their reports move to the manager's manager, No = pick a new manager).
 - Removal is a soft delete. The top of the tree and the four demo sign-in accounts are protected.
 - **Open employee record** (goals, Jira work, self-appraisal, manager review, rating) needs a typed reason and is audit-logged. Leadership members show their profile only.
@@ -249,14 +253,18 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ![Profile requests](screens/23_hr_profile_requests.png)
 ![HR documents](screens/24_hr_documents.png)
 ![History](screens/25_hr_history.png)
-- **Profile requests:** approve, change (with the changed values) or reject (reason required). HR cannot decide their own request. Approved photos show in the org chart.
+- **Profile requests:** approve, change (with the changed values) or reject (reason required). HR's own changes apply directly and never wait here (a request an HR person sent before 21 December 2026 can be decided by them). Approved photos show in the org chart.
 - **HR documents:** the Q4 2026 cycle guide, goal-setting guidelines, manager review checklist, fair-review guidance, self-appraisal template and the employee data and AI notice (`backend/data/hr_docs`).
+  - **✦ Search** (AI search, 21 December 2026): the bar at the top answers from these six documents only (RAG). The best sections are found in code (BM25; common variants count as the same word, see `ALIASES` in `backend/app/hr_library.py`). **Search by meaning** comes from the HR search skill `backend/data/skills/hr-doc-search/SKILL.md`: its *Meaning groups* table widens every search in code ("How much should each goal count?" also searches weight, priority, 100% and finds Weights), and when a search still finds fewer than two sections the AI reads the whole skill and suggests search keywords (used only to search, validated in code: short words, no names, nothing about a person). The screen shows what else was searched ("Also searched for … (from the HR search guide)" / "(AI keywords)"). The AI answers from those sections, and every part cites the sections it used (checked in code). Under the answer, **Sources** lists the cited sections with the search words highlighted; the whole row, or a citation, opens the document at that section. If the documents don't cover the question it says so instead of guessing. Questions about the rating *process* ("Ratings") are answered; a request to rate, rank, promote or pay a person is declined in code before any model call. If the AI is unavailable, the matching sections are shown instead. The plain keyword list was removed from the screen (`GET /hr/documents/search` remains in the API).
 - **History** (HR only, last in the menu): the audit trail of actions.
 
 ### 6.13 Executive: Company view and Home
 ![Company view](screens/26_exec_company_view.png)
 ![Executive Home](screens/27_exec_home.png)
-- Company-level counts only: self-appraisals submitted, reviews done, acknowledged, goals with evidence; cycle progress funnel; goal status; goals by type; progress by department. Nobody is named or ranked.
+- Company-level counts: self-appraisals submitted, reviews done and acknowledged (the Goals with evidence tile was removed on 21 December 2026); cycle progress funnel; goal status; goals by type. No employee is named, rated or ranked.
+- **Cycle progress steps are clickable** (21 December 2026): each step (in the cycle, self-appraisals submitted, manager reviews done, acknowledged) opens **Managers behind on** that step: every manager with direct reports not yet past it, most behind first, with their reports' status (without agreed goals and goals waiting for them, not started / draft, reviews pending / done, not acknowledged); the chosen step's status is highlighted. **Managers only**: employees are never named. `GET /api/exec/steps/{step}/managers`.
+- **Teams** table like HR's cycle dashboard: people, self-appraisals submitted and manager reviews done for every team (no under-5 hiding since 21 December 2026, product owner's decision). Click a team to see its **managers** as a tree, each with the same counts over their direct reports. `GET /api/exec/teams/{department_id}/managers`. Both drill-downs are audit-logged.
+- **Organisation** (view only, 21 December 2026): executives get the same Web and Chart views of the organisation, structure only (names, titles, departments, reporting lines). They see no one's appraisal stage or goal count, and there is no +, −, import, export or employee record: only HR can change the organisation (the API refuses every change with 403).
 - Goals and the self-appraisal are optional for the Leadership team, and the app does not nag about them.
 
 ### 6.14 Phones
@@ -287,8 +295,12 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | 12 | Reminder draft | Reminders | Facts computed in code from records the sender may see | ≤ 70 words; no rating, pay, threat or new numbers | Fixed template |
 | 13 | Who to remind | Reminders | Candidates and facts from fixed rules | Only listed people and topics | Fixed-rule list |
 | 14 | Inbox summary | Reminders | The user's own reminders | No new facts | Fixed-rule summary |
+| 15 | HR documents AI search | HR documents → ✦ Search (HR only) | The question + the best HR document sections (BM25) | Every part must cite a section that was sent, or it is dropped (no general knowledge); parts judging a person dropped; personal rating/pay requests declined before the call; "not covered" when nothing is left | The matching sections, without an AI answer |
+| 16 | HR search keywords | Inside ✦ Search, only when fewer than 2 sections match | The question + the HR search skill | 3–8 short lower-case keywords; names, long phrases and judgements about people dropped; never shown as an answer | The plain search (question words + the skill's meaning groups) |
 
+- **RAG over HR documents:** `backend/app/hr_library.py` splits `backend/data/hr_docs` into sections and searches them with the same BM25 code (`library.Bm25`), after dropping question words such as "documents" and "policy". `backend/app/ai/hr_docs.py` answers from those sections only.
 - **RAG:** `backend/app/library.py` is a pure-Python BM25 index over the library's Markdown sections (minimum score 1.5; for short queries more than half the words must match). Retrieved passages are the only material the model may cite.
+- **HR search skill:** `backend/data/skills/hr-doc-search/SKILL.md` teaches the HR documents search which words mean the same thing (meaning groups, rules, worked examples). Read on every search and re-read when the file changes, so no restart is needed; override the path with `HR_SEARCH_SKILL_FILE`. Its meaning groups work offline in code; the AI keyword step (`hr_docs_search` flow) runs only when a search finds fewer than two sections. Editing the skill changes that flow's prompt version hash.
 - **MCP server and Skill:** `backend/app/mcp_server.py` (stdio) exposes `get_my_goals`, `get_goal_evidence`, `search_jira_candidates`, `get_my_appraisal`, `get_stay_on_track` and the draft-only `draft_self_appraisal`. No tool takes a user ID: the caller comes from a signed context (`python -m app.mcp_context <user>`). The Skill is `skills/beontrack-appraisal/SKILL.md`.
 - **Tracing:** every model call is logged as metadata only (flow, model, prompt version, latency, tokens, outcome) to `backend/logs/ai_calls.jsonl`; prompts and outputs are not logged. `AI_TRACE=off` disables it (tests do this).
 - **Prompt versions:** each prompt's version is a hash of its text. Changing a prompt changes the hash, so replayed eval answers for it go stale and must be re-recorded (see [section 12.4](#124-evals)).
@@ -303,7 +315,7 @@ The full note is [security/security_note.md](../security/security_note.md). In s
 - **Prompt injection:** Jira text is data, never instructions. Issues with instruction-like text are flagged and excluded from AI input. The planted test issue **CONN-133** passes end to end; 7/7 injection evals pass.
 - **Guards before and after the model:** rating, ranking, comparison and pay requests are declined before any model call; outputs are checked for those words, invented numbers and citations.
 - **Secrets:** never in code, the repo or chat. The Claude key is an environment variable only. Practice attempts that look like keys or passwords are refused before reaching the AI.
-- **Fairness:** no AI ratings or rankings; HR team counts hide teams under 5 people; executives see aggregates only; Leadership profiles are protected from HR record access.
+- **Fairness:** no AI ratings or rankings; team counts are shown for every team on the HR and executive views (product owner's decision, 21 December 2026; small-team suppression, eval AP-21, is no longer applied); executives see counts and managers' workflow status, never an employee's name; executives see aggregates only; Leadership profiles are protected from HR record access.
 - **Audit:** HR record access (with reason), profile decisions, goal changes, links and unlinks, org changes and imports are written to `audit_logs` and shown in History.
 - **Network:** the backend listens on `127.0.0.1:8000` only; the dev frontend on port 5173 answers only to this computer's names, localhost and IP addresses. With `DEMO_MODE=true` anyone who can reach the address can sign in as a demo user, so use it only on a trusted network with synthetic data.
 - **Data notice for employees:** `backend/data/hr_docs/06-employee-data-and-ai-notice.md`.
@@ -315,7 +327,7 @@ Browser (React + TypeScript, Vite)  ──/api──►  FastAPI backend (Python
                                                  ├─ services / security / progress / learning / reminders / org_sync / reopened
                                                  ├─ ai/  provider (claude | ollama | fake), self_appraisal, coach, guide, nudge, guards, tracing
                                                  ├─ library.py (BM25 RAG over backend/data/learning)
-                                                 ├─ jira_adapter/ (mock CONN project; cloud stub)
+                                                 ├─ jira_adapter/ (mock CONN and HR projects; cloud stub)
                                                  └─ SQLAlchemy 2 ──► Postgres 17 (demo) / SQLite (tests)
 MCP server (stdio) ── same services, signed caller context
 ```
@@ -367,7 +379,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Evidence and Jira | `GET /goals/{id}/evidence` (linked Jira issues) · `GET /jira/links` · `POST /jira/issues/search` · `POST /goals/{id}/jira-links` · `DELETE /goal-jira-links/{id}` · `GET /jira/reopened?refresh=` |
 | Appraisal and review | `POST /appraisals/draft` · `GET /appraisals/mine` · `GET /appraisals/{id}` · `POST /appraisals/{id}/submit` · `POST /appraisals/{id}/acknowledge` · `GET /manager/reviewees` · `POST /ai/manager-brief/{id}` · `POST /reviews/{id}` |
 | Coach | `GET /coach` · `POST /coach/refresh` |
-| HR | `GET /hr/cycle-dashboard` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
+| HR | `GET /hr/cycle-dashboard` · `GET /hr/cycle-dashboard/teams/{department_id}` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/search?q=` · `POST /hr/documents/ask` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
 | Executive | `GET /exec/overview` |
 | Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
 | Reminders | `GET /reminders` · `GET /reminders/unread` · `GET /reminders/recipients` · `POST /reminders/draft` · `POST /reminders` · `POST /reminders/{id}/status` · `GET /reminders/suggestions` · `GET /reminders/summary` |
@@ -393,7 +405,8 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Claude model ID |
 | `CLAUDE_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
-| `JIRA_MODE` | `mock` | `mock` (synthetic CONN project) or `cloud` (stub) |
+| `JIRA_MODE` | `mock` | `mock` (synthetic CONN and HR projects) or `cloud` (stub) |
+| `HR_SEARCH_SKILL_FILE` | the HR search skill | Path to the HR documents search skill (`backend/data/skills/hr-doc-search/SKILL.md`) |
 | `AUTO_LINK` | `true` | Link Jira issues to goals automatically on refresh, using the skill file; the employee can edit or remove each link |
 | `COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `BEONTRACK_ALLOWED_HOSTS` | empty | Extra host names the dev frontend answers to |
@@ -417,12 +430,12 @@ npm run dev
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
-- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 61 automated (40 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
+- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 60 automated (40 run on the model, 20 code, security and access-control cases); the other 15 are manual design checks.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
 - **Latest report:** `docs/EVAL_REPORT.md`, replay run v4 (21 December 2026): 41/41 model cases, 174/174 checks, rubric average 99.6%, 21/21 code cases. v4 added the Jira work-description cases AP-72 to AP-77.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
 - **Live runs** (`.\scripts\run_evals.ps1 -Provider claude`) call the API and cost money; run them only once the new key is approved for that use (see [section 13](#13-switching-to-the-real-claude-model-new-api-key)).
-- **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords (unit tests only).
+- **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords, and the HR documents answer and search keywords (`hr_docs_answer`, `hr_docs_search`) (unit tests only, `tests/test_hr_docs.py`).
 
 ### 12.5 Tests
 ```powershell
@@ -447,6 +460,11 @@ node scripts/mockups/shoot.mjs docs/screens
 3. Sign in as each demo user once; Home shows the CONN-115 reopened notice for Employee and Manager.
 4. If something was changed during rehearsal, reset or restore the demo data (CONN-115 must be linked and reopened).
 5. Keep `DEMO_MODE=true` only on a trusted network; remove any firewall rule afterwards.
+
+### Synthetic HR Jira project (added 21 December 2026)
+- The mock Jira fixture (`backend/data/mock_jira/conn_issues.json`) also holds an **HR** project: **HR-1 to HR-12**, fictional HR team tasks (cycle announcement, goal-setting guidelines, check-in and self-appraisal reminders, onboarding checklist, calibration planning, an org-import bug, the data and AI notice review, manager training, profile request backlog, leavers, FY 2026 documents).
+- Assigned to Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`), each commenting on the other's issues, with dates in Q4 2026 and some work logged, so HR people see their own work on Jira evidence.
+- Regenerate with `backend\.venv\Scripts\python.exe scripts\add_hr_jira_issues.py` (replaces the HR issues, never duplicates them). Synthetic data only.
 
 ### Automatic linking and AI suggestions (Jira evidence screen)
 - **Jira only:** evidence comes from Jira. Non-Jira contributions (mentoring, talks and similar), the "Other evidence" card, and logging Learning guide steps as evidence were removed on 21 December 2026, together with their table and data. A finished learning goal with no Jira work therefore shows as "unverified".
@@ -523,6 +541,11 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
 | 21 Dec 2026 | (next commit) | Self-appraisal in one section: AI-drafted, employee-edited 1–2 line description per linked Jira issue, and the draft built from them (one button, submit includes your latest edits); follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
+| 21 Dec 2026 | (uncommitted) | Executives (Kaval Demo) get a view-only Organisation (Web and Chart, structure only); only HR can change it |
+| 21 Dec 2026 | (uncommitted) | Organisation chart view redrawn as a top-down reporting tree; synthetic HR Jira project HR-1 to HR-12 (`scripts/add_hr_jira_issues.py`) for Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`) |
+| 21 Dec 2026 | (uncommitted) | HR cycle dashboard: counts for every team, Acknowledged column removed, click a team for its progress tree. Company view: Kaval Demo is Chief Financial Officer; Goals with evidence removed; clickable cycle steps list the managers behind on each; HR-style team table with a managers-only tree; small teams no longer hidden, so AP-21 became a manual case |
+| 21 Dec 2026 | (uncommitted) | HR people update their own profile directly (no approval step; still recorded and audit-logged) |
+| 21 Dec 2026 | (uncommitted) | HR documents: section search and an AI answer from the documents only, with checked citations (RAG); Kaval Demo management sign-in; larger demo organisation with a separate chart for Kaval's team; web chart rings adapt to any depth |
 | 21 Dec 2026 | `2f193b1` | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
 
 ## 16. Pending items and known gaps

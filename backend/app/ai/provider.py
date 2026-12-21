@@ -112,7 +112,7 @@ class FakeProvider:
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
                         ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
-                        ("descriptions", _fake_descriptions)):
+                        ("descriptions", _fake_descriptions), ("answer_parts", _fake_hr_docs), ("search_terms", _fake_hr_terms)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -307,3 +307,36 @@ def _fake_descriptions(ctx: dict) -> dict:
     from .work_summary import fallback
     return {"descriptions": [{"ref": i["ref"], "text": fallback(i).replace("; delivered.", ", which was delivered.")}
                              for i in ctx.get("items", [])]}
+
+
+def _fake_hr_docs(ctx: dict) -> dict:
+    """HR documents answer (offline stand-in): from each of the two best sections, the line that mentions the question's
+    words (table rows read as "Step: value"), citing that section."""
+    from ..hr_library import highlight_words
+    words = highlight_words(ctx.get("question", ""))
+    parts = []
+    for p in ctx.get("passages", [])[:2]:
+        rows, header_seen = [], False
+        for line in p["text"].splitlines():
+            line = line.strip()
+            if not line or line.startswith("| -") or line.startswith("|-") or line.startswith("| ---"):
+                continue
+            if line.startswith("|"):
+                if not header_seen:  # a table's first row is its header
+                    header_seen = True
+                    continue
+                cells = [c.strip() for c in line.strip("|").split("|")]
+                line = f"{cells[0]}: {', '.join(cells[1:])}" if len(cells) > 1 else cells[0]
+            rows.append(line.lstrip("-0123456789. ").removeprefix("[ ] ").replace("**", "").strip())
+        hit = max(rows, key=lambda r: sum(w in r.lower() for w in words), default="")  # the line matching most words
+        if hit:
+            parts.append({"text": hit if hit.endswith(".") else hit + ".", "sources": [p["id"]]})
+    return {"in_documents": bool(parts), "answer_parts": parts or [{"text": "The HR documents do not cover this question.", "sources": []}]}
+
+
+def _fake_hr_terms(ctx: dict) -> dict:
+    """HR search keywords (offline stand-in): the question's longer words. The skill's meaning groups already widen
+    every search in code, so the stand-in adds no knowledge of its own; the real model reads the whole skill."""
+    import re as _re
+    words = [w for w in _re.findall(r"[a-z0-9]+", ctx.get("question", "").lower()) if len(w) > 3]
+    return {"search_terms": list(dict.fromkeys(words))[:8]}

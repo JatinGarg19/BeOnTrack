@@ -1,7 +1,7 @@
 """REST API (blueprint v2.2 section 9). All routes live under /api; identity comes from the session cookie."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -442,6 +442,11 @@ def hr(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_dashboard(db, caller)
 
 
+@router.get("/hr/cycle-dashboard/teams/{department_id}")
+def hr_team_progress(department_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_team_progress(db, caller, department_id)
+
+
 @router.get("/hr/cycle-options")
 def hr_cycle_options(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     """The quarterly and yearly cycles HR can switch to, and which one is in effect for the caller and for everyone."""
@@ -504,6 +509,20 @@ def hr_documents(caller: Caller = Depends(current_caller), db: Session = Depends
     return services.hr_documents(db, caller)
 
 
+@router.get("/hr/documents/search")  # before /hr/documents/{slug}, which would otherwise match "search"
+def hr_documents_search(q: str = Query(max_length=2000), caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_documents_search(db, caller, q)
+
+
+class HrAskIn(BaseModel):
+    question: str = Field(max_length=2000)
+
+
+@router.post("/hr/documents/ask")
+def hr_documents_ask(body: HrAskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_documents_ask(db, caller, body.question, get_provider())
+
+
 @router.get("/hr/documents/{slug}")
 def hr_document(slug: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_document(db, caller, slug)
@@ -514,6 +533,16 @@ def hr_document(slug: str, caller: Caller = Depends(current_caller), db: Session
 @router.get("/exec/overview")
 def exec_overview(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.exec_overview(db, caller)
+
+
+@router.get("/exec/steps/{step}/managers")
+def exec_step_managers(step: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.exec_step_managers(db, caller, step)
+
+
+@router.get("/exec/teams/{department_id}/managers")
+def exec_team_managers(department_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.exec_team_managers(db, caller, department_id)
 
 
 # ---------------- learning guide ----------------

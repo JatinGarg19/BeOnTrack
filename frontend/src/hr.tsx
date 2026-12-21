@@ -1,12 +1,12 @@
 // HR screens: the organisation chart (web and column views, add and remove people, logged employee records)
 // and the HR document library.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type HrDoc, type HrRecord, type Org, type OrgPerson } from "./api";
+import { api, type HrDoc, type HrDocAsk, type HrRecord, type Org, type OrgPerson } from "./api";
 import { OrgSyncButtons } from "./orgsync";
 import { PageHead, day, fullDay, label, statusChip, useLoad } from "./ui";
 
 /** HR actions shared by both org views and the profile panel. */
-type Actions = { add: (manager: OrgPerson) => void; remove: (p: OrgPerson) => void; record: (p: OrgPerson) => void; rootId: number };
+type Actions = { add: (manager: OrgPerson) => void; remove: (p: OrgPerson) => void; record: (p: OrgPerson) => void; rootIds: number[] };
 const ActionsCtx = createContext<Actions | null>(null);
 
 function PersonActions({ p, compact }: { p: OrgPerson; compact?: boolean }) {
@@ -16,7 +16,7 @@ function PersonActions({ p, compact }: { p: OrgPerson; compact?: boolean }) {
   return (
     <span className={`pacts ${compact ? "compact" : ""}`}>
       <button className="pact add" title={`Add a direct report to ${p.name}`} aria-label={`Add a direct report to ${p.name}`} onClick={stop(() => a.add(p))}>+</button>
-      {p.id !== a.rootId && (
+      {!a.rootIds.includes(p.id) && (
         <button className="pact remove" title={`Remove ${p.name}`} aria-label={`Remove ${p.name}`} onClick={stop(() => a.remove(p))}>−</button>
       )}
     </span>
@@ -25,6 +25,7 @@ function PersonActions({ p, compact }: { p: OrgPerson; compact?: boolean }) {
 
 const DEPT_COLOR: Record<string, string> = {
   Leadership: "#0a2350", Development: "#257de0", "CS/PS": "#00a888", IT: "#6a4ce2", HR: "#d0730f", "Sales & Marketing": "#e24d8b",
+  QA: "#8a5cf6", DevOps: "#0e9fb3", Database: "#b0832a",
 };
 const STAGE: Record<string, { text: string; cls: string }> = {
   not_started: { text: "Not started", cls: "grey" }, draft: { text: "Draft", cls: "grey" }, submitted: { text: "Submitted", cls: "info" },
@@ -42,7 +43,7 @@ function Person({ p, onOpen, lead, hit }: { p: OrgPerson; onOpen: (p: OrgPerson)
       <span className="oav" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{p.photo ? <img src={p.photo} alt="" /> : initials(p.name)}</span>
       <span className="grow"><b>{p.name}</b><small>{p.title}</small></span>
       {p.direct_reports > 0 && <span className="orep" title={`${p.direct_reports} direct reports`}>{p.direct_reports}</span>}
-      <i className={`ostage ${s.cls}`} title={`Self-appraisal: ${s.text}`} />
+      {p.stage !== "hidden" && <i className={`ostage ${s.cls}`} title={`Self-appraisal: ${s.text}`} />}
       <PersonActions p={p} compact />
     </div>
   );
@@ -59,25 +60,53 @@ export function OrgChart() {
   const [dialog, setDialog] = useState<{ kind: "add" | "remove" | "record"; p: OrgPerson } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const byId = useMemo(() => new Map((d.data?.people ?? []).map((p) => [p.id, p])), [d.data]);
-  const actions = useMemo<Actions | null>(() => d.data ? {
+  const actions = useMemo<Actions | null>(() => d.data && !d.data.read_only ? {
     add: (m) => setDialog({ kind: "add", p: m }), remove: (p) => setDialog({ kind: "remove", p }),
-    record: (p) => setDialog({ kind: "record", p }), rootId: d.data.root_id,
+    record: (p) => setDialog({ kind: "record", p }), rootIds: d.data.root_ids ?? [d.data.root_id],
   } : null, [d.data]);
+  // Each new search starts fresh: the first person it finds becomes the selection (so the Web view lights their line and the
+  // side panel shows them, instead of keeping an earlier selection), and the view scrolls to them. Clearing the search clears it.
+  useEffect(() => {
+    const text = q.trim().toLowerCase();
+    const first = text ? (d.data?.people ?? []).find((p) => p.name.toLowerCase().includes(text) || (p.title ?? "").toLowerCase().includes(text)) : undefined;
+    setSelected(first ? first.id : null);
+    if (!first) return;
+    const t = setTimeout(() => {
+      const el = (document.querySelector(".otree .orgp.hit") ?? document.querySelector(".orgweb g.webnode.hit")) as HTMLElement | null;
+      if (!el) return;
+      // The Chart view scrolls sideways inside its own box: centre the match there first (directly, because a smooth
+      // scrollIntoView does not reliably move both that box and the page), then bring it into view on the page.
+      const box = el.closest(".otree-scroll") as HTMLElement | null;
+      if (box) {
+        const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+        box.scrollLeft += r.left - b.left - (b.width - r.width) / 2;
+      }
+      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    }, 150);
+    return () => clearTimeout(t);
+  }, [q, view]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (d.error) return <p className="error">{d.error}</p>;
   if (!d.data) return <div className="card skeleton" style={{ height: 400 }} />;
   const org = d.data;
   const changed = (text: string) => { setFlash(text); setDialog(null); setOpen(null); d.reload(); };
-  const root = byId.get(org.root_id)!;
-  const leaders = org.people.filter((p) => p.manager_id === root.id && p.department === "Leadership");
+  // Everyone with no manager heads their own chart (the main one first); both views draw each chart separately.
+  const roots = (org.root_ids ?? [org.root_id]).map((id) => byId.get(id)!).filter(Boolean);
+  const kidsOf = new Map<number, OrgPerson[]>();
+  org.people.forEach((p) => p.manager_id && kidsOf.set(p.manager_id, [...(kidsOf.get(p.manager_id) ?? []), p]));
   const query = q.trim().toLowerCase();
   const match = (p: OrgPerson) => !!query && (p.name.toLowerCase().includes(query) || (p.title ?? "").toLowerCase().includes(query));
-  const depts = org.departments.filter((x) => x.name !== "Leadership" && (filter === "All" || filter === x.name));
+  // A branch with a search match below it is always open, so the match can be seen.
+  const hitBelow = (p: OrgPerson): boolean => (kidsOf.get(p.id) ?? []).some((k) => match(k) || hitBelow(k));
+  // A manager's branch can be closed; branches of more than 8 people (numbered sample people) start closed.
+  const closed = (p: OrgPerson) => (query && hitBelow(p)) ? false
+    : expanded[`n${p.id}`] === undefined ? (kidsOf.get(p.id)?.length ?? 0) > 8 : !expanded[`n${p.id}`];
+  const toggle = (p: OrgPerson) => setExpanded({ ...expanded, [`n${p.id}`]: closed(p) });
   const total = org.people.length;
 
   return (
     <ActionsCtx.Provider value={actions}>
-      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · hover a person for + and −</>}
-        right={<OrgSyncButtons onApplied={(t) => { setFlash(t); d.reload(); }} />} />
+      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · {org.read_only ? "view only: HR maintains the organisation" : "hover a person for + and −"}</>}
+        right={org.read_only ? undefined : <OrgSyncButtons onApplied={(t) => { setFlash(t); d.reload(); }} />} />
       {flash && <p className="okbox orgflash" role="status">{flash} <button className="linkbtn small" onClick={() => setFlash(null)}>Dismiss</button></p>}
       <div className="orgbar">
         <div className="chips">
@@ -93,72 +122,32 @@ export function OrgChart() {
             <button role="tab" aria-selected={view === "web"} className={view === "web" ? "on" : ""} onClick={() => setView("web")}>◎ Web</button>
             <button role="tab" aria-selected={view === "chart"} className={view === "chart" ? "on" : ""} onClick={() => setView("chart")}>▥ Chart</button>
           </div>
-          <input className="orgsearch" placeholder="Find a person or job title" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="orgsearch" type="search" placeholder="Find a person or job title" value={q} onChange={(e) => setQ(e.target.value)}
+            aria-label="Find a person or job title" />
+          {query && (() => { const n = org.people.filter(match).length; return <span className={`small ${n ? "muted" : "warn orgfound"}`}>{n ? `${n} found` : "No one found"}</span>; })()}
         </div>
       </div>
 
-      {view === "web" && <OrgWeb org={org} byId={byId} onOpen={setOpen} filter={filter} match={match} hasQuery={!!query}
-        selected={selected} onSelect={setSelected} />}
+      {view === "web" && roots.map((r, i) => (
+        <div key={r.id}>
+          {roots.length > 1 && <h2 className="orgchartname">{i === 0 ? "Main organisation" : `${r.name}'s organisation`} <small className="muted">{r.title}</small></h2>}
+          <OrgWeb org={org} byId={byId} rootId={r.id} onOpen={setOpen} filter={filter} match={match} hasQuery={!!query}
+            selected={selected} onSelect={setSelected} />
+        </div>
+      ))}
       {view === "chart" && (<>
-      <section className="card orgtop">
-        <Person p={root} onOpen={setOpen} lead hit={match(root)} />
-        <div className="orgleaders">{leaders.map((p) => <Person key={p.id} p={p} onOpen={setOpen} lead hit={match(p)} />)}</div>
-      </section>
-      <div className="orgdrop" />
-
-      <div className="orggrid" style={{ gridTemplateColumns: `repeat(${depts.length}, minmax(0, 1fr))` }}>
-        {depts.map((dep) => {
-          const head = dep.head_id ? byId.get(dep.head_id) : undefined;
-          const boss = dep.reports_to_id ? byId.get(dep.reports_to_id) : undefined;
-          return (
-            <section key={dep.name} className="card orgdept" style={{ borderTopColor: DEPT_COLOR[dep.name] }}>
-              <h2>{dep.name} <span className="chip grey">{dep.people} people</span></h2>
-              {boss && <p className="muted small orgboss">Reports to {boss.name} · {boss.title}</p>}
-              {head && <Person p={head} onOpen={setOpen} lead hit={match(head)} />}
-              <div className="orgteams">
-                {dep.teams.map((t) => {
-                  const ms = t.member_ids.map((i) => byId.get(i)!);
-                  const order = (a: OrgPerson, b: OrgPerson) => b.direct_reports - a.direct_reports || Number(isFiller(a)) - Number(isFiller(b));
-                  // People who report to the department head sit at the first level; everyone else nests under their own manager.
-                  const direct = ms.filter((p) => p.manager_id === dep.head_id).sort(order);
-                  const groups = new Map<number, OrgPerson[]>();
-                  ms.filter((p) => p.manager_id !== dep.head_id).forEach((p) => groups.set(p.manager_id!, [...(groups.get(p.manager_id!) ?? []), p]));
-                  const key = `${dep.name}/${t.name}`;
-                  const named = direct.filter((p) => !isFiller(p) || match(p));
-                  const rest = direct.length - named.length;
-                  const show = expanded[key] ? direct : named;
-                  const nested = (who: OrgPerson[]) => <div className="orgsub">{who.sort(order).map((r) => <Person key={r.id} p={r} onOpen={setOpen} hit={match(r)} />)}</div>;
-                  const elsewhere = [...groups.entries()].filter(([m]) => !direct.some((p) => p.id === m));
-                  return (
-                    <div key={t.name} className="orgteam">
-                      <p className="orgteamname">{t.name} <small className="muted">{ms.length}</small></p>
-                      {show.map((p) => (
-                        <div key={p.id} className="orgnode">
-                          <Person p={p} onOpen={setOpen} hit={match(p)} />
-                          {groups.get(p.id) && nested(groups.get(p.id)!)}
-                        </div>
-                      ))}
-                      {elsewhere.map(([m, who]) => (
-                        <div key={m} className="orgnode">
-                          <p className="muted small orgvia">Managed by {byId.get(m)?.name}</p>
-                          {nested(who)}
-                        </div>
-                      ))}
-                      {rest > 0 && (
-                        <button className="linkbtn small" onClick={() => setExpanded({ ...expanded, [key]: !expanded[key] })}>
-                          {expanded[key] ? "Show fewer" : `+ ${rest} more`}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+        {roots.map((r, i) => (
+          <section key={r.id} className="card ochart">
+            {roots.length > 1 && <h2 className="orgchartname">{i === 0 ? "Main organisation" : `${r.name}'s organisation`} <small className="muted">{r.title}</small></h2>}
+            <div className="otree-scroll" ref={(el) => { if (el && !el.dataset.centred) { el.dataset.centred = "1"; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
+              <ul className="otree">
+                <OrgBranch p={r} kidsOf={kidsOf} onOpen={setOpen} match={match} filter={filter} closed={closed} toggle={toggle} />
+              </ul>
+            </div>
+          </section>
+        ))}
       <div className="orglegend muted small">
-        Self-appraisal stage: <i className="ostage grey" /> not started or draft <i className="ostage info" /> submitted or in review <i className="ostage ok" /> reviewed or acknowledged
+        {!org.read_only && <>Self-appraisal stage: <i className="ostage grey" /> not started or draft <i className="ostage info" /> submitted or in review <i className="ostage ok" /> reviewed or acknowledged </>}
         <span className="orep">n</span> direct reports · {org.note}
       </div>
       </>)}
@@ -173,16 +162,55 @@ export function OrgChart() {
   );
 }
 
+// ---------------------------------------------------------------- chart view: a top-down reporting tree
+
+/** One person and, below them, everyone who reports to them, joined by connector lines. Reporting lines cross departments
+ *  (a Development manager can run the DevOps team), so the tree follows managers, not departments. */
+function OrgBranch({ p, kidsOf, onOpen, match, filter, closed, toggle }: {
+  p: OrgPerson; kidsOf: Map<number, OrgPerson[]>; onOpen: (p: OrgPerson) => void; match: (p: OrgPerson) => boolean; filter: string;
+  closed: (p: OrgPerson) => boolean; toggle: (p: OrgPerson) => void;
+}) {
+  const kids = [...(kidsOf.get(p.id) ?? [])].sort((a, b) => b.direct_reports - a.direct_reports || Number(isFiller(a)) - Number(isFiller(b)) || a.name.localeCompare(b.name));
+  const shut = closed(p);
+  const dim = filter !== "All" && p.department !== filter;
+  return (
+    <li>
+      <div className={`onode ${dim ? "dim" : ""}`} style={{ borderTopColor: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>
+        <Person p={p} onOpen={onOpen} hit={match(p)} />
+        <span className="odept">{p.department}{p.team && p.team !== p.department ? ` · ${p.team}` : ""}</span>
+      </div>
+      {kids.length > 0 && (
+        <button className="otoggle" onClick={() => toggle(p)} aria-expanded={!shut}
+          aria-label={`${shut ? "Show" : "Hide"} ${p.name}'s ${kids.length} direct reports`}>{shut ? `▸ ${kids.length}` : "▾"}</button>
+      )}
+      {kids.length > 0 && !shut && (kids.every((k) => !kidsOf.get(k.id)?.length)
+        // Nobody below manages anyone: stack them in one column under the manager, so the chart stays narrow.
+        ? <ul className="ostack">{kids.map((k) => (
+            <li key={k.id}><div className={`onode ${filter !== "All" && k.department !== filter ? "dim" : ""}`} style={{ borderTopColor: DEPT_COLOR[k.department] ?? "#5b6b7c" }}>
+              <Person p={k} onOpen={onOpen} hit={match(k)} />
+              <span className="odept">{k.department}{k.team && k.team !== k.department ? ` · ${k.team}` : ""}</span>
+            </div></li>))}</ul>
+        : <ul>{kids.map((k) => <OrgBranch key={k.id} p={k} kidsOf={kidsOf} onOpen={onOpen} match={match} filter={filter} closed={closed} toggle={toggle} />)}</ul>
+      )}
+    </li>
+  );
+}
+
 // ---------------------------------------------------------------- web view
 
 const SIZE = 1120, C = SIZE / 2;
-const RADII = [0, 150, 265, 365, 445];  // ring per management level
+const RADII = [0, 150, 265, 365, 445];  // ring per management level, for charts up to 5 levels deep
+const OUTER = RADII[RADII.length - 1];
+/** One ring per level. Deeper charts (someone added below the 5th level) get evenly spaced rings inside the same outer edge,
+ *  so a new level never lands on its manager's ring, however deep the chart grows. */
+const ringsFor = (maxDepth: number): number[] =>
+  maxDepth <= RADII.length - 1 ? RADII : Array.from({ length: maxDepth + 1 }, (_, i) => (OUTER * i) / maxDepth);
 type Node = { p: OrgPerson; depth: number; angle: number; x: number; y: number; kids: Node[] };
 
 const polar = (r: number, a: number) => [C + r * Math.cos(a), C + r * Math.sin(a)] as const;
 
 /** Radial tree: every subtree gets a slice of the circle in proportion to its headcount; each person sits on their level's ring. */
-function layout(org: Org, byId: Map<number, OrgPerson>): Node[] {
+function layout(org: Org, byId: Map<number, OrgPerson>, rootId: number): { nodes: Node[]; rings: number[] } {
   const kids = new Map<number, OrgPerson[]>();
   org.people.forEach((p) => p.manager_id && kids.set(p.manager_id, [...(kids.get(p.manager_id) ?? []), p]));
   const deptOrder = org.departments.map((d) => d.name);
@@ -195,11 +223,13 @@ function layout(org: Org, byId: Map<number, OrgPerson>): Node[] {
     weight.set(id, v);
     return v;
   };
-  w(org.root_id);
+  w(rootId);
+  const deepest = (id: number): number => Math.max(0, ...(kids.get(id) ?? []).map((c) => 1 + deepest(c.id)));
+  const rings = ringsFor(deepest(rootId));
   const nodes: Node[] = [];
   const place = (p: OrgPerson, depth: number, a0: number, a1: number): Node => {
     const angle = depth === 0 ? -Math.PI / 2 : (a0 + a1) / 2;
-    const [x, y] = polar(RADII[Math.min(depth, RADII.length - 1)], angle);
+    const [x, y] = polar(rings[depth], angle);
     const node: Node = { p, depth, angle, x, y, kids: [] };
     nodes.push(node);
     let a = a0;
@@ -212,15 +242,18 @@ function layout(org: Org, byId: Map<number, OrgPerson>): Node[] {
     });
     return node;
   };
-  place(byId.get(org.root_id)!, 0, -Math.PI / 2, (3 * Math.PI) / 2);
-  return nodes;
+  place(byId.get(rootId)!, 0, -Math.PI / 2, (3 * Math.PI) / 2);
+  return { nodes, rings };
 }
 
-function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect }: {
-  org: Org; byId: Map<number, OrgPerson>; onOpen: (p: OrgPerson) => void; filter: string; match: (p: OrgPerson) => boolean; hasQuery: boolean;
+function OrgWeb({ org, byId, rootId, onOpen, filter, match, hasQuery, selected, onSelect }: {
+  org: Org; byId: Map<number, OrgPerson>; rootId: number; onOpen: (p: OrgPerson) => void; filter: string; match: (p: OrgPerson) => boolean; hasQuery: boolean;
   selected: number | null; onSelect: (id: number | null) => void;
 }) {
-  const nodes = useMemo(() => layout(org, byId), [org, byId]);
+  const { nodes, rings } = useMemo(() => layout(org, byId, rootId), [org, byId, rootId]);
+  // A shallow chart (for example Kaval's) only needs the inner rings, so its picture is cropped and drawn smaller.
+  const outer = rings[rings.length - 1];
+  const half = outer >= OUTER ? C : outer + 120;
   const at = useMemo(() => new Map(nodes.map((n) => [n.p.id, n])), [nodes]);
   const [hover, setHover] = useState<number | null>(null);
   const actions = useContext(ActionsCtx);
@@ -243,7 +276,7 @@ function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect
   const btnNodes = [...new Set([selected, hover])].filter((x): x is number => x != null).map((x) => at.get(x)).filter((x): x is Node => !!x);
 
   const link = (parent: Node, child: Node) => {
-    const mid = (RADII[parent.depth] + RADII[child.depth]) / 2;
+    const mid = (rings[parent.depth] + rings[child.depth]) / 2;
     const [x1, y1] = polar(mid, parent.depth === 0 ? child.angle : parent.angle);
     const [x2, y2] = polar(mid, child.angle);
     return `M${parent.x},${parent.y} C${x1},${y1} ${x2},${y2} ${child.x},${child.y}`;
@@ -251,15 +284,16 @@ function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect
 
   return (
     <section className="card orgweb">
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={`Reporting lines for ${org.people.length} people`} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`${C - half} ${C - half} ${2 * half} ${2 * half}`} style={half < C ? { maxHeight: Math.max(320, half * 1.1) } : undefined}
+        role="img" aria-label={`Reporting lines for ${nodes.length} people`} onMouseLeave={() => setHover(null)}>
         <defs>
           <radialGradient id="webglow"><stop offset="0" stopColor="#e8f1ff" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></radialGradient>
         </defs>
-        <circle cx={C} cy={C} r={RADII[4] + 30} fill="url(#webglow)" />
+        <circle cx={C} cy={C} r={OUTER + 30} fill="url(#webglow)" />
         {/* the web: rings per level and faint spokes */}
-        {RADII.slice(1).map((r) => <circle key={r} cx={C} cy={C} r={r} className="webring" />)}
+        {rings.slice(1).map((r) => <circle key={r} cx={C} cy={C} r={r} className="webring" />)}
         {Array.from({ length: 16 }, (_, i) => {
-          const [x, y] = polar(RADII[4] + 22, (i * Math.PI) / 8);
+          const [x, y] = polar(OUTER + 22, (i * Math.PI) / 8);
           return <line key={i} x1={C} y1={C} x2={x} y2={y} className="webspoke" />;
         })}
         {/* reporting lines */}
@@ -277,7 +311,7 @@ function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect
           const on = active(n.p);
           const right = Math.cos(n.angle) >= 0;
           const showLabel = (!isFiller(n.p) || match(n.p)) && n.depth > 0;
-          const [lx, ly] = polar(RADII[Math.min(n.depth, 4)] + r + 6, n.angle);
+          const [lx, ly] = polar(rings[n.depth] + r + 6, n.angle);
           return (
             <g key={n.p.id} className={`webnode ${on ? "" : "dim"} ${match(n.p) ? "hit" : ""} ${selected === n.p.id ? "sel" : ""}`}
               style={{ animationDelay: `${n.depth * 220 + 150}ms` }}
@@ -308,7 +342,7 @@ function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect
               <g className="webbtn add" role="button" aria-label={`Add a direct report to ${n.p.name}`} onClick={() => actions.add(n.p)}>
                 <circle cx={bx} cy={by} r={11} /><text x={bx} y={by + 5}>+</text><title>{`Add a direct report to ${n.p.name}`}</title>
               </g>
-              {n.p.id !== actions.rootId && (
+              {!actions.rootIds.includes(n.p.id) && (
                 <g className="webbtn remove" role="button" aria-label={`Remove ${n.p.name}`} onClick={() => actions.remove(n.p)}>
                   <circle cx={bx + out * 26} cy={by} r={11} /><text x={bx + out * 26} y={by + 5}>−</text><title>{`Remove ${n.p.name}`}</title>
                 </g>
@@ -337,25 +371,25 @@ function OrgWeb({ org, byId, onOpen, filter, match, hasQuery, selected, onSelect
             <span className="muted small">{shown.p.title} · {shown.p.department}{shown.p.team && shown.p.team !== shown.p.department ? ` · ${shown.p.team}` : ""}</span>
             <span className="small">Reports to {shown.p.manager_id ? byId.get(shown.p.manager_id)?.name : "nobody (top of the organisation)"}</span>
             {shown.kids.length > 0 && <span className="small">{shown.kids.length} direct report{shown.kids.length > 1 ? "s" : ""}</span>}
-            <span className="small">Self-appraisal: <span className={`chip ${(STAGE[shown.p.stage] ?? STAGE.not_started).cls}`}>{(STAGE[shown.p.stage] ?? STAGE.not_started).text}</span></span>
+            {shown.p.stage !== "hidden" && <span className="small">Self-appraisal: <span className={`chip ${(STAGE[shown.p.stage] ?? STAGE.not_started).cls}`}>{(STAGE[shown.p.stage] ?? STAGE.not_started).text}</span></span>}
             {pinned ? (
               <div className="sideacts">
                 {actions && <button className="primary" onClick={() => actions.record(shown.p)}>{shown.p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>}
-                <span className="muted small">Goals, Jira work, appraisal, review and rating. Opening it is logged.</span>
+                {actions && <span className="muted small">Goals, Jira work, appraisal, review and rating. Opening it is logged.</span>}
                 <button onClick={() => onOpen(shown.p)}>View profile</button>
                 {actions && <div className="row">
                   <button onClick={() => actions.add(shown.p)}>+ Add report</button>
-                  {shown.p.id !== actions.rootId && <button className="danger" onClick={() => actions.remove(shown.p)}>− Remove</button>}
+                  {!actions.rootIds.includes(shown.p.id) && <button className="danger" onClick={() => actions.remove(shown.p)}>− Remove</button>}
                 </div>}
                 <button className="linkbtn small" onClick={() => onSelect(null)}>Clear selection</button>
               </div>
-            ) : <span className="muted small">Click to select and see actions.</span>}
+            ) : <span className="muted small">{actions ? "Click to select and see actions." : "Click to select; double-click for the profile."}</span>}
           </>
         ) : (
           <>
             <b>Reporting lines</b>
             <span className="muted small">Each line joins a person to their manager. Rings are levels: the centre is the top.</span>
-            <span className="muted small">Hover a person for their full name and their line to the top. Click to select them for actions; use + and − to add or remove people.</span>
+            <span className="muted small">Hover a person for their full name and their line to the top. {actions ? "Click to select them for actions; use + and − to add or remove people." : "View only: only HR can change the organisation."}</span>
             <span className="muted small">Small dots are numbered sample people.</span>
           </>
         )}
@@ -391,8 +425,10 @@ function Profile({ p, byId, onClose, onOpen }: { p: OrgPerson; byId: Map<number,
           <dt>Manager</dt><dd>{boss ? <button className="linkbtn small" onClick={() => onOpen(boss)}>{boss.name}</button> : "—"}</dd>
           <dt>Location</dt><dd>{p.location ?? "—"}</dd>
           <dt>Started</dt><dd>{p.start_date ? `${fullDay(p.start_date)}${years !== null ? ` · ${years < 1 ? "under 1 year" : `${years} year${years > 1 ? "s" : ""}`}` : ""}` : "—"}</dd>
-          <dt>Q4 goals</dt><dd>{p.goals ?? <span className="muted">Not shown to HR</span>}</dd>
-          <dt>Self-appraisal</dt><dd><span className={`chip ${s.cls}`}>{s.text}</span></dd>
+          {p.stage !== "hidden" && <>
+            <dt>Q4 goals</dt><dd>{p.goals ?? <span className="muted">Not shown to HR</span>}</dd>
+            <dt>Self-appraisal</dt><dd><span className={`chip ${s.cls}`}>{s.text}</span></dd>
+          </>}
         </dl>
         {reports.length > 0 && (
           <>
@@ -402,7 +438,7 @@ function Profile({ p, byId, onClose, onOpen }: { p: OrgPerson; byId: Map<number,
           </>
         )}
         <ProfileActions p={p} />
-        <p className="muted small">The employee record holds goals, Jira work, the self-appraisal, the manager's review and any rating. Opening it needs a reason and is logged.</p>
+        {p.stage !== "hidden" && <p className="muted small">The employee record holds goals, Jira work, the self-appraisal, the manager's review and any rating. Opening it needs a reason and is logged.</p>}
       </div>
     </>
   );
@@ -416,7 +452,7 @@ function ProfileActions({ p }: { p: OrgPerson }) {
       <button className="primary" onClick={() => a.record(p)}>{p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>
       <div className="row">
         <button onClick={() => a.add(p)}>+ Add direct report</button>
-        {p.id !== a.rootId && <button className="danger" onClick={() => a.remove(p)}>− Remove</button>}
+        {!a.rootIds.includes(p.id) && <button className="danger" onClick={() => a.remove(p)}>− Remove</button>}
       </div>
     </div>
   );
@@ -709,6 +745,17 @@ function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : part));
 }
 
+/** Same slug as the backend's section ids (`<file>#<section-slug>`), so search results and citations can jump to a heading. */
+const sectionSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const sectionAnchor = (heading: string) => `sec-${sectionSlug(heading)}`;
+
+/** Wraps the matched word stems (from the server, alias forms included: "weightage" also marks "Weights") in <mark>. */
+function highlight(text: string, words: string[]): ReactNode[] {
+  if (!words.length) return [text];
+  const re = new RegExp(`(${[...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return text.split(re).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
+}
+
 function Markdown({ text }: { text: string }) {
   const out: ReactNode[] = [];
   const lines = text.split(/\r?\n/);
@@ -716,7 +763,7 @@ function Markdown({ text }: { text: string }) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
-    if (line.startsWith("## ")) { out.push(<h3 key={i}>{inline(line.slice(3))}</h3>); i++; continue; }
+    if (line.startsWith("## ")) { out.push(<h3 key={i} id={sectionAnchor(line.slice(3))}>{inline(line.slice(3))}</h3>); i++; continue; }
     if (line.startsWith("> ")) { out.push(<p key={i} className="docnote">{inline(line.slice(2))}</p>); i++; continue; }
     if (line.startsWith("|")) {
       const rows: string[][] = [];
@@ -747,12 +794,85 @@ export function HrDocuments() {
   const list = useLoad<HrDoc[]>("/hr/documents");
   const [slug, setSlug] = useState<string | null>(null);
   const [doc, setDoc] = useState<HrDoc | null>(null);
+  const [jump, setJump] = useState<string | null>(null);  // section id to scroll to once its document is shown
+  const [q, setQ] = useState("");
+  const [ask, setAsk] = useState<HrDocAsk | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (!slug && list.data?.length) setSlug(list.data[0].slug); }, [list.data]);
   useEffect(() => { if (slug) api.get<HrDoc>(`/hr/documents/${slug}`).then(setDoc).catch(() => setDoc(null)); }, [slug]);
+  useEffect(() => {
+    if (!jump || !doc || doc.slug !== jump.split("#")[0]) return;
+    const el = document.getElementById(`sec-${jump.split("#")[1]}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("hd-flash");
+      setTimeout(() => el.classList.remove("hd-flash"), 1800);
+    } else document.querySelector(".docview")?.scrollIntoView({ behavior: "smooth", block: "start" });  // "Overview": top of the document
+    setJump(null);
+  }, [jump, doc]);
+  const open = (id: string) => { setSlug(id.split("#")[0]); setJump(id); };
+  /** AI search: an answer from the HR documents only, citing the sections it used (sections found by BM25 in code). */
+  const run = async () => {
+    const text = q.trim();
+    if (!text) return;
+    setBusy(true); setErr(null);
+    try { setAsk(await api.post<HrDocAsk>("/hr/documents/ask", { question: text })); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const clear = () => { setQ(""); setAsk(null); setErr(null); };
   if (list.error) return <p className="error">{list.error}</p>;
   return (
     <>
       <PageHead title="HR documents" sub="Guides, checklists and templates for the appraisal cycle · sample documents for the demo" />
+      <section className="card hd-search">
+        <form className="hd-bar" onSubmit={(e) => { e.preventDefault(); run(); }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} aria-label="Search the HR documents"
+            placeholder="Search the HR documents, for example: ratings, weights, manager review deadline" />
+          <button type="submit" className="primary" disabled={!q.trim() || busy}>{busy ? "Searching…" : "✦ Search"}</button>
+          {ask && <button type="button" className="linkbtn small" onClick={clear}>Clear</button>}
+        </form>
+        <p className="muted small hd-hint">AI search answers from these HR documents only and cites the sections it used; click a source to open it. It says when the documents don't cover a question and never suggests a rating, promotion or pay for anyone.</p>
+        {err && <p className="error">{err}</p>}
+        {ask && (() => {
+          const a = ask.answer;
+          const cited = new Set(a?.parts.flatMap((p) => p.sources.map((x) => x.id)) ?? []);
+          // Sources: the sections the answer cites; if the AI is unavailable, the sections the search found.
+          const sources = a ? ask.results.filter((h) => cited.has(h.id)) : ask.results;
+          return (
+            <div className={`hd-answer ${a?.basis ?? "unavailable"}`}>
+              <p className="hd-label"><span className="tag aitag">AI answer</span>
+                <span className="muted small">{a?.basis === "documents" ? "From the HR documents only · check the sources"
+                  : a?.basis === "not_found" ? "Not in the HR documents" : a?.basis === "declined" ? "Declined" : "AI unavailable"}</span>
+              </p>
+              {ask.note && <p className="hd-note">{ask.note}</p>}
+              {a?.parts.map((p, i) => (
+                <p key={i} className="hd-part">{p.text}
+                  {p.sources.map((x) => (
+                    <button key={x.id} className="hd-src" onClick={() => open(x.id)} title={`Open ${x.title} › ${x.section}`}>{x.title} › {x.section}</button>
+                  ))}
+                </p>
+              ))}
+              {(ask.also_searched?.guide.length || ask.also_searched?.ai.length) ? (
+                <p className="muted small hd-also">Also searched for{ask.also_searched.guide.length > 0 && <> <b>{ask.also_searched.guide.join(", ")}</b> (from the HR search guide)</>}
+                  {ask.also_searched.guide.length > 0 && ask.also_searched.ai.length > 0 && " and"}
+                  {ask.also_searched.ai.length > 0 && <> <b>{ask.also_searched.ai.join(", ")}</b> (AI keywords)</>}.</p>
+              ) : null}
+              {sources.length > 0 && (
+                <div className="hd-hits">
+                  <p className="muted small">{a ? "Sources" : "Matching sections"}</p>
+                  {sources.map((h) => (
+                    <button key={h.id} className="hd-hit" onClick={() => open(h.id)}>
+                      <span className="hd-where"><span className="tag">{h.category}</span><b>{h.title}</b><span className="muted">› {h.section}</span></span>
+                      <span className="hd-snip">{highlight(h.snippet, ask.highlight ?? [])}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </section>
       <div className="grid docs">
         <div className="doclist">
           {list.data?.map((x) => (
@@ -777,5 +897,81 @@ export function HrDocuments() {
         </section>
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- HR cycle dashboard: one team's progress as a tree
+
+type TeamPerson = {
+  id: number; name: string; title: string | null; manager_id: number | null; private: boolean;
+  reports_to: { name: string; title: string | null; department: string | null } | null;
+  goals: { agreed: number; waiting_manager: number; with_employee: number } | null;
+  stage: string; review: "none" | "pending" | "in_progress" | "done" | null;
+  as_manager: { reports: number; goals_to_agree: number; jira_to_approve: number; reviews_pending: number; reviews_done: number } | null;
+};
+type TeamProgressData = { team: string; label: string; people: TeamPerson[]; note: string };
+
+const REVIEW: Record<string, { text: string; cls: string }> = {
+  pending: { text: "Manager review pending", cls: "warn" }, in_progress: { text: "Manager review in progress", cls: "info" },
+  done: { text: "Manager review done", cls: "ok" },
+};
+
+/** A team's reporting tree for HR: each person's goals, self-appraisal and review, and what is waiting on each manager. */
+export function TeamProgress({ departmentId, onClose }: { departmentId: number; onClose: () => void }) {
+  const d = useLoad<TeamProgressData>(`/hr/cycle-dashboard/teams/${departmentId}`, [departmentId]);
+  const [closed, setClosed] = useState<Record<number, boolean>>({});
+  if (d.error) return <section className="card"><p className="error">{d.error}</p></section>;
+  if (!d.data) return <section className="card skeleton" style={{ height: 160 }} />;
+  const people = d.data.people;
+  const kids = new Map<number, TeamPerson[]>();
+  people.forEach((p) => p.manager_id && kids.set(p.manager_id, [...(kids.get(p.manager_id) ?? []), p]));
+  const roots = people.filter((p) => !p.manager_id);
+  const node = (p: TeamPerson, depth: number): ReactNode => {
+    const ch = kids.get(p.id) ?? [];
+    const open = !closed[p.id];
+    const s = STAGE[p.stage] ?? STAGE.not_started;
+    return (
+      <li key={p.id} className="tp-node">
+        <div className="tp-row" style={{ marginLeft: depth * 26 }}>
+          {ch.length > 0
+            ? <button className="tp-toggle" aria-label={open ? `Close ${p.name}'s team` : `Open ${p.name}'s team`} onClick={() => setClosed({ ...closed, [p.id]: open })}>{open ? "▾" : "▸"}</button>
+            : <span className="tp-toggle" />}
+          <span className="oav" style={{ background: "#5b6b7c" }}>{initials(p.name)}</span>
+          <span className="tp-who"><b>{p.name}</b><small className="muted">{p.title}{p.reports_to ? ` · reports to ${p.reports_to.name}` : ""}</small></span>
+          <span className="tp-facts">
+            {p.private ? <span className="chip grey">Leadership: profile only</span> : (<>
+              {p.goals && (p.goals.agreed + p.goals.waiting_manager + p.goals.with_employee === 0
+                ? <span className="chip grey">No goals yet</span>
+                : <>
+                  {p.goals.agreed > 0 && <span className="chip ok">{p.goals.agreed} goal{p.goals.agreed > 1 ? "s" : ""} agreed</span>}
+                  {p.goals.waiting_manager > 0 && <span className="chip info">{p.goals.waiting_manager} submitted, waiting for manager</span>}
+                  {p.goals.with_employee > 0 && <span className="chip grey">{p.goals.with_employee} back with employee</span>}
+                </>)}
+              <span className={`chip ${s.cls}`}>Self-appraisal: {s.text.toLowerCase()}</span>
+              {p.review && REVIEW[p.review] && <span className={`chip ${REVIEW[p.review].cls}`}>{REVIEW[p.review].text}</span>}
+            </>)}
+          </span>
+        </div>
+        {p.as_manager && (
+          <p className="tp-mgr muted small" style={{ marginLeft: depth * 26 + 64 }}>
+            Manages {p.as_manager.reports}: <b>{p.as_manager.reviews_pending}</b> review{p.as_manager.reviews_pending === 1 ? "" : "s"} pending ·{" "}
+            <b>{p.as_manager.reviews_done}</b> done · <b>{p.as_manager.goals_to_agree}</b> goal{p.as_manager.goals_to_agree === 1 ? "" : "s"} to agree ·{" "}
+            <b>{p.as_manager.jira_to_approve}</b> Jira link{p.as_manager.jira_to_approve === 1 ? "" : "s"} to approve
+          </p>
+        )}
+        {open && ch.length > 0 && <ul className="tp-list">{ch.map((c) => node(c, depth + 1))}</ul>}
+      </li>
+    );
+  };
+  return (
+    <section className="card tp" id="team-progress">
+      <div className="row tp-head">
+        <h2 className="plain">{d.data.team} · {d.data.label}</h2>
+        <span className="muted small">{people.length} {people.length === 1 ? "person" : "people"}</span>
+        <button className="linkbtn small right" onClick={onClose}>Close</button>
+      </div>
+      <ul className="tp-list">{roots.map((r) => node(r, 0))}</ul>
+      <p className="muted small">{d.data.note} Managers' counts cover all their direct reports, including those in other teams.</p>
+    </section>
   );
 }
