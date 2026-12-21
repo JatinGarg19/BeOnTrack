@@ -92,6 +92,9 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 - **People not in the file** stay as they are.
 - **Sample files and the column reference:** [docs/samples/org](docs/samples/org/README.md).
 
+## Self-appraisal agent
+**✦ Draft with AI** runs a small agent: it plans, calls read-only tools over the employee's own records (`get_my_goals`, `get_goal_evidence`, `get_my_appraisal`), reads each result, recovers from tool errors, and saves a draft only (the employee submits). It falls back to a single-call draft if it cannot finish; `APPRAISAL_AGENT=false` turns it off. Code: `backend/app/ai/appraisal_agent.py`.
+
 ## HR documents search (HR only)
 - **Where:** HR → HR documents, search bar at the top.
 - **✦ Search (AI):** answers from the HR documents only (RAG). Sections are found in code (BM25, with common word variants such as weightage → weights); the AI answers from them, every part cites its sections, and a **Sources** list under the answer opens each section. **Search by meaning:** the HR search skill `backend/data/skills/hr-doc-search/SKILL.md` lists words that mean the same thing (for example "how much a goal counts" → weight, priority); edit it to teach the search your team's language, no restart needed. When a search still finds little, the AI reads the skill and suggests extra keywords. It says when the documents don't cover a question, and declines to rate, rank, promote or pay anyone. If the AI is unavailable it shows the matching sections. Code: `backend/app/hr_library.py`, `backend/app/ai/hr_docs.py`; tests: `backend/tests/test_hr_docs.py`.

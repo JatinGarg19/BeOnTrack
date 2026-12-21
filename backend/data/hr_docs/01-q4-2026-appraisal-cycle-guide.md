@@ -20,7 +20,7 @@ summary: Dates, steps and who does what in the Q4 2026 cycle.
 
 1. Check each week that your Jira work is linked to the right goals.
 2. When the window opens, draft your self-appraisal. Check every claim and its source.
-3. Answer the follow-up questions, then submit. Submitting locks a version.
+3. Edit the drafted descriptions and claims in your own words, then submit. Submitting locks a version.
 4. Read your manager's review and acknowledge it.
 
 ## Steps for managers

@@ -1,7 +1,7 @@
 // Employee screens: Home, My goals, Jira evidence, Self-appraisal and History (mockups v2.1).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type Activity, type Appraisal, type Coach, type Cycle, type Goal, type GoalEvidence, type GoalType, type Issue, type JiraResult, type Me, type ProgressHistory } from "./api";
+import { api, type Activity, type AgentTrace, type Appraisal, type Coach, type Cycle, type Goal, type GoalEvidence, type GoalType, type Issue, type JiraResult, type Me, type ProgressHistory } from "./api";
 import { Legend, Ring, SERIES, TRACK, fmtValue, tint, useCountUp, weightedProgress } from "./charts";
 import { PageHead, day, daysBetween, fullDay, label, longDay, stamp, statusChip, useLoad } from "./ui";
 
@@ -1149,6 +1149,7 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
         {stale && ap && !locked && <p className="wd-stale">You changed descriptions since the last draft. Redraft, or just submit: your latest edits are included.</p>}
         {(work.error || error) && <p className="error">{work.error ?? error}</p>}
         {note && <p className="muted small">{note}</p>}
+        {ap?.agent && <AgentSteps a={ap.agent} by={ap.drafted_by} />}
         {work.data && items.length === 0 && <p className="muted">No Jira issues are linked to your agreed goals yet. Link your work on Jira evidence first.</p>}
         {types.data?.map((t) => {
           const gs = agreedGoals.filter((g) => g.category === t.label);
@@ -1225,5 +1226,41 @@ export function History() {
         ))}
       </section>
     </>
+  );
+}
+
+const TOOL_LABEL: Record<string, string> = {
+  get_my_goals: "Read my goals", get_goal_evidence: "Read the Jira evidence of goal", get_my_appraisal: "Checked my current draft", finish: "Wrote the draft",
+};
+
+/** How the AI drafted the self-appraisal: the agent's plan and each tool call (no record text), or the fallback note. */
+function AgentSteps({ a, by }: { a: AgentTrace; by?: string }) {
+  const [open, setOpen] = useState(false);
+  const calls = a.steps.filter((s) => s.tool && s.tool !== "finish").length;
+  const errors = a.steps.filter((s) => !s.ok).length;
+  return (
+    <div className="agentbox">
+      <button className="linkbtn small" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? "▾" : "▸"} How the AI drafted this: {by === "agent"
+          ? `agent, ${calls} tool call${calls === 1 ? "" : "s"}${errors ? `, ${errors} recovered from` : ""}, saved as a draft only`
+          : "single step (the agent could not finish)"}
+      </button>
+      {open && (
+        <div className="agentsteps">
+          {a.plan.length > 0 && <><b className="small">Plan</b><ol className="small">{a.plan.map((p, i) => <li key={i}>{p}</li>)}</ol></>}
+          <b className="small">Steps</b>
+          <ol className="small">
+            {a.steps.map((s) => (
+              <li key={s.step} className={s.ok ? "" : "agenterr"}>
+                {s.tool ? (TOOL_LABEL[s.tool] ?? s.tool) : "Invalid step"}{s.goal_id != null ? ` ${s.goal_id}` : ""}
+                {s.ok ? (s.items != null ? ` · ${s.items} item${s.items === 1 ? "" : "s"}` : "") : ` · ${s.error}, the agent continued`}
+              </li>
+            ))}
+          </ol>
+          {a.result && a.result !== "draft" && <p className="muted small">{a.result}</p>}
+          <p className="muted small">The agent only reads your own goals and linked work, and only saves a draft. You review and submit it.</p>
+        </div>
+      )}
+    </div>
   );
 }

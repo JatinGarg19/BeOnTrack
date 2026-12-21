@@ -16,7 +16,7 @@ BeOnTrack is a hackathon prototype (Alert Enterprise AI Productivity Hackathon, 
 - Frontend checks: `cd frontend; npx tsc --noEmit; npm run build`.
 - Dev servers: "backend" and "frontend" in `.claude/launch.json`. **The backend has no `--reload`: restart it after backend changes.**
 - Offline evals: `.\scripts\run_evals.ps1`. Changing a prompt changes its version hash, so the replayed answers go stale and must be re-recorded (handbook section 12.4).
-- Screenshots: `node scripts/mockups/shoot.mjs docs/screens` with both servers running.
+- Screenshots: `node scripts/mockups/shoot.mjs docs/screens` against a throwaway database (`backend/shots.db`, the "backend-shots" server), never the demo one; see handbook 12.6.
 
 ## Conventions
 - Python 3.12, FastAPI, SQLAlchemy 2, Pydantic; React + TypeScript (Vite). All routes in `backend/app/api.py`.

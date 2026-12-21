@@ -156,6 +156,7 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
 One section (changed 21 December 2026): the AI describes each task, you edit the text, and the appraisal is drafted from it.
+- **Drafted by an agent** (22 December 2026): ✦ Draft / Redraft with AI runs a small agent that plans, calls read-only tools (`get_my_goals`, `get_goal_evidence`, `get_my_appraisal`), reads each result and decides the next step, then writes the draft. It recovers from tool errors (an unknown tool, a goal that is not yours, an invalid step), may cite only evidence it actually read, stops after 10 steps, and only ever saves a draft: you review and submit. If it cannot finish, the single-call draft runs instead. **How the AI drafted this** under the heading shows the plan and each tool call (no record text). `APPRAISAL_AGENT=false` turns the agent off. Code: `backend/app/ai/appraisal_agent.py`; tests: `backend/tests/test_appraisal_agent.py`.
 - **Your self-appraisal:** laid out as a tree like My goals: goal type → goal (success criteria, weightage, outcome, how many issues your manager approved) → each linked Jira issue with a short description (2–3 sentences), its weightage and the manager's decision. Nodes open and close with their arrows.
   - **The first time you open it with linked work, the AI drafts it automatically.** After that **✦ Redraft with AI** (top right, with **Submit self-appraisal** beside it) runs it again. The button writes the missing descriptions and then drafts the appraisal in one click, so there is a single place for AI and drafting (**✦ Redraft with AI** afterwards). On each issue **✦ Draft with AI** / **✦ Rewrite** redoes just that one; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
   - Each description shows where it came from: **AI draft**, **Fixed rules** (when the AI was unavailable or its text failed the checks) or **Your words**.
@@ -176,6 +177,8 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 | Plan | Study notes |
 |---|---|
+> The Learning guide is hidden in the app's menu (its code stays); these screenshots are from 21 December 2026 and are not retaken by `shoot.mjs`.
+
 | ![Plan](screens/06_learning_plan.png) | ![Study notes](screens/07_learning_study_notes.png) |
 
 | Flashcards | Quiz |
@@ -214,6 +217,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.9 Manager: Team reviews and report goals
 ![Team reviews](screens/15_manager_team_reviews.png)
 ![Report goals](screens/16_manager_report_goals.png)
+![Jira approvals](screens/15b_manager_jira_approvals.png)
 - Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), saves a draft and submits the assessment. The review form has **no rating field yet**: the database has a `rating` column for a manager-entered rating, and the mockup shows one, but the app does not offer it (see [section 16](#16-pending-items-and-known-gaps)).
 - **Goals** for each report: progress against target, agree draft goals, **Modify** a goal's weightage (a reason is always required and is logged).
   - **Modify on a proposed (draft) goal sends it back to the employee** with your recommended weightage and reason. The goal does not change yet; **Agree goal** is off while the Modify form is open and while the goal is with the employee. The employee sees "Your manager recommends N weightage" on My goals, a Home reminder, and can **Resubmit to manager** accepting it or with their own number; the goal then returns to you ("Resubmitted · waiting for you") and can be agreed. Goals back with the employee do not count in the Team reviews badge.
@@ -228,6 +232,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 ### 6.10 HR: Cycle dashboard
 ![HR cycle dashboard](screens/19_hr_cycle_dashboard.png)
+![HR team progress tree](screens/19b_hr_team_progress.png)
 - Workflow counts: in cycle, self-appraisals submitted and manager reviews done, in total and per team (the Acknowledged column and card were removed on 21 December 2026). Every team shows its counts, small teams included: HR already sees each person's stage on the Organisation chart (decided 21 December 2026). The executive company view shows every team too (counts only, managers named in its drill-downs).
 - **Team progress tree:** click a team row to open its reporting tree under the table. Each person shows their goals (agreed, submitted and waiting for the manager, or back with the employee), their self-appraisal stage and whether their manager's review is pending, in progress or done. Under each manager: how many direct reports they have, reviews pending and done, goals waiting for their agreement and Jira links waiting for their approval (all direct reports, including those in other teams). Arrows open and close each manager's branch. Workflow status only: no goal text, appraisal text, feedback or ratings; Leadership members show their profile only. Opening a team is audit-logged (`hr.team_progress`). Endpoint: `GET /api/hr/cycle-dashboard/teams/{department_id}`.
 
@@ -252,6 +257,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.12 HR: Profile requests, HR documents and History
 ![Profile requests](screens/23_hr_profile_requests.png)
 ![HR documents](screens/24_hr_documents.png)
+![HR documents search with a cited AI answer](screens/24b_hr_documents_search.png)
 ![History](screens/25_hr_history.png)
 - **Profile requests:** approve, change (with the changed values) or reject (reason required). HR's own changes apply directly and never wait here (a request an HR person sent before 21 December 2026 can be decided by them). Approved photos show in the org chart.
 - **HR documents:** the Q4 2026 cycle guide, goal-setting guidelines, manager review checklist, fair-review guidance, self-appraisal template and the employee data and AI notice (`backend/data/hr_docs`).
@@ -260,6 +266,9 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 ### 6.13 Executive: Company view and Home
 ![Company view](screens/26_exec_company_view.png)
+![Managers behind on a cycle step](screens/26b_exec_step_managers.png)
+![A team's managers](screens/26c_exec_team_managers.png)
+![Organisation, view only for executives](screens/26d_exec_organisation.png)
 ![Executive Home](screens/27_exec_home.png)
 - Company-level counts: self-appraisals submitted, reviews done and acknowledged (the Goals with evidence tile was removed on 21 December 2026); cycle progress funnel; goal status; goals by type. No employee is named, rated or ranked.
 - **Cycle progress steps are clickable** (21 December 2026): each step (in the cycle, self-appraisals submitted, manager reviews done, acknowledged) opens **Managers behind on** that step: every manager with direct reports not yet past it, most behind first, with their reports' status (without agreed goals and goals waiting for them, not started / draft, reviews pending / done, not acknowledged); the chosen step's status is highlighted. **Managers only**: employees are never named. `GET /api/exec/steps/{step}/managers`.
@@ -281,6 +290,7 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | # | Feature | Where | Input to the model | Output checks in code | Fallback |
 |---|---|---|---|---|---|
 | 1 | Self-appraisal draft | Self-appraisal | The employee's own goals, linked Jira snapshots (allowlisted fields), contribution notes, progress | JSON schema; every claim cites its own goal's records or is unverified; no numbers or dates not in the records; no sole ownership of shared work; rating, pay and comparison words blocked | 503 "model unavailable"; evidence work continues |
+| 1a | Self-appraisal agent (default) | Self-appraisal → ✦ Draft / Redraft with AI | Step by step: the agent plans, then calls read-only tools (`get_my_goals`, `get_goal_evidence`, `get_my_appraisal`) over the same authorised records and reads each result | Each step is schema-validated JSON; tool errors (unknown tool, someone else's goal, invalid step) go back to the agent as observations; a claim may cite only evidence the agent read for that goal, else unverified; at most 10 steps; only a draft is saved | The single-call draft (row 1); 503 if the model is down |
 | 1b | Jira work descriptions | Self-appraisal (same section as the draft) | Allowlisted snapshot fields, the employee's role and note, the goal (never the Jira description) | One per item sent; ≤ 2 sentences, ≤ 45 words; no numbers not in the records; rating, pay and comparison words blocked | Fixed-rule sentence per item |
 | 2 | Manager review brief | Team reviews | The submitted appraisal and its evidence | Neutral summary only; no rating suggestion | 503 |
 | 3 | Stay-on-track tips | Home | Own goals and evidence counts only (no Jira text) | 1–3 tips, own goals only, ≤ 35 words, no rating/ranking/pay/comparison language | Fixed-rule tips |
@@ -407,6 +417,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
 | `JIRA_MODE` | `mock` | `mock` (synthetic CONN and HR projects) or `cloud` (stub) |
 | `HR_SEARCH_SKILL_FILE` | the HR search skill | Path to the HR documents search skill (`backend/data/skills/hr-doc-search/SKILL.md`) |
+| `APPRAISAL_AGENT` | `true` | Draft the self-appraisal with the tool-calling agent (falls back to the single-call draft) |
 | `AUTO_LINK` | `true` | Link Jira issues to goals automatically on refresh, using the skill file; the employee can edit or remove each link |
 | `COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `BEONTRACK_ALLOWED_HOSTS` | empty | Extra host names the dev frontend answers to |
@@ -447,6 +458,7 @@ cd E:\BeOnTrack\backend
 - CI: `.github/workflows/evals.yml` runs pytest on every push; a live eval runs only if a repository secret is set.
 
 ### 12.6 Screenshots and mockups
+- Run `shoot.mjs` against a **throwaway database**, never the demo one: it drafts a self-appraisal and AI answers. Seed one with `DATABASE_URL=sqlite:///E:/BeOnTrack/backend/shots.db python -m app.seed --reset` (from `backend`), start the **backend-shots** server from `.claude/launch.json` instead of **backend**, run `node scripts/mockups/shoot.mjs docs/screens`, then start **backend** again. Screens retaken on 22 December 2026 (29 shots).
 ```powershell
 cd E:\BeOnTrack
 node scripts/mockups/shoot.mjs docs/screens
@@ -541,6 +553,7 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
 | 21 Dec 2026 | (next commit) | Self-appraisal in one section: AI-drafted, employee-edited 1–2 line description per linked Jira issue, and the draft built from them (one button, submit includes your latest edits); follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
+| 22 Dec 2026 | (uncommitted) | Self-appraisal agent: plan, read-only tool calls, observations, tool-error recovery, step limit, fallback, draft only; steps shown on screen |
 | 21 Dec 2026 | (uncommitted) | Executives (Kaval Demo) get a view-only Organisation (Web and Chart, structure only); only HR can change it |
 | 21 Dec 2026 | (uncommitted) | Organisation chart view redrawn as a top-down reporting tree; synthetic HR Jira project HR-1 to HR-12 (`scripts/add_hr_jira_issues.py`) for Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`) |
 | 21 Dec 2026 | (uncommitted) | HR cycle dashboard: counts for every team, Acknowledged column removed, click a team for its progress tree. Company view: Kaval Demo is Chief Financial Officer; Goals with evidence removed; clickable cycle steps list the managers behind on each; HR-style team table with a managers-only tree; small teams no longer hidden, so AP-21 became a manual case |
@@ -559,7 +572,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | Productivity impact (20) | 5 → 20 | `docs/PRODUCTIVITY.md` (22 December 2026): named users Adheesh Patariya and Pankaj Bharti with their statements; time saved **measured** on timed runs (about 18–22 hours a year per employee, plus 3 hours per direct report for managers). Show the before/after numbers in the demo's Problem segment |
 | Context and prompting (10) | 4 → 8 | Show it stays sharp on long inputs (for example a goal with many linked issues) |
 | Skills and MCP (15) | 4 → 12 | Both exist (Skill, MCP server, least-privilege Postgres MCP); show them working in the demo |
-| Agent design (10) | 3 → 6 | **No plan → call tool → observe loop in the app**: the self-appraisal is one structured model call. Needed: an agent that calls tools, handles tool errors and saves only drafts |
+| Agent design (10) | 5 → 10 | Self-appraisal agent (22 December 2026): plan → call read-only tools → observe, tool errors handled and recovered from, a step limit, a fallback, and it saves a draft only; the steps are shown on screen. Show it in the demo |
 | Grounding and RAG (10) | 4 → 8 | "Says it doesn't know when retrieval misses": Ask the guide labels general knowledge but never says plainly "this is not in the library" |
 | Evals and tracing (15) | 4 → 12 | An LLM-judge run (`evals/judge.py` exists, unused), a live run on the real model, golden cases for the 21 December Learning guide tools |
 | Security and guardrails (15) | 5 → 15 | Met: planted injection blocked, output filter, five entry points covered |
@@ -585,7 +598,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 
 | Item | Criterion | Suggested role |
 |---|---|---|
-| Agent loop for the self-appraisal: plan, call the BeOnTrack tools (goals, evidence, Jira candidates), observe, handle tool errors, save a draft only | Agent design (10) | Builder |
+| ~~Agent loop for the self-appraisal~~ **Done** (22 December 2026): `appraisal_agent.py` | Agent design (10) | Builder |
 | Ask the guide: answer "this is not in the learning library" when retrieval misses, instead of only labelling general knowledge | Grounding (10) | Context and Evals |
 | Long-input check: a goal with many linked issues stays within limits and keeps citations right | Context (10) | Context and Evals |
 | Show the MCP server and Skill working in the demo ("Under the hood") | Skills and MCP (15) | Builder |

@@ -81,7 +81,12 @@ export type Claim = { text: string; source_type: string; evidence_refs: string[]
 export type Appraisal = {
   id: number; cycle: string; status: string; version: number; summary: string; questions: string[];
   goals: { goal_id: number; title: string; weight: number; outcome: string; metric: Metric | null; claims: Claim[] }[];
+  /** Only on a fresh draft: who drafted it and the agent's steps (metadata only: tools and outcomes, never record text). */
+  drafted_by?: "agent" | "single_call";
+  agent?: AgentTrace | null;
 };
+export type AgentTrace = { plan: string[]; result: string | null;
+  steps: { step: number; tool: string | null; goal_id?: number | null; ok: boolean; items?: number; error?: string }[] };
 export type Coach = {
   status: {
     today: { resolved_to_link: number; evidence_added: number };

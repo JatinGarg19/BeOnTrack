@@ -112,7 +112,8 @@ class FakeProvider:
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
                         ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
-                        ("descriptions", _fake_descriptions), ("answer_parts", _fake_hr_docs), ("search_terms", _fake_hr_terms)):
+                        ("descriptions", _fake_descriptions), ("answer_parts", _fake_hr_docs), ("search_terms", _fake_hr_terms),
+                        ("action", _fake_agent)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -340,3 +341,29 @@ def _fake_hr_terms(ctx: dict) -> dict:
     import re as _re
     words = [w for w in _re.findall(r"[a-z0-9]+", ctx.get("question", "").lower()) if len(w) > 3]
     return {"search_terms": list(dict.fromkeys(words))[:8]}
+
+
+def _fake_agent(ctx: dict) -> dict:
+    """Self-appraisal agent (offline stand-in): plans, lists the goals, reads each goal's evidence, then finishes with a
+    draft built from what it read, the way the single-call stand-in drafts. It follows the same steps a model would."""
+    obs = ctx.get("observations", [])
+    step = lambda action, tool="", goal_id=None, plan=(), draft=(): {  # noqa: E731
+        "plan": list(plan), "action": action, "tool": tool, "args": {"goal_id": goal_id}, "draft": list(draft)}
+    if not obs:
+        return step("call_tool", "get_my_goals", plan=["List my agreed goals", "Read the Jira evidence linked to each goal",
+                                                        "Draft one cited claim per piece of work", "Save the draft for me to review"])
+    goals = next((o["result"]["goals"] for o in obs if o.get("tool") == "get_my_goals" and "result" in o), [])
+    read = {o["result"]["goal_id"]: o["result"] for o in obs if o.get("tool") == "get_goal_evidence" and "result" in o}
+    tried = {o["args"]["goal_id"] for o in obs if o.get("tool") == "get_goal_evidence"}
+    todo = next((g for g in goals if g["evidence_items"] and g["goal_id"] not in tried), None)
+    if todo:
+        return step("call_tool", "get_goal_evidence", goal_id=todo["goal_id"])
+    draft = []
+    for g in goals:
+        ev = read.get(g["goal_id"], {}).get("evidence", [])
+        claims = [{"text": e.get("work_description") or f"As {e.get('contribution_role') or 'contributor'}, I worked on {e['key']}: {e['summary']}.",
+                   "evidence_refs": [e["ref"]]} for e in ev]
+        question = (f"What impact did the work on '{g['title']}' have? Add a source if you can." if ev
+                    else f"No evidence is linked to '{g['title']}'. What did you complete, and can you add a source?")
+        draft.append({"goal_id": g["goal_id"], "summary": f"Progress on {g['title']}.", "claims": claims, "questions": [question]})
+    return step("finish", draft=draft)

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import audit, clock, cycles, effort
 from .ai import coach as coach_ai
-from .ai import goal_suggest, self_appraisal
+from .ai import appraisal_agent, goal_suggest, self_appraisal
 from .ai.nudge import NudgeFailed
 from .ai.guards import RATING_DECLINE, check_input, is_rating_request
 from .ai.provider import ModelRefused, ModelUnavailable, Provider
@@ -889,8 +889,19 @@ def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dic
     if ap and ap.status == "submitted":
         raise HTTPException(409, "Already submitted; ask for it to be reopened")
     context = self_appraisal.build_context(db, caller.id, cycle)
+    # The agent plans, calls read-only tools over these same records, observes and drafts; if it cannot finish, the
+    # single-call draft runs instead. Either way only a draft is saved: the employee submits.
+    agent_trace, drafted_by = None, "single_call"
     try:
-        drafts = self_appraisal.draft(provider, context)
+        if settings().appraisal_agent:
+            try:
+                drafts, agent_trace = appraisal_agent.run(provider, context, {"status": ap.status, "version": ap.version} if ap else None)
+                drafted_by = "agent"
+            except appraisal_agent.AgentFailed as e:
+                agent_trace = {"plan": [], "steps": [], "result": f"fell back to the single-call draft: {e}"}
+                drafts = self_appraisal.draft(provider, context)
+        else:
+            drafts = self_appraisal.draft(provider, context)
     except (ModelUnavailable, ModelRefused) as e:
         raise HTTPException(503, f"{e} The manual workflow still works.")
     except self_appraisal.DraftFailed as e:
@@ -909,9 +920,10 @@ def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dic
             db.add(AppraisalClaim(appraisal_id=ap.id, goal_id=d["goal_id"], claim_text=c["text"], source_type=c["source_type"],
                                   evidence_refs=c["evidence_refs"], label=c["label"]))
     audit.record(db, caller.id, "appraisal.draft", "self_appraisal", ap.id, provider=provider.name,
-                 excluded_flagged=context["excluded_flagged_issues"])
+                 excluded_flagged=context["excluded_flagged_issues"], drafted_by=drafted_by,
+                 agent_steps=len(agent_trace["steps"]) if agent_trace else 0)  # metadata only
     db.commit()
-    return appraisal_out(db, ap)
+    return {**appraisal_out(db, ap), "drafted_by": drafted_by, "agent": agent_trace}
 
 
 def _undescribed_links(db: Session, caller: Caller, cycle: ReviewCycle) -> int:

@@ -962,3 +962,9 @@ tr.teamrow:hover td, tr.teamrow.on td { background: #f0f9fa; }
 .xm-hot { outline: 2px solid #f1c46a; }
 .stats:has(> .stat:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .orgfound { padding: 2px 8px; border-radius: 8px; }
+
+/* Self-appraisal: how the AI drafted it (agent steps, metadata only) */
+.agentbox { margin: 4px 0 8px; }
+.agentsteps { background: #faf8ff; border: 1px solid #e4dcfb; border-radius: 10px; padding: 8px 14px; margin-top: 4px; }
+.agentsteps ol { margin: 4px 0 8px; padding-left: 22px; }
+.agentsteps .agenterr { color: #875900; }
