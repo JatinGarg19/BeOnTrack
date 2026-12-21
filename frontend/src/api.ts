@@ -61,20 +61,21 @@ export type Goal = {
   id: number; title: string; category: string; weight: number; status: string; success_criteria: string;
   linked_jira: number; linked_jira_done: number; linked_jira_approved?: number; weightage_limit?: number; coverage: string; metric: Metric | null;
   awaiting?: string; recommended_weight?: number | null; manager_reason?: string | null;
+  change_request?: { title: string | null; success_criteria: string | null; weight: number | null; reason: string | null; at: string } | null; change_declined?: string | null;
   delete_request?: { by: "employee" | "manager"; by_name: string; reason: string | null; at: string | null } | null; delete_declined?: string | null;
   manager_change?: { from: number; to: number; reason: string; at: string } | null;
 };
 export type Issue = {
   key: string; summary: string; issue_type: string; status: string; resolved: string | null; updated: string | null;
   assignee: string | null; flagged: string | null; assigned_to_me: boolean; relation: string; involvement: string[];
-  linked_goal_id: number | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null; hours?: number | null; score?: number | null; auto_linked?: boolean; auto_reason?: string | null;
+  linked_goal_id: number | null; linked_goal_type?: string | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null; effort?: string | null; effort_basis?: string | null; auto_linked?: boolean; auto_reason?: string | null;
   approval_status?: string | null; manager_comment?: string | null; suggested_type?: string | null; suggested_reason?: string | null;
   suggested_goal_id: number | null;
 };
 export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string | null; default_jql?: string; refreshed_at?: string; issues: Issue[] };
 export type GoalEvidence = {
   goal: Goal;
-  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; hours?: number | null; score?: number | null; approval_status?: string; manager_comment?: string | null }[];
+  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; effort?: string | null; effort_basis?: string | null; approval_status?: string; manager_comment?: string | null }[];
 };
 export type Claim = { text: string; source_type: string; evidence_refs: string[]; label: string };
 export type Appraisal = {
@@ -110,4 +111,4 @@ export type HrRecord = {
 };
 export type HrDoc = { slug: string; title: string; category: string; updated: string | null; summary: string; body?: string };
 export type Activity = { at: string; action: string; text: string; goal: string | null };
-export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number };
+export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number; change_requests?: number };

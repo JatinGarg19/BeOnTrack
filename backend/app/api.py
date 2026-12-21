@@ -185,6 +185,42 @@ def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(c
     return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
 
 
+class GoalEditIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    success_criteria: str | None = Field(default=None, max_length=500)
+    weight: int | None = Field(default=None, ge=0, le=100)
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class ChangeDecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/goals/{goal_id}")
+def goal_edit(goal_id: int, body: GoalEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.edit_goal(db, caller, goal_id, body.title, body.success_criteria, body.weight, body.reason)
+
+
+@router.post("/goals/{goal_id}/change-decision")
+def goal_change_decision(goal_id: int, body: ChangeDecisionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.decide_goal_change(db, caller, goal_id, body.approve, body.comment)
+
+
+@router.post("/goals/{goal_id}/change-withdraw")
+def goal_change_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.withdraw_goal_change(db, caller, goal_id)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/goals/{goal_id}/reject")
+def goal_reject(goal_id: int, body: RejectIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.reject_goal(db, caller, goal_id, body.reason)
+
+
 class DeleteAskIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
@@ -207,6 +243,11 @@ def goal_delete_decision(goal_id: int, body: DeleteDecisionIn, caller: Caller = 
 @router.post("/goals/{goal_id}/delete-withdraw")
 def goal_delete_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.withdraw_goal_deletion(db, caller, goal_id)
+
+
+@router.get("/updates/stamp")
+def updates_stamp(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"stamp": services.change_stamp(db, caller)}
 
 
 @router.post("/goals/{goal_id}/change-seen")
@@ -279,6 +320,15 @@ def manager_jira_links(caller: Caller = Depends(current_caller), db: Session = D
 def manager_review_link(link_id: int, body: ReviewLinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return jira_approval.review(db, caller, link_id, body.decision, body.comment)
 
+
+
+class SubmitLinksIn(BaseModel):
+    link_ids: list[int] | None = Field(default=None, max_length=500)  # none: every link that is waiting to be sent
+
+
+@router.post("/goal-jira-links/submit")
+def submit_links(body: SubmitLinksIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.submit_links_for_approval(db, caller, body.link_ids)
 
 
 class LinkEditIn(BaseModel):

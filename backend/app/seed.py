@@ -281,7 +281,7 @@ def seed(reset: bool = False) -> None:
               "Checklist published and setup time measured on two pilot setups.",
               ("Connector setup time", "min", 120, 60),
               [(datetime(2026, 11, 16, 9, 5), 110, "Checklist draft removed two manual steps.")])
-    e5 = goal(emp, "Learn AI coding tools and set them up in my daily workflow", "Own Goals", 5, "active",
+    e5 = goal(emp, "Learn AI coding tools and set them up in my daily workflow", "Personal Goals", 5, "active",
               "Three AI tools set up and used every week.",
               ("AI tools set up and used weekly", "", 0, 3),
               [(datetime(2026, 12, 8, 9, 15), 1, "Coding assistant set up."), (datetime(2026, 12, 15, 9, 10), 2, "Test-writing helper added.")])
@@ -289,7 +289,7 @@ def seed(reset: bool = False) -> None:
               "Settings-page stories delivered for the Q1 2027 release.",
               ("Settings-page stories done", "", 0, 8),
               [(datetime(2026, 12, 9, 9, 20), 2, "Page layout story done."), (datetime(2026, 12, 16, 9, 20), 3, "")])
-    # Weights: Customer Success 40 · Company Goals 30 (15 + 15) · Own Goals 15 (10 + 5) · Future Goals 15 = 100.
+    # Weights: Customer Success 40 · Organization Goals 30 (15 + 15) · Personal Goals 15 (10 + 5) · Future Goals 15 = 100.
     # The weekly habit: a few minutes each Monday, so the trail spans the quarter.
     link(e1, "CONN-101", "implementer", "Retries with back-off for timeouts.", datetime(2026, 11, 9, 9, 10), approval="approved")
     link(e1, "CONN-108", "owner", "Found and fixed the start-up failure.", datetime(2026, 11, 23, 9, 5), approval="approved")
@@ -319,14 +319,14 @@ def seed(reset: bool = False) -> None:
     m3 = goal(mgr, "Give the teams a sprint health view", "Process improvement", 15, "active",
               "Both teams review the dashboard at every retrospective.",
               ("Teams using the dashboard", "", 0, 2), [(datetime(2026, 12, 11, 15, 0), 1, "Dev team using it.")])
-    m4 = goal(mgr, "Learn AI tools and set them up for the team", "Own Goals", 15, "active",
+    m4 = goal(mgr, "Learn AI tools and set them up for the team", "Personal Goals", 15, "active",
               "Three AI tools set up and documented for the team.",
               ("AI tools set up for the team", "", 0, 3),
               [(datetime(2026, 12, 1, 9, 0), 1, "AI code review on."), (datetime(2026, 12, 15, 9, 0), 2, "Course finished.")])
     m5 = goal(mgr, "Plan HSC App connector features for Q1 2027", "Future Goals", 15, "active",
               "Roadmap agreed with product and every item estimated.",
               ("Roadmap items estimated", "", 0, 10), [(datetime(2026, 12, 15, 16, 0), 4, "Discovery workshop held.")])
-    # Weights: Customer Success 30 · Company Goals 40 (25 + 15) · Own Goals 15 · Future Goals 15 = 100.
+    # Weights: Customer Success 30 · Organization Goals 40 (25 + 15) · Personal Goals 15 · Future Goals 15 = 100.
     link(m1, "CONN-185", "owner", "Ran the escalation and confirmed the fix with the customer.", datetime(2026, 11, 23, 8, 45))
     link(m1, "CONN-186", "coordinator", "", datetime(2026, 12, 7, 8, 45))
     link(m2, "CONN-187", "owner", "", datetime(2026, 11, 30, 8, 45))
@@ -384,7 +384,7 @@ def seed(reset: bool = False) -> None:
     link(s1, "CONN-160", "owner")
     link(s1, "CONN-162", "owner", "Fix in review.")
     # A goal Sam proposed that Manager Demo has not agreed yet (shows the agree step in Team reviews).
-    goal(sam, "Learn AI test-generation tools", "Own Goals", 10, "draft",
+    goal(sam, "Learn AI test-generation tools", "Personal Goals", 10, "draft",
          "Test suites generated with AI tools and reviewed by a person.", ("Test suites generated and reviewed", "", 0, 4))
     ap_s = appraisal(sam, "draft", 1, "Fewer flaky integration tests.")
     claim(ap_s, s1, "I moved known flaky tests into a quarantine suite.", ["jira:CONN-160"])
@@ -474,7 +474,7 @@ def seed(reset: bool = False) -> None:
          "The window closes on 8 January. Thanks, HR", datetime(2026, 12, 18, 9, 30), False),
         (mgr, emp, "link_jira", "Hi Employee, please link the Jira issues you resolved this week to your goals before Friday's check-in. Thanks!",
          datetime(2026, 12, 19, 16, 5), False),
-        (sam, mgr, "agree_goals", "Hi Manager, I proposed a new Own goal (Learn AI test-generation tools). Could you review and agree it? Thanks, Sam",
+        (sam, mgr, "agree_goals", "Hi Manager, I proposed a new Personal goal (Learn AI test-generation tools). Could you review and agree it? Thanks, Sam",
          datetime(2026, 12, 18, 11, 20), True),
         (hr, emp, "start_appraisal", "Hi Employee, the Q4 self-appraisal window is open until 8 January. You can start a draft any time. Thanks, HR",
          datetime(2026, 12, 17, 10, 0), True),

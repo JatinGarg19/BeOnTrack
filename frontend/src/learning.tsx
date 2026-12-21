@@ -322,7 +322,7 @@ export function LearningGuide() {
     if (!newGoal.trim()) return;
     setErr(null);
     try {
-      const g = await api.post<{ id: number }>("/goals", { title: newGoal.trim(), category: "Own Goals", weight: 0 });
+      const g = await api.post<{ id: number }>("/goals", { title: newGoal.trim(), category: "Personal Goals", weight: 0 });
       setNewGoal(""); data.reload(); setPick(g.id);
     } catch (e) { setErr((e as Error).message); }
   };
@@ -355,7 +355,7 @@ export function LearningGuide() {
                 placeholder="Propose a learning goal, e.g. Learn to write automation scripts in Python" onKeyDown={(e) => e.key === "Enter" && propose()} />
               <button onClick={propose} disabled={!newGoal.trim()}>Propose</button>
             </div>
-            <p className="muted small">A proposed goal is a draft Own Goal until your manager agrees it; you can plan and learn straight away.</p>
+            <p className="muted small">A proposed goal is a draft Personal Goal until your manager agrees it; you can plan and learn straight away.</p>
             <div className="lg-goals">
               {goals.map((g) => (
                 <button key={g.goal_id} className={`lg-goal ${goal?.goal_id === g.goal_id ? "on" : ""}`} onClick={() => setPick(g.goal_id)}>
@@ -365,7 +365,7 @@ export function LearningGuide() {
                     : g.library_matches.length ? `${g.library_matches.length} library matches` : "No library match yet"}{g.agreed ? "" : " · draft goal"}</span>
                 </button>
               ))}
-              {!goals.length && <p className="muted">Add a goal on My goals (for example an Own Goal such as "Learn to write automation scripts") to get a plan.</p>}
+              {!goals.length && <p className="muted">Add a goal on My goals (for example a Personal Goal such as "Learn to write automation scripts") to get a plan.</p>}
             </div>
           </section>
           {goal && (

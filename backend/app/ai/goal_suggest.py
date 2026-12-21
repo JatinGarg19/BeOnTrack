@@ -103,9 +103,9 @@ def suggest(provider: Provider, issue: dict, goals: list[dict]) -> list[dict]:
 _SIGNALS = {
     "Customer Success": {"customer", "escalation", "outage", "pilot", "defect", "support", "error", "errors", "retry", "timeout", "429",
                          "fails", "failure", "incident", "bug", "hotfix", "reliability"},
-    "Company Goals": {"guide", "documentation", "docs", "checklist", "process", "setup", "onboarding", "walkthrough", "mentor", "mentoring",
+    "Organization Goals": {"guide", "documentation", "docs", "checklist", "process", "setup", "onboarding", "walkthrough", "mentor", "mentoring",
                       "refactor", "tests", "test", "logging", "clean-up", "cleanup", "automation", "knowledge", "tooling", "template"},
-    "Own Goals": {"learn", "learning", "course", "training", "certification", "tutorial", "study", "workshop", "path"},
+    "Personal Goals": {"learn", "learning", "course", "training", "certification", "tutorial", "study", "workshop", "path"},
     "Future Goals": {"hsc", "prototype", "spike", "poc", "roadmap", "upcoming", "preparation", "proposal", "design"},
 }
 _STOP = {"a", "an", "and", "the", "in", "of", "for", "to", "with", "on", "by", "from", "into", "is", "are", "be", "new", "all"}

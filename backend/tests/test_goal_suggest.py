@@ -9,8 +9,8 @@ from .conftest import login
 
 GOALS = [
     {"goal_id": 1, "goal_type": "Customer Success", "title": "Improve connector reliability", "success_criteria": "Fewer repeat integration issues"},
-    {"goal_id": 2, "goal_type": "Company Goals", "title": "Share connector knowledge", "success_criteria": "Knowledge guide published; one new team member mentored"},
-    {"goal_id": 3, "goal_type": "Own Goals", "title": "Security learning path", "success_criteria": "Complete the REST API security course"},
+    {"goal_id": 2, "goal_type": "Organization Goals", "title": "Share connector knowledge", "success_criteria": "Knowledge guide published; one new team member mentored"},
+    {"goal_id": 3, "goal_type": "Personal Goals", "title": "Security learning path", "success_criteria": "Complete the REST API security course"},
 ]
 
 

@@ -28,7 +28,7 @@ def test_refresh_links_every_unflagged_issue(auto):
             assert not i["linked_goal_id"]
         elif i["linked_goal_id"]:
             if i["auto_linked"]:
-                assert i["linked_goal_id"] in open_ids and i["auto_reason"] and i["score"] is not None
+                assert i["linked_goal_id"] in open_ids and i["auto_reason"] and i["effort"] in ("low", "medium", "high")
     assert sum(1 for i in issues if i["auto_linked"]) > 0
     again = _refresh(auto)
     assert {i["key"]: i["link_id"] for i in again} == {i["key"]: i["link_id"] for i in issues}  # nothing re-linked or duplicated
@@ -99,7 +99,7 @@ def test_unlinked_issues_get_a_goal_type_from_the_skill_even_without_goals(auto)
     issues = {i["key"]: i for i in _refresh(auto)}
     assert not any(i["linked_goal_id"] for i in issues.values())
     assert issues["CONN-129"]["suggested_type"] == "Customer Success" and issues["CONN-129"]["suggested_reason"]
-    assert all(i["suggested_type"] in ("Customer Success", "Company Goals", "Own Goals", "Future Goals") for i in issues.values()
+    assert all(i["suggested_type"] in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals") for i in issues.values()
                if not i["flagged"] and i["suggested_type"])
     assert sum(1 for i in issues.values() if i["suggested_type"]) >= len(issues) // 2  # most issues are classified
 
@@ -122,24 +122,32 @@ def test_a_new_goal_links_the_waiting_issues_on_the_next_refresh(auto):
     assert any(i["linked_goal_id"] and i["auto_linked"] for i in after.values())  # linked without any button press
 
 
-def test_effort_score_comes_from_logged_time_and_is_read_only(auto):
-    issues = [i for i in _refresh(auto) if i["linked_goal_id"]]
-    assert issues and all(i["hours"] >= 0.5 and 0 <= i["score"] <= 100 for i in issues)
-    top = max(issues, key=lambda i: i["hours"])
-    assert top["score"] == 100                                                            # the most time-consuming issue anchors the scale
-    assert all((i["score"] == 100) == (i["hours"] == top["hours"]) for i in issues)
-    assert "time_by_account" not in issues[0]                                              # other people's time never reaches the screen
-    # the time is what this person logged in Jira: CONN-129 has 6.5 hours (23400 s) logged by Employee Demo in the mock fixture
-    one = next((i for i in issues if i["key"] == "CONN-129"), None)
-    if one:
-        assert one["hours"] == 6.5
-
-
 def test_linking_needs_no_weightage_and_the_score_follows(client):
     login(client, "employee.demo")
     gid = next(g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk"))
     r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer"})
     assert r.status_code == 200, r.text  # no weightage in the request
     row = next(i for i in _refresh(client) if i["key"] == "CONN-129")
-    assert row["linked_goal_id"] == gid and row["hours"] == 6.5 and row["score"] is not None
-    assert "weightage" not in row
+    assert row["linked_goal_id"] == gid and row["effort"] in ("low", "medium", "high") and row["effort_basis"]
+    assert "weightage" not in row and "hours" not in row and "score" not in row
+
+
+def test_statuses_do_not_change_between_refreshes(auto):
+    def snapshot():
+        return {i["key"]: (i["linked_goal_id"], i["linked_goal_type"], i["suggested_type"], i["approval_status"], i["effort"]) for i in _refresh(auto)}
+    first = snapshot()
+    assert any(v[0] for v in first.values())
+    for _ in range(3):
+        assert snapshot() == first                                         # linked stays linked, a recommendation stays the same
+    linked = [v for v in first.values() if v[0]]
+    assert all(v[1] in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals") for v in linked)   # the type comes with the issue
+
+
+def test_each_person_sees_only_their_own_issues(client):
+    login(client, "employee.demo")
+    mine = {i["key"]: i["linked_goal_id"] for i in client.post("/api/jira/issues/search", json={}).json()["issues"]}
+    login(client, "kai.demo")
+    kai = {i["key"]: i["linked_goal_id"] for i in client.post("/api/jira/issues/search", json={}).json()["issues"]}
+    assert mine != kai
+    kai_goals = {g["id"] for g in client.get("/api/goals").json()}
+    assert all(v in kai_goals for v in kai.values() if v)                   # never another person's goal

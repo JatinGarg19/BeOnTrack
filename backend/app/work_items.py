@@ -23,7 +23,8 @@ def _rows(db: Session, caller: Caller):
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)
-                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
+                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
+                            GoalJiraLink.approval_status != "rejected")  # a rejected link is not evidence
                       .order_by(Goal.id, JiraIssueSnapshot.issue_key)).all()
     return cycle, rows
 
@@ -43,9 +44,9 @@ def _item_out(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:
 
 
 def list_items(db: Session, caller: Caller) -> dict:
-    from .services import effort_scores
+    from .services import effort_levels
     cycle, rows = _rows(db, caller)
-    scores = effort_scores(db, caller.user, cycles.goal_cycle_ids(db, cycle))
+    scores = effort_levels(db, caller.user, cycles.goal_cycle_ids(db, cycle))
     return {"locked": _locked(db, caller, cycle), "items": [{**_item_out(link, snap, goal), **scores.get(link.id, {})} for link, snap, goal in rows]}
 
 

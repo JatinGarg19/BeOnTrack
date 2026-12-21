@@ -24,15 +24,15 @@ Work customers notice: bug fixes, escalations, outages, pilots, support cases, r
 - Signals: Jira type Bug or Story; words like customer, escalation, outage, pilot, defect, fails, error handling, retry, 429, timeout, support.
 - Not this type: internal documentation, learning, or work for a future product.
 
-### Company Goals
+### Organization Goals
 Improvements to the product, the processes and the team: guides, checklists, test coverage, tooling, clean-ups, onboarding, mentoring, knowledge sharing.
 - Signals: words like guide, documentation, checklist, process, setup, onboarding, walkthrough, mentor, refactor, tests, logging, clean-up, automation.
 - Often Task or Epic. A Story that mainly improves how the team works belongs here, not under Customer Success.
 
-### Own Goals
+### Personal Goals
 The employee's own learning: courses, certifications, study, trying out new tools such as AI coding tools.
 - Signals: words like learn, course, training, certification, tutorial, study, workshop, AI tools, set up my environment.
-- Work for customers or the team is not an Own Goal, even if the employee learned something doing it.
+- Work for customers or the team is not a Personal Goal, even if the employee learned something doing it.
 
 ### Future Goals
 Upcoming work the employee is preparing for, such as features of the HSC App.
@@ -43,10 +43,10 @@ Upcoming work the employee is preparing for, such as features of the HSC App.
 
 - "Handle 429 responses in the badge-sync client" (Story, assigned) → **Customer Success**. Customers hit rate-limit failures; the fix removes a repeat problem.
 - "Customer escalation: badge-sync outage at a pilot site" (Bug, watched) → **Customer Success**. A customer-visible incident.
-- "Write the connector knowledge-sharing guide" (Task, owner) → **Company Goals**, the goal about sharing connector knowledge. It improves the team, not a customer.
-- "Reduce connector setup time with a configuration checklist" (Task) → **Company Goals**, the goal about setup time. The success criteria mention a checklist and setup time.
-- "Load test for the connector gateway" (Task) → **Customer Success** when the goal is about reliability, otherwise **Company Goals** (test coverage). Prefer the goal whose criteria mention reliability or load.
-- "Complete the REST API security learning path" (Task) → **Own Goals**. It is the employee's own learning.
+- "Write the connector knowledge-sharing guide" (Task, owner) → **Organization Goals**, the goal about sharing connector knowledge. It improves the team, not a customer.
+- "Reduce connector setup time with a configuration checklist" (Task) → **Organization Goals**, the goal about setup time. The success criteria mention a checklist and setup time.
+- "Load test for the connector gateway" (Task) → **Customer Success** when the goal is about reliability, otherwise **Organization Goals** (test coverage). Prefer the goal whose criteria mention reliability or load.
+- "Complete the REST API security learning path" (Task) → **Personal Goals**. It is the employee's own learning.
 - "Prototype connector settings for the HSC App" (Story) → **Future Goals**. Preparation for upcoming product work.
 - "Review Sam's retry pull request" (Task, reviewer) → same type as the work being reviewed (here Customer Success), with role Reviewer. Reviewing is still contribution to that goal.
 

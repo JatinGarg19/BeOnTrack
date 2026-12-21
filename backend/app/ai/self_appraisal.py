@@ -81,12 +81,12 @@ class DraftFailed(Exception):
 
 def build_context(db: Session, employee_id: int, cycle: ReviewCycle) -> dict:
     goals = db.scalars(select(Goal).where(Goal.owner_id == employee_id, Goal.cycle_id == cycle.id,
-                                          Goal.status.not_in(("draft", "pending_approval"))).order_by(Goal.id)).all()  # agreed goals only
+                                          Goal.status.not_in(("draft", "pending_approval", "rejected"))).order_by(Goal.id)).all()  # agreed goals only
     out, excluded = [], 0
     for g in goals:
         evidence = []
         rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                          .where(GoalJiraLink.goal_id == g.id)).all()
+                          .where(GoalJiraLink.goal_id == g.id, GoalJiraLink.approval_status != "rejected")).all()  # a rejected link is not evidence
         for link, snap in rows:
             if snap.flagged_reason:
                 excluded += 1

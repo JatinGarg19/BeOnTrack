@@ -833,12 +833,15 @@ aside { z-index: 5; }
 .apv-typehead, .apv-goalhead { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 6px 2px; }
 .apv-goal { margin: 2px 0 6px 22px; border-left: 2px solid #e1e8f0; padding-left: 12px; }
 .apv-table { margin: 2px 0 4px; }
-.apv-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 112px 108px 128px 210px; gap: 12px; align-items: center; padding: 10px 6px; border-top: 1px solid #edf1f5; }
+.apv-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 120px 92px 120px 300px; gap: 12px; align-items: center; padding: 10px 6px; border-top: 1px solid #edf1f5; }
 .apv-row.apv-cols { border-top: none; padding-top: 2px; padding-bottom: 2px; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .03em; }
 .apv-row .apv-ask { grid-column: 1 / -1; display: flex; gap: 8px; }
 .apv-you input { width: 64px; }
-.apv-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
-@media (max-width: 1100px) { .apv-row { grid-template-columns: 1fr 1fr; } .apv-row.apv-cols { display: none; } .apv-act { justify-content: flex-start; } }
+.apv-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+.apv-act button { white-space: nowrap; }
+.apv-role, .apv-emp, .apv-you, .apv-status { align-self: center; }
+@media (max-width: 1280px) { .apv-row { grid-template-columns: minmax(0, 1fr) 90px 110px 84px 112px; } .apv-act { grid-column: 1 / -1; justify-content: flex-start; } .apv-row.apv-cols .apv-act { display: none; } }
+@media (max-width: 900px) { .apv-row { grid-template-columns: 1fr 1fr; } .apv-row.apv-cols { display: none; } }
 .ap-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .ap-actions button { height: 40px; min-width: 170px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 15px; line-height: 1; margin: 0; }
 .goalcell { min-width: 240px; max-width: 420px; }
@@ -861,3 +864,12 @@ tr.proposed { background: #fffaf0; }
 .goalcard.attention { border-left: 5px solid #f0a02b; background: #fffaf0; box-shadow: 0 0 0 2px rgba(240, 160, 43, .18); }
 .attnflag { font-size: 12px; font-weight: 700; color: #8a4b00; background: #ffe7b8; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .delnote { margin-top: 6px; padding: 6px 10px; background: #fdecec; border: 1px solid #f1b7bd; border-radius: 8px; color: #8c1d27; font-size: 13px; }
+.sendbar { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; flex-wrap: wrap; }
+th.pickcol, td.pickcol { width: 34px; text-align: center; }
+th.pickcol input, td.pickcol input { width: 16px; height: 16px; cursor: pointer; }
+.goalacts { display: inline-flex; gap: 10px; margin-left: 8px; }
+.goalacts .linkbtn { padding: 2px 4px; }
+.effortlvl { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 12px; }
+.effortlvl.high { background: #d9f0ee; color: #07595f; border: 1px solid #8fd0cb; }
+.effortlvl.medium { background: #e6effa; color: #1d4f8c; border: 1px solid #b6cdea; }
+.effortlvl.low { background: #f1f3f6; color: #55657a; border: 1px solid #dde4ec; }

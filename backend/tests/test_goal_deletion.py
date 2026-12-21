@@ -1,4 +1,4 @@
-"""Deleting a goal needs the other side's approval: the employee asks the manager, or the manager asks the employee."""
+"""Only the employee deletes a goal (an agreed goal needs the manager's approval); the manager rejects proposed goals instead."""
 from .conftest import login
 
 
@@ -42,32 +42,6 @@ def test_employee_asks_and_the_manager_approves(client):
     assert _gone(client, g["id"])                                                                    # the goal and its evidence are gone
 
 
-def test_manager_asks_and_the_employee_decides(client):
-    login(client, "employee.demo")
-    g = _active_goal(client)
-    url = f"/api/goals/{g['id']}"
-    login(client, "manager.demo")
-    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
-    assert client.post(f"{url}/delete-request", json={"reason": "Not part of the plan any more"}).status_code == 200
-    assert client.post(f"{url}/delete-decision", json={"approve": True}).status_code == 403          # the manager cannot answer their own request
-    assert next(r for r in client.get("/api/manager/reviewees").json() if r["user_id"] == emp["user_id"])["delete_requests"] == 0  # it waits on the employee
-
-    login(client, "employee.demo")
-    mine = next(x for x in client.get("/api/goals").json() if x["id"] == g["id"])
-    assert mine["delete_request"]["by"] == "manager" and mine["delete_request"]["reason"]
-    assert client.post(f"{url}/delete-decision", json={"approve": False}).status_code == 422
-    assert client.post(f"{url}/delete-decision", json={"approve": False, "comment": "I am still working on it"}).status_code == 200
-
-    login(client, "manager.demo")
-    assert client.post(f"{url}/delete-request", json={"reason": "Second try, it is not in scope"}).status_code == 200
-    assert client.post(f"{url}/delete-withdraw").status_code == 200                                  # the asker can withdraw
-    assert client.post(f"{url}/delete-withdraw").status_code == 409
-    assert client.post(f"{url}/delete-request", json={"reason": "Third try, final"}).status_code == 200
-    login(client, "employee.demo")
-    assert client.post(f"{url}/delete-decision", json={"approve": True}).json() == {"deleted": g["id"]}
-    assert _gone(client, g["id"])
-
-
 def test_only_the_owner_and_their_manager_can_ask(client):
     login(client, "employee.demo")
     g = _active_goal(client)
@@ -76,17 +50,51 @@ def test_only_the_owner_and_their_manager_can_ask(client):
     assert client.post(f"/api/goals/{g['id']}/delete-decision", json={"approve": True}).status_code in (403, 404, 409)
 
 
+def test_a_manager_cannot_delete_a_goal(client):
+    login(client, "employee.demo")
+    g = _active_goal(client)
+    login(client, "manager.demo")
+    r = client.post(f"/api/goals/{g['id']}/delete-request", json={"reason": "I would like it gone"})
+    assert r.status_code == 403 and "Only the employee" in r.json()["detail"]
+    assert client.post(f"/api/goals/{g['id']}/reject", json={"reason": "No longer needed"}).status_code == 409   # an agreed goal is not rejected either
+
+
+def test_manager_rejects_a_proposed_goal_and_only_the_employee_deletes_it(client):
+    from .conftest import make_room
+    make_room(client, by=30)
+    login(client, "employee.demo")
+    gid = client.post("/api/goals", json={"title": "Rebuild the whole connector layer", "category": "Organization Goals", "weight": 10}).json()["id"]
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    waiting = emp["goals_to_agree"]
+    assert client.post(f"/api/goals/{gid}/reject", json={"reason": "no"}).status_code == 422                 # a real reason is needed
+    rej = client.post(f"/api/goals/{gid}/reject", json={"reason": "Too big for one quarter"})
+    assert rej.status_code == 200 and rej.json()["status"] == "rejected" and rej.json()["manager_reason"] == "Too big for one quarter"
+    assert client.post(f"/api/goals/{gid}/reject", json={"reason": "Again"}).status_code == 409
+    assert client.post(f"/api/goals/{gid}/agree").status_code == 409                                         # a rejected goal cannot be agreed
+    assert client.put(f"/api/goals/{gid}/weightage", json={"weight": 5, "reason": "Smaller"}).status_code == 409
+    after = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
+    assert after["goals_to_agree"] == waiting - 1                                                           # no longer waiting for the manager
+    assert client.delete(f"/api/goals/{gid}").status_code in (403, 404)                                     # the manager cannot delete it
+
+    login(client, "employee.demo")
+    mine = next(g for g in client.get("/api/goals").json() if g["id"] == gid)
+    assert mine["status"] == "rejected" and mine["manager_reason"]
+    assert any("rejected" in r["text"] for r in client.get("/api/coach").json()["reminders"])
+    assert client.post("/api/goals", json={"title": "Another goal to use the room", "category": "Organization Goals", "weight": 10}).status_code == 200  # rejected weight is free again
+    assert client.delete(f"/api/goals/{gid}").json() == {"removed": gid}                                    # only the employee deletes it
+    assert gid not in [g["id"] for g in client.get("/api/goals").json()]
+
+
 def test_a_goal_in_a_submitted_appraisal_cannot_be_deleted(client):
     from app.db import session
-    from app.models import AppraisalClaim, Goal
+    from app.models import AppraisalClaim, Goal, User
     with session() as db:
         claim = db.query(AppraisalClaim).first()
-        owner = db.get(Goal, claim.goal_id).owner_id
         gid = claim.goal_id
-        from app.models import User
-        name = db.get(User, owner).username
-    login(client, "manager.demo")
-    assert client.post(f"/api/goals/{gid}/delete-request", json={"reason": "Cleaning up old goals"}).status_code == 200
+        name = db.get(User, db.get(Goal, claim.goal_id).owner_id).username
     login(client, name)
+    assert client.post(f"/api/goals/{gid}/delete-request", json={"reason": "Cleaning up old goals"}).status_code == 200
+    login(client, "manager.demo")
     r = client.post(f"/api/goals/{gid}/delete-decision", json={"approve": True})
     assert r.status_code == 409 and "submitted self-appraisal" in r.json()["detail"]
