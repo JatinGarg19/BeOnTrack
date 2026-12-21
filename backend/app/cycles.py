@@ -46,6 +46,16 @@ def require_open_id(db: Session, cycle_id: int) -> None:
     require_open(db.get(ReviewCycle, cycle_id))
 
 
+def goal_cycle_ids(db: Session, cycle: ReviewCycle) -> list[int]:
+    """The cycles whose goals, Jira links and evidence this cycle shows. A quarter shows its own; a year rolls up the quarters inside it
+    (goals are set per quarter, so the yearly view would otherwise be empty). Appraisals and reviews stay per cycle."""
+    if cycle.cycle_type != ANNUAL:
+        return [cycle.id]
+    inside = db.scalars(select(ReviewCycle.id).where(ReviewCycle.cycle_type == QUARTERLY, ReviewCycle.start_date >= cycle.start_date,
+                                                    ReviewCycle.end_date <= cycle.end_date)).all()
+    return [cycle.id, *inside]
+
+
 def default_cycle(db: Session) -> ReviewCycle:
     """The open quarterly cycle: what everyone sees until HR chooses another."""
     today = settings().today

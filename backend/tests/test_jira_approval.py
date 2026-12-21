@@ -1,10 +1,10 @@
-"""Manager approval of linked Jira issues: approve (keep or re-rate the weightage), ask for changes, and what the employee sees."""
-from .conftest import login
+"""Manager approval of linked Jira issues: approve or ask for changes, and what the employee sees."""
+from .conftest import login, make_room
 
 
-def _link(client, key="CONN-129", w=20):
+def _link(client, key="CONN-129"):
     gid = next(g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk"))
-    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": key, "contribution_role": "implementer", "weightage": w})
+    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": key, "contribution_role": "implementer"})
     assert r.status_code == 200, r.text
     return r.json()["link_id"]
 
@@ -21,19 +21,19 @@ def test_new_links_start_pending_and_the_manager_sees_them(client):
     data = client.get("/api/manager/jira-links").json()
     me = next(p for p in data["people"] if p["name"] == "Employee Demo")
     assert any(l["link_id"] == lid and l["approval_status"] == "pending" for l in me["links"])
-    assert data["pending"] >= 1 and me["limit"] == 80
+    assert data["pending"] >= 1 and all(l["score"] is not None and l["hours"] >= 0.5 for l in me["links"])
 
 
-def test_approve_with_a_new_weightage_reaches_the_employee(client):
+def test_approving_reaches_the_employee(client):
     login(client, "employee.demo")
-    lid = _link(client, w=20)
+    lid = _link(client)
     login(client, "manager.demo")
-    r = client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved", "weightage": 12})
+    r = client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved"})
     assert r.status_code == 200, r.text
-    assert r.json()["weightage"] == 12 and r.json()["employee_weightage"] == 20 and r.json()["approval_status"] == "approved"
+    assert r.json()["approval_status"] == "approved" and r.json()["score"] is not None and "weightage" not in r.json()
     login(client, "employee.demo")
     mine = _mine(client, "CONN-129")
-    assert (mine["approval_status"], mine["weightage"], mine["employee_weightage"]) == ("approved", 12, 20)
+    assert mine["approval_status"] == "approved"
     goal = next(g for g in client.get("/api/goals").json() if g["id"] == mine["linked_goal_id"])
     assert goal["linked_jira_approved"] >= 1
 
@@ -54,25 +54,23 @@ def test_request_changes_needs_a_comment_and_shows_on_the_employee_side(client):
 
 def test_employee_edit_sends_it_back_to_pending(client):
     login(client, "employee.demo")
-    lid = _link(client, w=20)
+    lid = _link(client)
     login(client, "manager.demo")
     client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved"})
     login(client, "employee.demo")
-    same = client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "implementer", "contribution_note": "note only", "weightage": 20})
+    same = client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "implementer", "contribution_note": "note only"})
     assert same.status_code == 200 and _mine(client, "CONN-129")["approval_status"] == "approved"  # a note-only edit keeps the approval
-    client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "owner", "weightage": 20})
+    client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "owner"})
     assert _mine(client, "CONN-129")["approval_status"] == "pending"
 
 
-def test_only_the_direct_manager_can_review_and_the_cap_holds(client):
+def test_only_the_direct_manager_can_review(client):
     login(client, "employee.demo")
-    lid = _link(client, w=20)
+    lid = _link(client)
     login(client, "priya.demo")  # a colleague
     assert client.get("/api/manager/jira-links").status_code == 403
     assert client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved"}).status_code in (403, 404)
     login(client, "manager.demo")
-    over = client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved", "weightage": 100})
-    assert over.status_code == 422 and "at most 80%" in over.json()["detail"] or "up to 80%" in over.json()["detail"]
     assert client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "maybe"}).status_code == 422
 
 
@@ -90,6 +88,7 @@ def test_review_reminder_points_at_the_submitted_appraisal(client):
 
 
 def test_manager_sees_who_proposed_goals(client):
+    make_room(client, by=30)
     login(client, "employee.demo")
     client.post("/api/goals", json={"title": "Reduce flaky tests in the connector suite", "category": "Company Goals", "weight": 5})
     login(client, "manager.demo")
@@ -108,27 +107,28 @@ def test_manager_modifies_a_goal_weightage_with_a_reason(client):
     emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     goal = client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"][0]
     url = f"/api/goals/{goal['id']}/weightage"
-    assert client.put(url, json={"weight": goal["weight"] + 5}).status_code == 422                       # a reason is required
-    assert client.put(url, json={"weight": goal["weight"] + 5, "reason": "ab"}).status_code == 422       # and a real one
+    assert client.put(url, json={"weight": goal["weight"] - 5}).status_code == 422                       # a reason is required
+    assert client.put(url, json={"weight": goal["weight"] - 5, "reason": "ab"}).status_code == 422       # and a real one
     assert client.put(url, json={"weight": goal["weight"], "reason": "No change at all"}).status_code == 409
     assert client.put(url, json={"weight": 101, "reason": "Too much"}).status_code == 422
-    ok = client.put(url, json={"weight": goal["weight"] + 5, "reason": "More customer escalations this quarter"})
-    assert ok.status_code == 200 and ok.json()["weight"] == goal["weight"] + 5
+    ok = client.put(url, json={"weight": goal["weight"] - 5, "reason": "More customer escalations this quarter"})
+    assert ok.status_code == 200 and ok.json()["weight"] == goal["weight"] - 5
     login(client, "employee.demo")
-    assert next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])["weight"] == goal["weight"] + 5  # shows on My goals
+    assert next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])["weight"] == goal["weight"] - 5  # shows on My goals
     assert client.put(url, json={"weight": 1, "reason": "I would rather have less"}).status_code == 403  # only the manager can
 
 
 def test_modify_on_a_proposed_goal_sends_it_back_and_the_employee_resubmits(client):
+    make_room(client, by=30)
     login(client, "employee.demo")
-    gid = client.post("/api/goals", json={"title": "Document the retry rules for support", "category": "Company Goals", "weight": 20}).json()["id"]
+    gid = client.post("/api/goals", json={"title": "Document the retry rules for support", "category": "Company Goals", "weight": 10}).json()["id"]
     login(client, "manager.demo")
     emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     before = emp["goals_to_agree"]
-    assert client.put(f"/api/goals/{gid}/weightage", json={"weight": 10}).status_code == 422                 # a reason is required
-    sent = client.put(f"/api/goals/{gid}/weightage", json={"weight": 10, "reason": "Smaller than the reliability goals"})
-    assert sent.status_code == 200 and sent.json()["awaiting"] == "employee" and sent.json()["weight"] == 20  # not changed yet
-    assert sent.json()["recommended_weight"] == 10 and sent.json()["manager_reason"]
+    assert client.put(f"/api/goals/{gid}/weightage", json={"weight": 5}).status_code == 422                 # a reason is required
+    sent = client.put(f"/api/goals/{gid}/weightage", json={"weight": 5, "reason": "Smaller than the reliability goals"})
+    assert sent.status_code == 200 and sent.json()["awaiting"] == "employee" and sent.json()["weight"] == 10  # not changed yet
+    assert sent.json()["recommended_weight"] == 5 and sent.json()["manager_reason"]
     assert client.post(f"/api/goals/{gid}/agree").status_code == 409                                        # Agree is off while it is with the employee
     after = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     assert after["goals_to_agree"] == before - 1 and after["goals_with_employee"] == 1
@@ -136,10 +136,10 @@ def test_modify_on_a_proposed_goal_sends_it_back_and_the_employee_resubmits(clie
 
     login(client, "employee.demo")
     mine = next(g for g in client.get("/api/goals").json() if g["id"] == gid)
-    assert mine["awaiting"] == "employee" and mine["recommended_weight"] == 10
+    assert mine["awaiting"] == "employee" and mine["recommended_weight"] == 5
     assert any("sent back" in r["text"] for r in client.get("/api/coach").json()["reminders"])
     back = client.post(f"/api/goals/{gid}/resubmit", json={})                                                # accept the recommendation
-    assert back.status_code == 200 and back.json()["weight"] == 10 and back.json()["awaiting"] == "manager"
+    assert back.status_code == 200 and back.json()["weight"] == 5 and back.json()["awaiting"] == "manager"
     assert client.post(f"/api/goals/{gid}/resubmit", json={}).status_code == 409                             # nothing left to resubmit
 
     login(client, "manager.demo")
@@ -151,15 +151,15 @@ def test_modify_on_an_agreed_goal_still_changes_it_directly(client):
     login(client, "manager.demo")
     emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     goal = next(g for g in client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"] if g["status"] == "active")
-    r = client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": goal["weight"] + 1, "reason": "Rebalancing the quarter"})
-    assert r.status_code == 200 and r.json()["weight"] == goal["weight"] + 1 and r.json()["awaiting"] == "manager"
+    r = client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": goal["weight"] - 1, "reason": "Rebalancing the quarter"})
+    assert r.status_code == 200 and r.json()["weight"] == goal["weight"] - 1 and r.json()["awaiting"] == "manager"
 
 
 def test_employee_sees_the_managers_change_until_they_acknowledge_it(client):
     login(client, "manager.demo")
     emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     goal = next(g for g in client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"] if g["status"] == "active")
-    new = goal["weight"] + 2
+    new = goal["weight"] - 2
     assert client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": new, "reason": "More escalations this quarter"}).status_code == 200
     login(client, "employee.demo")
     mine = next(g for g in client.get("/api/goals").json() if g["id"] == goal["id"])
@@ -171,3 +171,22 @@ def test_employee_sees_the_managers_change_until_they_acknowledge_it(client):
     assert not any("changed the weightage" in r["text"] for r in client.get("/api/coach").json()["reminders"])
     login(client, "manager.demo")  # only the owner can acknowledge
     assert client.post(f"/api/goals/{goal['id']}/change-seen").status_code in (403, 404)
+
+
+def test_total_goal_weightage_is_capped_at_80_for_everyone(client):
+    login(client, "employee.demo")
+    msg = lambda r: r.json()["detail"]
+    new = {"title": "Improve the release checklist", "category": "Company Goals", "weight": 5}
+    r = client.post("/api/goals", json=new)                                   # the seeded person already has 100 in total
+    assert r.status_code == 422 and "at most 80" in msg(r) and "already used" in msg(r)
+    make_room(client, by=30)                                                  # lowering is always allowed: 70 used, 10 left
+    login(client, "employee.demo")
+    assert client.post("/api/goals", json={**new, "weight": 11}).status_code == 422   # 70 + 11 > 80
+    gid = client.post("/api/goals", json={**new, "weight": 10}).json()["id"]          # 70 + 10 = 80 fits
+    login(client, "manager.demo")                                              # the manager cannot push it over either
+    over = client.put(f"/api/goals/{gid}/weightage", json={"weight": 11, "reason": "Bigger than planned"})
+    assert over.status_code == 422 and "at most 80" in msg(over)
+    assert client.put(f"/api/goals/{gid}/weightage", json={"weight": 6, "reason": "Smaller is fine"}).status_code == 200   # a proposed goal: sent back with the recommendation
+    login(client, "employee.demo")                                             # the employee's resubmission is checked as well
+    assert client.post(f"/api/goals/{gid}/resubmit", json={"weight": 11}).status_code == 422
+    assert client.post(f"/api/goals/{gid}/resubmit", json={"weight": 6}).status_code == 200

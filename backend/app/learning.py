@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, library, services
+from . import audit, cycles, library, services
 from .ai import guide
 from .ai.guards import check_input
 from .ai.provider import Provider
@@ -75,7 +75,7 @@ def _goal_query(g: Goal) -> str:
 
 def overview(db: Session, caller: Caller) -> dict:
     cycle = services.current_cycle(db, caller)  # learning follows the goals of the cycle the person is viewing
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     out = []
     for g in sorted(goals, key=lambda g: (g.category != "Own Goals", g.id)):  # learning goals first
         plan = db.scalar(select(LearningPlan).where(LearningPlan.goal_id == g.id, LearningPlan.owner_id == caller.id)

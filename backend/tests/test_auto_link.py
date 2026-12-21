@@ -28,7 +28,7 @@ def test_refresh_links_every_unflagged_issue(auto):
             assert not i["linked_goal_id"]
         elif i["linked_goal_id"]:
             if i["auto_linked"]:
-                assert i["linked_goal_id"] in open_ids and 1 <= i["weightage"] <= 10 and i["auto_reason"]
+                assert i["linked_goal_id"] in open_ids and i["auto_reason"] and i["score"] is not None
     assert sum(1 for i in issues if i["auto_linked"]) > 0
     again = _refresh(auto)
     assert {i["key"]: i["link_id"] for i in again} == {i["key"]: i["link_id"] for i in issues}  # nothing re-linked or duplicated
@@ -38,12 +38,12 @@ def test_edit_keeps_the_link_and_clears_the_auto_flag(auto):
     issue = next(i for i in _refresh(auto) if i["auto_linked"])
     goals = [g for g in auto.get("/api/goals").json() if g["id"] != issue["linked_goal_id"] and g["status"] in ("active", "at_risk")]
     r = auto.patch(f"/api/goal-jira-links/{issue['link_id']}", json={"goal_id": goals[0]["id"], "contribution_role": "owner",
-                                                                    "contribution_note": "mine", "weightage": 5})
+                                                                    "contribution_note": "mine"})
     assert r.status_code == 200, r.text
     after = next(i for i in _refresh(auto) if i["key"] == issue["key"])
-    assert (after["linked_goal_id"], after["contribution_role"], after["weightage"], after["auto_linked"]) == (goals[0]["id"], "owner", 5, False)
-    for bad in ({"weightage": 0}, {"weightage": 101}, {"contribution_role": "boss"}):
-        body = {"contribution_role": "owner", "weightage": 5, **bad}
+    assert (after["linked_goal_id"], after["contribution_role"], after["auto_linked"]) == (goals[0]["id"], "owner", False)
+    for bad in ({"contribution_role": "boss"},):
+        body = {"contribution_role": "owner", **bad}
         assert auto.patch(f"/api/goal-jira-links/{issue['link_id']}", json=body).status_code in (422,)
 
 
@@ -53,7 +53,7 @@ def test_removed_issue_is_not_linked_again(auto):
     after = next(i for i in _refresh(auto) if i["key"] == issue["key"])
     assert after["linked_goal_id"] is None
     # the employee can still link it by hand, which clears the memory
-    r = auto.post(f"/api/goals/{issue['linked_goal_id']}/jira-links", json={"issue_key": issue["key"], "contribution_role": "owner", "weightage": 5})
+    r = auto.post(f"/api/goals/{issue['linked_goal_id']}/jira-links", json={"issue_key": issue["key"], "contribution_role": "owner"})
     assert r.status_code == 200, r.text
 
 
@@ -84,55 +84,8 @@ def test_polling_does_not_call_the_model_again(auto, monkeypatch):
     assert len(calls) == first  # nothing new, so no further model calls
 
 
-def _pool(client):
-    return client.get("/api/jira/links").json()
-
-
 def _free_keys(client):
     return [i["key"] for i in _refresh(client) if not i["linked_goal_id"] and not i["flagged"]]
-
-
-def test_all_goals_share_one_80_percent_pool(client):
-    login(client, "employee.demo")
-    goals = [g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk")]
-    free = _free_keys(client)
-    used = _pool(client)["used"]
-    post = lambda gid, key, w: client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": key, "contribution_role": "owner", "weightage": w})
-    assert post(goals[0], free[0], 80 - used).status_code == 200
-    r = post(goals[1], free[1], 1)  # a DIFFERENT goal: the pool is shared
-    assert r.status_code == 422 and "All your goals together" in r.json()["detail"]
-    assert all(g["weightage_used"] == 80 and g["weightage_limit"] == 80 for g in client.get("/api/goals").json())
-    assert _pool(client)["used"] == 80
-
-
-def test_freeing_weightage_makes_room(client):
-    login(client, "employee.demo")
-    gid = next(g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk"))
-    free = _free_keys(client)
-    used = _pool(client)["used"]
-    a = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": free[0], "contribution_role": "owner", "weightage": 80 - used}).json()
-    body = lambda w: {"contribution_role": "owner", "weightage": w}
-    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": free[1], "contribution_role": "owner", "weightage": 5}).status_code == 422
-    assert client.patch(f"/api/goal-jira-links/{a['link_id']}", json=body(80 - used - 5)).status_code == 200  # lower an older one
-    assert client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": free[1], "contribution_role": "owner", "weightage": 5}).status_code == 200
-    assert client.patch(f"/api/goal-jira-links/{a['link_id']}", json=body(80 - used)).status_code == 422  # raising it again would go over
-
-
-def test_edit_does_not_count_its_own_share_twice(client):
-    login(client, "employee.demo")
-    gids = [g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk")]
-    free = _free_keys(client)
-    used = _pool(client)["used"]
-    a = client.post(f"/api/goals/{gids[0]}/jira-links", json={"issue_key": free[0], "contribution_role": "owner", "weightage": 80 - used}).json()
-    # moving a link to another goal keeps the same total
-    r = client.patch(f"/api/goal-jira-links/{a['link_id']}", json={"goal_id": gids[1], "contribution_role": "owner", "weightage": 80 - used})
-    assert r.status_code == 200, r.text
-
-
-def test_auto_link_never_goes_over_80(auto):
-    for _ in range(2):
-        _refresh(auto)
-    assert _pool(auto)["used"] <= 80
 
 
 def test_unlinked_issues_get_a_goal_type_from_the_skill_even_without_goals(auto):
@@ -167,3 +120,26 @@ def test_a_new_goal_links_the_waiting_issues_on_the_next_refresh(auto):
         db.commit()
     after = {i["key"]: i for i in _refresh(auto)}
     assert any(i["linked_goal_id"] and i["auto_linked"] for i in after.values())  # linked without any button press
+
+
+def test_effort_score_comes_from_logged_time_and_is_read_only(auto):
+    issues = [i for i in _refresh(auto) if i["linked_goal_id"]]
+    assert issues and all(i["hours"] >= 0.5 and 0 <= i["score"] <= 100 for i in issues)
+    top = max(issues, key=lambda i: i["hours"])
+    assert top["score"] == 100                                                            # the most time-consuming issue anchors the scale
+    assert all((i["score"] == 100) == (i["hours"] == top["hours"]) for i in issues)
+    assert "time_by_account" not in issues[0]                                              # other people's time never reaches the screen
+    # the time is what this person logged in Jira: CONN-129 has 6.5 hours (23400 s) logged by Employee Demo in the mock fixture
+    one = next((i for i in issues if i["key"] == "CONN-129"), None)
+    if one:
+        assert one["hours"] == 6.5
+
+
+def test_linking_needs_no_weightage_and_the_score_follows(client):
+    login(client, "employee.demo")
+    gid = next(g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk"))
+    r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": "CONN-129", "contribution_role": "implementer"})
+    assert r.status_code == 200, r.text  # no weightage in the request
+    row = next(i for i in _refresh(client) if i["key"] == "CONN-129")
+    assert row["linked_goal_id"] == gid and row["hours"] == 6.5 and row["score"] is not None
+    assert "weightage" not in row

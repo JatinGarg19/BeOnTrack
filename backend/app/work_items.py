@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, cycles
 from .ai import work_summary
 from .ai.guards import check_input
 from .ai.provider import ModelRefused, ModelUnavailable, Provider
@@ -23,7 +23,7 @@ def _rows(db: Session, caller: Caller):
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)
-                      .where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.status.not_in(NOT_AGREED))
+                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
                       .order_by(Goal.id, JiraIssueSnapshot.issue_key)).all()
     return cycle, rows
 
@@ -39,12 +39,14 @@ def _item_out(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:
             "summary": f.get("summary", ""), "issue_type": f.get("issue_type"), "status": f.get("status"), "resolved": f.get("resolved"),
             "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
             "description": link.work_summary, "source": link.work_summary_source, "flagged": bool(snap.flagged_reason),
-            "weightage": link.weightage, "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment}
+            "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment}
 
 
 def list_items(db: Session, caller: Caller) -> dict:
+    from .services import effort_scores
     cycle, rows = _rows(db, caller)
-    return {"locked": _locked(db, caller, cycle), "items": [_item_out(link, snap, goal) for link, snap, goal in rows]}
+    scores = effort_scores(db, caller.user, cycles.goal_cycle_ids(db, cycle))
+    return {"locked": _locked(db, caller, cycle), "items": [{**_item_out(link, snap, goal), **scores.get(link.id, {})} for link, snap, goal in rows]}
 
 
 def _model_input(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:

@@ -38,3 +38,13 @@ def login(client, username):
     assert r.status_code == 200, r.text
     client.headers["x-csrf-token"] = r.json()["csrf"]
     return client
+
+
+def make_room(client, by=30, employee="Employee Demo"):
+    """The seeded demo people have goals adding up to 100; the limit is 80. The manager lowers the biggest goal so a new one fits.
+    Leaves the manager signed in."""
+    login(client, "manager.demo")
+    emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == employee)
+    goal = max(client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"], key=lambda g: g["weight"])
+    r = client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": goal["weight"] - by, "reason": "Make room under the limit"})
+    assert r.status_code == 200, r.text

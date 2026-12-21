@@ -85,6 +85,27 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-09-12T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-09-11T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -175,6 +196,35 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-10-31T16:20:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-10-26T16:20:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-10-24T16:20:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -262,6 +312,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-11-11T11:05:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -330,6 +393,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-18T10:15:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-08T10:15:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -440,6 +524,35 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-04T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-06T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-03T15:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -527,6 +640,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-17T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -591,6 +717,35 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-16T14:30:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-12-13T14:30:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-07T14:30:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -704,6 +859,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-12T12:10:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       },
       "_commenters": [
@@ -775,6 +943,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-07T11:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-07T11:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       },
       "_commenters": [
@@ -865,6 +1054,35 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-11T08:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-12-08T08:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-12-11T08:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -972,6 +1190,35 @@
                 ]
               },
               "created": "2026-12-18T16:45:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-13T16:45:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-18T16:45:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-15T16:45:00.000+0000"
             }
           ],
           "total": 3
@@ -1085,6 +1332,27 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-23T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-01T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -1195,6 +1463,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-12-10T16:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -1279,6 +1560,27 @@
                 ]
               },
               "created": "2026-11-24T13:30:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-11-20T13:30:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-23T13:30:00.000+0000"
             }
           ],
           "total": 2
@@ -1392,6 +1694,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 57600,
+              "started": "2026-12-08T09:15:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -1486,6 +1801,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-14T09:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -1550,6 +1878,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-10-31T15:20:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-05T15:20:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -1617,6 +1966,19 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-11-23T10:40:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       },
       "_commenters": [
@@ -1681,6 +2043,19 @@
                 ]
               },
               "created": "2026-12-14T17:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-10T17:00:00.000+0000"
             }
           ],
           "total": 1
@@ -1794,6 +2169,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-11-22T12:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -1861,6 +2249,19 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-17T14:05:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -1922,6 +2323,19 @@
                 ]
               },
               "created": "2026-12-15T10:30:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-05T10:30:00.000+0000"
             }
           ],
           "total": 1
@@ -2049,6 +2463,35 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-kai",
+                "displayName": "Kai Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-19T17:40:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-17T17:40:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-16T17:40:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -2167,6 +2610,27 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-ravi",
+                "displayName": "Ravi Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-15T11:15:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-ravi",
+                "displayName": "Ravi Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-12T11:15:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -2262,6 +2726,51 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-30T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-11-25T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-01T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-11-27T15:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-11-28T15:00:00.000+0000"
+            }
+          ],
+          "total": 5
         }
       }
     },
@@ -2330,6 +2839,19 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-06T09:30:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -2394,6 +2916,35 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-12-07T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-12-06T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-01T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -2458,6 +3009,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-08T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-13T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -2522,6 +3094,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-06T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-12-04T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -2629,6 +3222,35 @@
                 ]
               },
               "created": "2026-11-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-11-19T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-11-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-11-10T10:00:00.000+0000"
             }
           ],
           "total": 3
@@ -2745,6 +3367,27 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-24T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-24T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -2806,6 +3449,19 @@
                 ]
               },
               "created": "2026-11-24T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-24T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -2896,6 +3552,35 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-06T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-01T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-11-29T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -2957,6 +3642,19 @@
                 ]
               },
               "created": "2026-11-29T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-11-19T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -3024,6 +3722,35 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-11T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-08T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -3111,6 +3838,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -3198,6 +3938,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-16T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -3262,6 +4015,35 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-13T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-08T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       },
       "_commenters": [
@@ -3353,6 +4135,27 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-09T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-06T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -3414,6 +4217,19 @@
                 ]
               },
               "created": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-13T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -3504,6 +4320,27 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-12-05T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-06T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -3565,6 +4402,19 @@
                 ]
               },
               "created": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-11T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -3655,6 +4505,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 57600,
+              "started": "2026-12-17T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -3716,6 +4579,19 @@
                 ]
               },
               "created": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-10T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -3783,6 +4659,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-16T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -3847,6 +4744,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-07T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-13T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -3957,6 +4875,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -4021,6 +4952,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-04T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-05T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -4082,6 +5034,19 @@
                 ]
               },
               "created": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 43200,
+              "started": "2026-12-17T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -4195,6 +5160,19 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-12T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -4302,6 +5280,35 @@
                 ]
               },
               "created": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-16T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-12-07T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-15T10:00:00.000+0000"
             }
           ],
           "total": 3
@@ -4415,6 +5422,27 @@
             }
           ],
           "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-06T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-12-12T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -4502,6 +5530,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -4566,6 +5607,27 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-11T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 1800,
+              "started": "2026-12-05T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
         }
       }
     },
@@ -4630,6 +5692,35 @@
             }
           ],
           "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-10T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 5400,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -4714,6 +5805,27 @@
                 ]
               },
               "created": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-10T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-17T10:00:00.000+0000"
             }
           ],
           "total": 2
@@ -4804,6 +5916,35 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-08T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-13T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
         }
       }
     },
@@ -4891,6 +6032,19 @@
             }
           ],
           "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-06T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
         }
       }
     },
@@ -4952,6 +6106,19 @@
                 ]
               },
               "created": "2026-12-13T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-09T10:00:00.000+0000"
             }
           ],
           "total": 1
@@ -5062,6 +6229,35 @@
                 ]
               },
               "created": "2026-12-15T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-11T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-06T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-10T10:00:00.000+0000"
             }
           ],
           "total": 3

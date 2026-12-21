@@ -133,14 +133,14 @@ class GoalJiraLink(Base):
     contribution_note: Mapped[str] = mapped_column(Text, default="")
     auto_linked: Mapped[bool] = mapped_column(Boolean, default=False)  # created by the app from the skill file, not picked by the employee
     auto_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-100: how much this issue counts toward the goal; required for new links
+    weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used: the read-only effort score replaced a per-issue weightage (column kept so older databases and backups still load)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     # Was the issue resolved when it was linked? If it was and Jira now shows it unresolved, it was reopened (see reopened.py).
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # The manager's decision on this link: pending | approved | changes_requested. On approval they may re-rate the weightage;
     # employee_weightage keeps what the employee proposed.
     approval_status: Mapped[str] = mapped_column(String(20), default="pending")
-    employee_weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    employee_weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used (see weightage above)
     manager_comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

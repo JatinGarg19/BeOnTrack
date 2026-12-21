@@ -45,34 +45,23 @@ def me(caller: Caller, db: Session | None = None) -> dict:
 
 # ---------------- goals and evidence ----------------
 
-MAX_LINK_WEIGHTAGE = 80  # the weightages of ALL Jira issues linked to an employee's goals this cycle add up to at most this many percent
+# The effort score shows which Jira issues took the most time and effort. It is read-only and has nothing to do with weightage:
+# hours = the time you logged on the issue in Jira (half an hour when you logged none), score = hours as a share of your biggest issue (0-100).
+BASELINE_SECONDS = 1800
 
 
-def _used_weightage(db: Session, owner_id: int, cycle_id: int, exclude_link_id: int | None = None) -> int:
-    q = (select(func.coalesce(func.sum(GoalJiraLink.weightage), 0)).join(Goal, Goal.id == GoalJiraLink.goal_id)
-         .where(Goal.owner_id == owner_id, Goal.cycle_id == cycle_id))
-    if exclude_link_id is not None:
-        q = q.where(GoalJiraLink.id != exclude_link_id)
-    return int(db.scalar(q) or 0)
+def _my_seconds(fields: dict | None, account: str | None) -> int:
+    secs = ((fields or {}).get("time_by_account") or {}).get(account or "", 0)
+    return secs if secs > 0 else BASELINE_SECONDS
 
 
-def _check_weightage_room(db: Session, owner_id: int, cycle_id: int, weightage: int, exclude_link_id: int | None = None) -> None:
-    used = _used_weightage(db, owner_id, cycle_id, exclude_link_id)
-    if used + weightage > MAX_LINK_WEIGHTAGE:
-        left = max(MAX_LINK_WEIGHTAGE - used, 0)
-        raise HTTPException(422, f"All your goals together can use up to {MAX_LINK_WEIGHTAGE}% of weightage across their Jira issues. "
-                                 f"{used}% is used, so {left}% is left. Lower the weightage of an older issue to free some up.")
-
-
-def list_my_links(db: Session, caller: Caller) -> dict:
-    """Every Jira link on the caller's goals this cycle, so weightage can be lowered on any of them."""
-    cycle = current_cycle(db, caller)
-    rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                      .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id)
-                      .order_by(GoalJiraLink.id)).all()
-    return {"limit": MAX_LINK_WEIGHTAGE, "used": _used_weightage(db, caller.id, cycle.id),
-            "links": [{"link_id": l.id, "key": sn.issue_key, "summary": (sn.fields or {}).get("summary", ""), "goal_id": g.id, "goal_type": g.category,
-                       "contribution_role": l.contribution_role, "contribution_note": l.contribution_note, "weightage": l.weightage} for l, sn, g in rows]}
+def effort_scores(db: Session, owner: User, cycle_ids: list[int]) -> dict[int, dict]:
+    """{link id: {"hours", "score"}} for every Jira link on the owner's goals in these cycles."""
+    rows = db.execute(select(GoalJiraLink.id, JiraIssueSnapshot.fields).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
+                      .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id == owner.id, Goal.cycle_id.in_(cycle_ids))).all()
+    secs = {lid: _my_seconds(f, owner.jira_account_id) for lid, f in rows}
+    top = max(secs.values(), default=0)
+    return {lid: {"hours": round(s / 3600, 1), "score": round(100 * s / top) if top else 0} for lid, s in secs.items()}
 
 
 def _goal_out(db: Session, goal: Goal) -> dict:
@@ -84,8 +73,7 @@ def _goal_out(db: Session, goal: Goal) -> dict:
     coverage = "gap" if (jira == 0 or goal.status == "at_risk") else "covered"  # evidence coverage, never a score
     return {"id": goal.id, "title": goal.title, "category": goal.category, "weight": goal.weight, "status": goal.status,
             "success_criteria": goal.success_criteria, "linked_jira": jira, "linked_jira_done": done, "linked_jira_approved": approved,
-            "coverage": coverage, "metric": metric_out(goal),
-            "weightage_used": _used_weightage(db, goal.owner_id, goal.cycle_id), "weightage_limit": MAX_LINK_WEIGHTAGE,
+            "coverage": coverage, "metric": metric_out(goal), "weightage_limit": MAX_TOTAL_WEIGHTAGE,
             "awaiting": goal.awaiting or "manager", "recommended_weight": goal.recommended_weight, "manager_reason": goal.manager_reason,
             "manager_change": ({"from": goal.modified_from, "to": goal.weight, "reason": goal.modified_reason, "at": goal.modified_at.isoformat()}
                                if goal.modified_at and not goal.modified_ack else None)}
@@ -93,7 +81,7 @@ def _goal_out(db: Session, goal: Goal) -> dict:
 
 def list_my_goals(db: Session, caller: Caller) -> list[dict]:
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     return [_goal_out(db, g) for g in goals]
 
 
@@ -101,6 +89,22 @@ def goal_types(db: Session) -> list[dict]:
     """Active goal types from the master table, in display order (falls back to the defaults if the table is empty)."""
     rows = db.scalars(select(GoalTypeRow).where(GoalTypeRow.is_active.is_(True)).order_by(GoalTypeRow.sort_order)).all()
     return [{"key": r.key, "label": r.label, "hint": r.hint} for r in rows] or GOAL_TYPES
+
+
+MAX_TOTAL_WEIGHTAGE = 80  # the weightages of all of a person's goals (every goal type together) in one cycle add up to at most this
+
+
+def _check_goal_weightage(db: Session, owner_id: int, cycle_id: int, new_weight: int, old_weight: int = 0, exclude_goal_id: int | None = None) -> None:
+    """Refuses a weightage that would take the person's total over 80. Lowering a weightage is always allowed, so goals set before this
+    limit existed can still be brought down step by step."""
+    q = select(func.coalesce(func.sum(Goal.weight), 0)).where(Goal.owner_id == owner_id, Goal.cycle_id == cycle_id, Goal.status != "closed")
+    if exclude_goal_id is not None:
+        q = q.where(Goal.id != exclude_goal_id)
+    others = int(db.scalar(q) or 0)
+    if new_weight > old_weight and others + new_weight > MAX_TOTAL_WEIGHTAGE:
+        room = max(MAX_TOTAL_WEIGHTAGE - others, 0)
+        raise HTTPException(422, f"The total weightage across all goal types can be at most {MAX_TOTAL_WEIGHTAGE}. {others} is already used, "
+                                 f"so at most {room} is left for this goal.")
 
 
 def create_goal(db: Session, caller: Caller, title: str, category: str, success_criteria: str, weight: int,
@@ -116,6 +120,7 @@ def create_goal(db: Session, caller: Caller, title: str, category: str, success_
         raise HTTPException(422, f"Goal type must be one of: {', '.join(labels)}")
     if not 0 <= weight <= 100:
         raise HTTPException(422, "Weight must be between 0 and 100")
+    _check_goal_weightage(db, caller.id, cycle.id, weight)
     criteria = check_input(success_criteria.strip()) if success_criteria and success_criteria.strip() else ""
     # Someone with no manager (the top of the organisation) has nobody to agree a goal, so it counts as agreed at once.
     g = Goal(cycle_id=cycle.id, owner_id=caller.id, manager_id=caller.user.manager_id, title=title, category=category,
@@ -164,6 +169,7 @@ def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, rea
         raise HTTPException(422, str(e))
     if weight == goal.weight:
         raise HTTPException(409, "That is already the weightage")
+    _check_goal_weightage(db, goal.owner_id, goal.cycle_id, weight, old_weight=goal.weight, exclude_goal_id=goal.id)
     if goal.status in NOT_AGREED:  # a proposed goal goes back to the employee with the recommendation; the weightage changes when they resubmit
         goal.awaiting, goal.recommended_weight, goal.manager_reason = "employee", weight, reason
         owner = db.get(User, goal.owner_id)
@@ -182,7 +188,7 @@ def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, rea
     db.commit()
     out = _goal_out(db, goal)
     out["weights_total"] = int(total)
-    out["note"] = None if total == 100 else f"The agreed goal weightages for {owner.name} now add up to {int(total)}, not 100."
+    out["note"] = None if total <= MAX_TOTAL_WEIGHTAGE else f"The agreed goal weightages for {owner.name} add up to {int(total)}, over the maximum of {MAX_TOTAL_WEIGHTAGE}."
     return out
 
 
@@ -203,6 +209,7 @@ def resubmit_goal(db: Session, caller: Caller, goal_id: int, weight: int | None)
     new = goal.recommended_weight if weight is None else weight
     if new is None or not 0 <= new <= 100:
         raise HTTPException(422, "Weightage must be between 0 and 100")
+    _check_goal_weightage(db, goal.owner_id, goal.cycle_id, new, old_weight=goal.weight, exclude_goal_id=goal.id)
     before, goal.weight = goal.weight, new
     goal.awaiting, goal.recommended_weight = "manager", None  # manager_reason stays, so the manager sees what this answers
     audit.record(db, caller.id, "goal.resubmit", "goal", goal.id, title=goal.title, before=before, after=new, reason=goal.manager_reason)
@@ -228,7 +235,7 @@ def agree_goal(db: Session, caller: Caller, goal_id: int) -> dict:
     db.commit()
     out = _goal_out(db, goal)
     out["weights_total"] = int(total)
-    out["note"] = None if total == 100 else f"The agreed goal weightages for {owner.name} now add up to {int(total)}, not 100."
+    out["note"] = None if total <= MAX_TOTAL_WEIGHTAGE else f"The agreed goal weightages for {owner.name} add up to {int(total)}, over the maximum of {MAX_TOTAL_WEIGHTAGE}."
     return out
 
 
@@ -236,12 +243,12 @@ def goal_evidence(db: Session, caller: Caller, goal_id: int) -> dict:
     goal = visible_goal(db, caller, goal_id)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .where(GoalJiraLink.goal_id == goal.id)).all()
+    scores = effort_scores(db, db.get(User, goal.owner_id), cycles.goal_cycle_ids(db, current_cycle(db, caller)))
     return {
         "goal": _goal_out(db, goal),
-        "jira": [{"link_id": l.id, "key": s.issue_key, **s.fields, "contribution_role": l.contribution_role,
-                  "contribution_note": l.contribution_note, "weightage": l.weightage, "approval_status": l.approval_status,
-                  "manager_comment": l.manager_comment, "employee_weightage": l.employee_weightage,
-                  "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
+        "jira": [{"link_id": l.id, "key": s.issue_key, **{k: v for k, v in s.fields.items() if k != "time_by_account"}, "contribution_role": l.contribution_role,
+                  "contribution_note": l.contribution_note, "approval_status": l.approval_status, "manager_comment": l.manager_comment,
+                  **scores.get(l.id, {}), "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
                  for l, s in rows],
     }
 
@@ -328,7 +335,7 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
             issues = adapter.search_candidates(caller.user.jira_account_id, cycle.start_date)
     except (JiraUnavailable, NotImplementedError) as e:
         return {"available": False, "reason": f"Jira is unavailable ({e}). You can still add non-Jira evidence.", "issues": [], "jql": jql}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     links = db.execute(select(JiraIssueSnapshot, GoalJiraLink).join(GoalJiraLink, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                        .where(GoalJiraLink.goal_id.in_([g.id for g in goals]))).all()
     linked = {s.issue_key: l for s, l in links}
@@ -347,19 +354,19 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
     if provider_factory is not None and settings().auto_link:
         _auto_link(db, caller, pairs, open_goals, linked, provider_factory)
     guesses = _guess_types(db, caller, pairs, linked, provider_factory) if provider_factory is not None and settings().auto_link else {}
+    scores = effort_scores(db, caller.user, cycles.goal_cycle_ids(db, cycle))  # after auto-linking, so new links have a score too
     out = []
     for issue, snap in pairs:
         how = involvement(issue, caller.user.jira_account_id)
         assigned = "assignee" in how
         link = linked.get(snap.issue_key)
-        out.append({"key": snap.issue_key, **snap.fields, "flagged": snap.flagged_reason, "assigned_to_me": assigned,
+        out.append({"key": snap.issue_key, **{k: v for k, v in snap.fields.items() if k != "time_by_account"}, "flagged": snap.flagged_reason, "assigned_to_me": assigned,
                     "involvement": how, "relation": _relation(issue, how),
                     "linked_goal_id": link.goal_id if link else None, "link_id": link.id if link else None,
                     "contribution_role": link.contribution_role if link else None,
                     "contribution_note": link.contribution_note if link else None,
-                    "weightage": link.weightage if link else None,
+                    **(scores.get(link.id, {}) if link else {"hours": None, "score": None}),
                     "approval_status": link.approval_status if link else None, "manager_comment": link.manager_comment if link else None,
-                    "employee_weightage": link.employee_weightage if link else None,
                     "suggested_type": (guesses.get(snap.issue_key) or {}).get("goal_type"), "suggested_reason": (guesses.get(snap.issue_key) or {}).get("reason"),
                     "auto_linked": bool(link.auto_linked) if link else False, "auto_reason": link.auto_reason if link else None,
                     "suggested_goal_id": None if (link or snap.flagged_reason) else suggest(snap.fields)})
@@ -371,9 +378,6 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
     audit.record(db, caller.id, "jira.refresh", "user", caller.id, count=len(out))
     db.commit()
     return {"available": True, "source": settings().jira_mode, "jql": jql, "default_jql": default_jql, "query_note": None if use_custom else QUERY_NOTE, "refreshed_at": clock.now().isoformat() + "Z", "issues": out}
-
-
-DEFAULT_WEIGHTAGE = 10  # automatic links start at 10%; the employee edits it
 
 
 def _default_role(how: list[str]) -> str:
@@ -394,7 +398,7 @@ def _auto_link(db: Session, caller: Caller, pairs: list, open_goals: list, linke
     if not open_goals:
         return
     skipped = set(db.scalars(select(JiraAutoLinkSkip.issue_key).where(JiraAutoLinkSkip.user_id == caller.id)).all())
-    # An issue is tried again when the skill file or the set of open goals changes. Not when weightage is freed: that room is the employee's to use.
+    # An issue is tried again when the skill file or the set of open goals changes.
     version = (goal_suggest.skill_version(), tuple(sorted(g.id for g in open_goals)))
     todo = [(issue, snap) for issue, snap in pairs if snap.issue_key not in linked and not snap.flagged_reason and snap.issue_key not in skipped
             and (caller.id, snap.issue_key, version) not in _AUTO_TRIED]
@@ -418,22 +422,17 @@ def _auto_link(db: Session, caller: Caller, pairs: list, open_goals: list, linke
             if top:
                 picks[f["key"]] = top[0]
     made = 0
-    used_total = _used_weightage(db, caller.id, open_goals[0].cycle_id)
     for issue, snap in todo:
         pick = picks.get(snap.issue_key)
         if not pick:
             continue
-        room = MAX_LINK_WEIGHTAGE - used_total
-        if room < 1:
-            continue  # the 80% is used up: the issue stays unlinked until the employee frees some weightage
         how = involvement(issue, caller.user.jira_account_id or "")
         link = GoalJiraLink(goal_id=pick["goal_id"], snapshot_id=snap.id, linked_by=caller.id, contribution_role=_default_role(how),
-                            contribution_note="", weightage=min(DEFAULT_WEIGHTAGE, room), employee_weightage=min(DEFAULT_WEIGHTAGE, room), approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")),
+                            contribution_note="", approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")),
                             auto_linked=True, auto_reason=f"{pick['reason']} ({pick['confidence']} confidence, {'AI' if source == 'ai' else 'keyword rules'})"[:300])
         db.add(link)
         db.flush()
         linked[snap.issue_key] = link
-        used_total += link.weightage
         made += 1
     audit.record(db, caller.id, "goal.auto_link", "user", caller.id, source=source, provider=provider_name, issues=len(todo), linked=made)
 
@@ -469,28 +468,25 @@ def _guess_types(db: Session, caller: Caller, pairs: list, linked: dict, provide
     return {snap.issue_key: g for _, snap in unlinked if (g := _TYPE_GUESS.get((caller.id, snap.issue_key, version)))}
 
 
-def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str, note: str, weightage: int) -> dict:
-    """The goal owner edits a link: move it to another goal, change the role, the note or the weightage."""
+def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str, note: str) -> dict:
+    """The goal owner edits a link: move it to another goal, change the role or the note."""
     link = db.get(GoalJiraLink, link_id)
     if not link:
         raise HTTPException(404, "Not found")
     goal = own_goal(db, caller, link.goal_id)
     if role not in ROLES:
         raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
-    if not 1 <= weightage <= 100:
-        raise HTTPException(422, "weightage must be between 1 and 100")
     target = goal
     if goal_id is not None and goal_id != link.goal_id:
         target = own_goal(db, caller, goal_id)
         if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == target.id, GoalJiraLink.snapshot_id == link.snapshot_id)):
             raise HTTPException(409, "This issue is already linked to that goal")
-    _check_weightage_room(db, target.owner_id, target.cycle_id, weightage, exclude_link_id=link.id)
-    before = (link.goal_id, link.contribution_role, link.weightage)
-    link.goal_id, link.contribution_role, link.contribution_note, link.weightage = target.id, role, (note or "")[:2000], weightage
+    before = (link.goal_id, link.contribution_role)
+    link.goal_id, link.contribution_role, link.contribution_note = target.id, role, (note or "")[:2000]
     link.auto_linked = False  # the employee has reviewed it
-    if (link.goal_id, link.contribution_role, link.weightage) != before:  # goal, role or weightage changed: the manager looks again
-        link.approval_status, link.employee_weightage, link.manager_comment, link.approved_by, link.approved_at = "pending", weightage, None, None, None
-    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1], from_weightage=before[2])
+    if (link.goal_id, link.contribution_role) != before:  # goal or role changed: the manager looks again
+        link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "pending", None, None, None
+    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1])
     db.commit()
     return {"link_id": link.id, "goal_id": link.goal_id}
 
@@ -498,7 +494,7 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
 def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider_factory) -> dict:
     """AI suggestions for which of the caller's goals (and goal type) an issue fits. A hint only: nothing is linked."""
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     if not goals:
         raise HTTPException(409, "You have no goals yet. Add a goal first.")
     try:
@@ -528,13 +524,11 @@ def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider
                             for p in picks]}
 
 
-def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str, note: str, weightage: int) -> dict:
+def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str, note: str) -> dict:
     goal = own_goal(db, caller, goal_id)
     cycles.require_open_id(db, goal.cycle_id)
     if role not in ROLES:
         raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
-    if not 1 <= weightage <= 100:
-        raise HTTPException(422, "weightage must be between 1 and 100")
     try:
         issue = get_adapter().get_issue(issue_key, caller.user.jira_account_id or "")
     except (JiraUnavailable, NotImplementedError):
@@ -546,10 +540,8 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
         raise HTTPException(409, snap.flagged_reason)
     if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id, GoalJiraLink.snapshot_id == snap.id)):
         raise HTTPException(409, "This issue is already linked to this goal")
-    _check_weightage_room(db, goal.owner_id, goal.cycle_id, weightage)
     link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role,
-                        contribution_note=(note or "")[:2000], weightage=weightage, employee_weightage=weightage,
-                        approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")))
+                        contribution_note=(note or "")[:2000], approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")))
     db.add(link)
     db.flush()
     for skip in db.scalars(select(JiraAutoLinkSkip).where(JiraAutoLinkSkip.user_id == caller.id, JiraAutoLinkSkip.issue_key == issue_key)):
@@ -643,7 +635,7 @@ def _undescribed_links(db: Session, caller: Caller, cycle: ReviewCycle) -> int:
     """Jira issues linked to the caller's agreed goals that have no 1-2 line description yet (flagged issues are left out)."""
     return db.scalar(select(func.count()).select_from(GoalJiraLink)
                      .join(Goal, GoalJiraLink.goal_id == Goal.id).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                     .where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.status.not_in(NOT_AGREED),
+                     .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
                             GoalJiraLink.work_summary.is_(None), JiraIssueSnapshot.flagged_reason.is_(None))) or 0
 
 
@@ -662,7 +654,7 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
         """Whole days between a record and today; records and today share the demo-aware clock (clock.py)."""
         return None if dt is None else (today - dt.date()).days
 
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id,
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
                                           Goal.status.not_in(NOT_AGREED)).order_by(Goal.id)).all()  # drafts are not followed up yet
 
     # Evidence per goal, with dates.
@@ -740,18 +732,18 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
             reminders.append({"kind": "stale", "text": f"{name(g)} has no Jira work linked yet.", "action": {"tab": "jira", "label": "Link Jira work"}})
         elif (g["days_since_evidence"] or 0) >= 14:
             reminders.append({"kind": "stale", "text": f"{name(g)}: nothing new for {g['days_since_evidence']} days.", "action": {"tab": "jira", "label": "Link Jira work"}})
-    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.status.in_(NOT_AGREED),
+    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
                                                                       Goal.awaiting == "employee")) or 0
     if returned:
         reminders.append({"kind": "manager", "text": f"Your manager sent back {returned} proposed goal{'s' if returned > 1 else ''} with a recommended weightage. Review and resubmit.",
                           "action": {"tab": "goals", "label": "Review"}})
-    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.modified_at.is_not(None),
+    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.modified_at.is_not(None),
                                                                      Goal.modified_ack.is_(False))) or 0
     if changed:
         reminders.append({"kind": "manager", "text": f"Your manager changed the weightage of {changed} of your goal{'s' if changed > 1 else ''}.",
                           "action": {"tab": "goals", "label": "See what changed"}})
     changes = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
-                        .where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, GoalJiraLink.approval_status == "changes_requested")) or 0
+                        .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), GoalJiraLink.approval_status == "changes_requested")) or 0
     if changes:
         reminders.append({"kind": "manager", "text": f"Your manager asked for changes on {changes} linked Jira issue{'s' if changes > 1 else ''}.",
                           "action": {"tab": "jira", "label": "Review"}})
@@ -885,9 +877,9 @@ def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
         else:
             stage = {"draft": "in_review", "clarification_requested": "clarification_requested",
                      "submitted": "acknowledged" if review.acknowledged_at else "reviewed"}[review.status]
-        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id == cycle.id, Goal.status.in_(NOT_AGREED),
+        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
                                                                                        func.coalesce(Goal.awaiting, "manager") != "employee")) or 0
-        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id == cycle.id, Goal.status.in_(NOT_AGREED),
+        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
                                                                                Goal.awaiting == "employee")) or 0
         out.append({"user_id": u.id, "name": u.name, "stage": stage, "appraisal_id": ap.id if ap and ap.status == "submitted" else None,
                     "goals_to_agree": to_agree, "goals_with_employee": with_employee})  # goals the person proposed that wait for the manager
@@ -1003,7 +995,7 @@ def hr_org(db: Session, caller: Caller) -> dict:
     cycle = current_cycle(db, caller)
     users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id)).all()
     names = dict(db.execute(select(Department.id, Department.name)).all())
-    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id == cycle.id, Goal.status.not_in(NOT_AGREED))
+    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
                             .group_by(Goal.owner_id)).all())  # agreed goals only
     aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
     reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
@@ -1169,7 +1161,7 @@ def hr_record(db: Session, caller: Caller, person_id: int, reason: str) -> dict:
                            "start_date": u.start_date.isoformat() if u.start_date else None},
                 "cycle": cycle.code, "reason": reason, "profile_only": True, "goals": [], "appraisal": None, "review": None,
                 "note": "Leadership team: HR sees the profile only. Goals, evidence, appraisals and ratings are not shown. This view is logged."}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id == cycle.id).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
     out_goals = []
     for g in goals:
         ev = goal_evidence(db, caller, g.id)
@@ -1228,7 +1220,7 @@ def exec_overview(db: Session, caller: Caller) -> dict:
     cycle = current_cycle(db, caller)
     workflow = hr_dashboard_counts(db, cycle)
     active = select(User.id).where(User.is_active.is_(True))
-    goals = db.scalars(select(Goal).where(Goal.cycle_id == cycle.id, Goal.owner_id.in_(active),
+    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.owner_id.in_(active),
                                           Goal.status.not_in(NOT_AGREED))).all()  # agreed goals only
     evidenced = set(db.scalars(select(GoalJiraLink.goal_id)).all())
     dept_of = dict(db.execute(select(User.id, User.department_id)).all())
