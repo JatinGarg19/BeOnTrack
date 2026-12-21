@@ -16,7 +16,7 @@ def test_learning_overview_lists_own_goals_and_library(client):
     assert {x["slug"] for x in d["library"]} >= {"automation-scripts-python", "rules-engine-concepts", "jira-jql-basics"}
     own_ids = {g["id"] for g in client.get("/api/goals").json()}
     assert {g["goal_id"] for g in d["goals"]} == own_ids
-    assert d["goals"][0]["category"] == "Own Goals"  # learning goals first
+    assert d["goals"][0]["category"] == "Personal Goals"  # learning goals first
 
 
 def test_plan_cites_library_or_is_labelled_general(client, monkeypatch):
@@ -35,7 +35,7 @@ def test_plan_cites_library_or_is_labelled_general(client, monkeypatch):
     monkeypatch.setattr(api, "get_provider", lambda: Mixed())
     make_room(client, by=30)
     login(client, "employee.demo")
-    gid = client.post("/api/goals", json={"title": "Learn to write automation scripts in Python", "category": "Own Goals", "weight": 5}).json()["id"]
+    gid = client.post("/api/goals", json={"title": "Learn to write automation scripts in Python", "category": "Personal Goals", "weight": 5}).json()["id"]
     p = client.post(f"/api/learning/goals/{gid}/plan").json()
     assert [s["basis"] for s in p["steps"]] == ["library", "general", "general"]
     assert p["steps"][0]["sources"][0]["doc"] == "automation-scripts-python"
@@ -46,7 +46,7 @@ def test_plan_and_quiz_are_owner_only(client):
     login(client, "employee.demo")
     make_room(client, by=30)
     login(client, "employee.demo")
-    gid = client.post("/api/goals", json={"title": "Learn how business rules engines handle rule conflicts", "category": "Own Goals", "weight": 5}).json()["id"]
+    gid = client.post("/api/goals", json={"title": "Learn how business rules engines handle rule conflicts", "category": "Personal Goals", "weight": 5}).json()["id"]
     plan = client.post(f"/api/learning/goals/{gid}/plan").json()
     assert plan["library_steps"] >= 2
     client.put(f"/api/learning/plans/{plan['id']}/steps/1", json={"done": True})

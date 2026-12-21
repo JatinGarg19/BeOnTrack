@@ -492,7 +492,7 @@ def test_manager_sets_target_and_sees_report_progress(client):
 def test_every_goal_type_is_partly_done_in_jira(client):
     login(client, "employee.demo")
     goals = client.get("/api/goals").json()
-    for label in ("Customer Success", "Company Goals", "Own Goals", "Future Goals"):
+    for label in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals"):
         mine = [g for g in goals if g["category"] == label]
         share = sum(g["linked_jira_done"] for g in mine) / sum(g["linked_jira"] for g in mine)
         assert 0.2 <= share <= 0.4, (label, share)
@@ -500,22 +500,22 @@ def test_every_goal_type_is_partly_done_in_jira(client):
 
 def test_goal_types_and_seeded_mapping(client):
     types = client.get("/api/goal-types").json()
-    assert [t["label"] for t in types] == ["Customer Success", "Company Goals", "Own Goals", "Future Goals"]
+    assert [t["label"] for t in types] == ["Customer Success", "Organization Goals", "Personal Goals", "Future Goals"]
     login(client, "employee.demo")
     goals = client.get("/api/goals").json()
     by_title = {g["title"]: g["category"] for g in goals}
     assert by_title["Improve connector reliability and reduce recurring integration issues"] == "Customer Success"
-    assert by_title["Share connector knowledge across the team"] == "Company Goals"
-    assert by_title["Complete the REST API security learning path"] == "Own Goals"
-    assert by_title["Reduce connector setup time with a configuration checklist"] == "Company Goals"
+    assert by_title["Share connector knowledge across the team"] == "Organization Goals"
+    assert by_title["Complete the REST API security learning path"] == "Personal Goals"
+    assert by_title["Reduce connector setup time with a configuration checklist"] == "Organization Goals"
     weights = {}
     for g in goals:
         weights[g["category"]] = weights.get(g["category"], 0) + g["weight"]
-    assert weights == {"Customer Success": 40, "Company Goals": 30, "Own Goals": 15, "Future Goals": 15}
+    assert weights == {"Customer Success": 40, "Organization Goals": 30, "Personal Goals": 15, "Future Goals": 15}
     assert all(g["status"] != "draft" for g in goals)
     login(client, "sam.demo")
     draft = next(g for g in client.get("/api/goals").json() if g["status"] == "draft")
-    assert draft["category"] == "Own Goals"
+    assert draft["category"] == "Personal Goals"
 
 
 def test_manager_is_also_an_employee(client):
@@ -525,12 +525,12 @@ def test_manager_is_also_an_employee(client):
     weights = {}
     for g in goals:
         weights[g["category"]] = weights.get(g["category"], 0) + g["weight"]
-    assert weights == {"Customer Success": 30, "Company Goals": 40, "Own Goals": 15, "Future Goals": 15}
+    assert weights == {"Customer Success": 30, "Organization Goals": 40, "Personal Goals": 15, "Future Goals": 15}
     assert all(g["metric"] and g["linked_jira"] >= 1 for g in goals)
     future = next(g for g in goals if g["category"] == "Future Goals")
     assert (future["linked_jira"], future["linked_jira_done"]) == (3, 1)                          # CONN-191 done; CONN-190, CONN-221 in progress
     # Every goal type is 20-40% done (dark in the Home donut), the rest in progress (light).
-    for label in ("Customer Success", "Company Goals", "Own Goals", "Future Goals"):
+    for label in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals"):
         mine = [g for g in goals if g["category"] == label]
         share = sum(g["linked_jira_done"] for g in mine) / sum(g["linked_jira"] for g in mine)
         assert 0.2 <= share <= 0.4, (label, share)
@@ -548,7 +548,7 @@ def test_manager_is_also_an_employee(client):
 
 def test_employee_proposes_goal_and_manager_agrees(client):
     login(client, "employee.demo")
-    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Company Goals", "weight": 10})
+    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Organization Goals", "weight": 10})
     assert over.status_code == 422 and "at most 80" in over.json()["detail"]   # the seeded person already has 100, so nothing more fits
     make_room(client, by=30)                                                   # the manager lowers a goal: 70 used, 10 left
     login(client, "employee.demo")
@@ -581,7 +581,7 @@ def test_owner_removes_draft_goal(client):
     assert client.delete(f"/api/goals/{g['id']}").json() == {"removed": g["id"]}
     assert g["id"] not in [x["id"] for x in client.get("/api/goals").json()]
     login(client, "priya.demo")
-    other = client.post("/api/goals", json={"title": "Write integrator FAQ", "category": "Company Goals", "weight": 0}).json()
+    other = client.post("/api/goals", json={"title": "Write integrator FAQ", "category": "Organization Goals", "weight": 0}).json()
     login(client, "employee.demo")
     assert client.delete(f"/api/goals/{other['id']}").status_code == 404     # someone else's goal
 

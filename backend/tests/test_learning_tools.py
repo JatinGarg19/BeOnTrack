@@ -3,7 +3,7 @@ from .conftest import login
 
 
 def _new_goal(client, title="Learn to write automation scripts in Python"):
-    return client.post("/api/goals", json={"title": title, "category": "Own Goals", "weight": 0}).json()["id"]
+    return client.post("/api/goals", json={"title": title, "category": "Personal Goals", "weight": 0}).json()["id"]
 
 
 def test_study_notes_are_cited_and_show_sources(client):

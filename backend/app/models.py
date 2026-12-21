@@ -86,6 +86,13 @@ class Goal(Base):
     delete_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     delete_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     delete_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the other side declined, shown to the asker
+    # The employee's change to an AGREED goal waits here until the manager approves it (a goal nobody has agreed yet is edited directly).
+    change_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    change_criteria: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    change_weight: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    change_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    change_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    change_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the manager declined, shown to the employee
     # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
     # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
     metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"
@@ -144,7 +151,7 @@ class GoalJiraLink(Base):
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # The manager's decision on this link: pending | approved | changes_requested. On approval they may re-rate the weightage;
     # employee_weightage keeps what the employee proposed.
-    approval_status: Mapped[str] = mapped_column(String(20), default="pending")
+    approval_status: Mapped[str] = mapped_column(String(20), default="not_sent")  # not_sent | pending | approved | changes_requested
     employee_weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used (see weightage above)
     manager_comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

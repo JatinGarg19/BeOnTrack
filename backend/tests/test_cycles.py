@@ -1,7 +1,7 @@
 """HR's quarterly / yearly cycle switch: Apply to self, Apply to all, and read-only past cycles (cycles.py)."""
 from .conftest import login, make_room
 
-NEW_GOAL = {"title": "Write the on-call handbook", "category": "Company Goals", "weight": 10}
+NEW_GOAL = {"title": "Write the on-call handbook", "category": "Organization Goals", "weight": 10}
 
 
 def _apply(client, code, scope):
