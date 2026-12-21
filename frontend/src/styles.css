@@ -739,6 +739,37 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
 .lg-met.yes { background: #e2f6ef; color: #12684b; } .lg-met.partly { background: #fff2d2; color: #875900; } .lg-met.no { background: #fde8e8; color: #9b1c1c; }
 .lg-weak { width: 100%; margin: 6px 0; } .lg-weak td, .lg-weak th { padding: 5px 6px; text-align: left; }
 
+/* HR cycle switch (Cycle dashboard) and the banner shown when the app is not on the open quarter */
+.cycleswitch .cs-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.cycleswitch .cs-actions { display: flex; gap: 8px; margin-left: auto; }
+.cycleswitch .note { margin: 10px 0 0; }
+.cyclebanner { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #e5effa; color: #17324d;
+  border: 1px solid #bcd3ec; border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; font-size: 13.5px; }
+.cyclebanner.closed { background: #fff8e6; border-color: #f1d48a; }
+.cyclebanner .linkbtn { padding: 0; white-space: nowrap; }
+
+/* Back to the previous screen (top of every page once you have moved between screens) */
+.backbtn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; margin: 0 0 8px;
+  color: #1f5c99; font-weight: 600; font-size: 13.5px; }
+.backbtn span { font-size: 16px; transition: transform .15s; }
+.backbtn:hover span { transform: translateX(-3px); }
+
+/* Collapsible side menu: a round toggle on the menu's edge; collapsed shows icons only and the app icon instead of the logo */
+aside { z-index: 5; }
+.sidetoggle { position: absolute; top: 52px; right: -12px; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: #fff;
+  color: var(--brand-navy); border: 1px solid #c9d4df; box-shadow: 0 2px 6px rgba(23, 50, 77, .18); font-size: 15px; line-height: 1; }
+.app.collapsed { grid-template-columns: 68px 1fr; }
+.collapsed aside { padding-left: 10px; padding-right: 10px; }
+.collapsed .logo-icon { margin: 2px auto 18px; }
+.collapsed .nav { justify-content: center; padding-left: 0; padding-right: 0; }
+.collapsed .nav .navtext { display: none; }
+.collapsed .nav.on::before { left: -10px; }
+.collapsed .navbadge { position: absolute; top: 1px; right: 3px; padding: 0 5px; font-size: 10px; }
+.collapsed .who { padding: 8px 4px; align-items: center; }
+.collapsed .who .grow, .collapsed .who .editbtn, .collapsed .who .demo, .collapsed .who .pendingchip { display: none; }
+.collapsed .who > button { font-size: 0; padding: 5px 10px; }
+.collapsed .who > button::before { content: "⏻"; font-size: 14px; }
+
 /* Phones (up to 760 px wide): the sidebar becomes a top bar with a sideways-scrolling menu; the profile card keeps edit and Sign out. */
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); overflow-x: clip; }  /* clip, not hidden: keeps the sticky top bar working */
@@ -761,6 +792,14 @@ button.rev { border-color: #e9a47f; color: #9a3d0c; }
   .statuslist { grid-template-columns: minmax(0, 1fr); }
   .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .goalbandhead .grow { order: 3; flex-basis: 100%; text-align: left; }  /* the "proposed goals" note gets its own line */
+  /* the menu is already a top bar on phones: no collapse toggle, and a collapsed choice from a wider screen is ignored */
+  .sidetoggle { display: none; }
+  .app.collapsed { grid-template-columns: minmax(0, 1fr); }
+  .collapsed .nav .navtext { display: inline; }
+  .collapsed .nav { padding: 7px 10px; }
+  .collapsed .who > button { font-size: inherit; }
+  .collapsed .who > button::before { content: none; }
+  .collapsed .who .editbtn { display: inline-flex; }
 }
 .jqledit { flex: 1 1 420px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; border: 1px solid #dde4ec; min-height: 44px; }
 .linkback { position: fixed; inset: 0; z-index: 30; background: rgba(6, 23, 58, .45); display: flex; align-items: center; justify-content: center; padding: 16px; animation: fadein .15s; }

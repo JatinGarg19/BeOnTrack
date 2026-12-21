@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
-import { api, ApiError, type Cycle, type Goal, type JiraResult, type Me, type ProfileReq, type Reviewee } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { api, ApiError, type Cycle, type CycleOptions, type Goal, type JiraResult, type Me, type ProfileReq, type Reviewee } from "./api";
 import { fmtValue, weightedProgress } from "./charts";
 import { ExecDashboard } from "./exec";
-import { HrDocuments, OrgChart } from "./hr";
+import { HrDocuments, Modal, OrgChart } from "./hr";
 import { LearningGuide } from "./learning";
 import { JiraApprovals } from "./approvals";
 import { ProfileCard, ProfileRequests } from "./profile";
 import { Reminders } from "./reminders";
 import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
-import { Logo, PageHead, label, useLoad } from "./ui";
+import { Logo, PageHead, label, stamp, useLoad } from "./ui";
 
 // Every role is also an employee with its own goals, evidence and appraisal; `extra` is what the role adds.
 const DEMO_USERS = [
@@ -224,15 +225,103 @@ function ManagerReview({ focusAppraisal }: { focusAppraisal?: number }) {
   );
 }
 
-function HRDashboard() {
-  const d = useLoad<{ cycle: string; window_close: string; totals: Record<string, number>; teams: { team: string; people: number; hidden: boolean; submitted?: number; reviewed?: number; acknowledged?: number }[]; note: string }>("/hr/cycle-dashboard");
+const SOURCE_TEXT = { self: "your own choice", everyone: "chosen by HR for everyone", default: "the open quarter" };
+
+/**
+ * HR's cycle switch: Quarterly (this year's quarters) or Yearly (this year and the two before).
+ * Apply to self changes only this HR person's view; Apply to all asks for confirmation, then switches every login.
+ */
+function CycleSwitch({ onApplied }: { onApplied: () => void }) {
+  const o = useLoad<CycleOptions>("/hr/cycle-options");
+  const [kind, setKind] = useState<"QUARTERLY" | "ANNUAL" | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (o.error) return <section className="card"><p className="error">{o.error}</p></section>;
+  if (!o.data) return null;
+  const cur = o.data.current;
+  const k = kind ?? cur.type;
+  const list = k === "QUARTERLY" ? o.data.quarterly : o.data.yearly;
+  const code = list.some((x) => x.code === picked) ? picked! : (list.find((x) => x.code === cur.code) ?? list.find((x) => x.is_open) ?? list[0])?.code;
+  const chosen = list.find((x) => x.code === code);
+  const everyoneLabel = cur.everyone?.label ?? cur.default_code.replace("-", " ");
+  const apply = async (scope: "self" | "all") => {
+    if (!chosen) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/hr/cycle/apply", { code: chosen.code, scope });
+      setConfirm(false);
+      onApplied();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <section className="card cycleswitch">
+      <h2>Appraisal cycle <small>Choose the cycle the app shows</small></h2>
+      <div className="cs-row">
+        <div className="seg" role="group" aria-label="Cycle type">
+          <button className={k === "QUARTERLY" ? "on" : ""} onClick={() => { setKind("QUARTERLY"); setPicked(null); }}>Quarterly</button>
+          <button className={k === "ANNUAL" ? "on" : ""} onClick={() => { setKind("ANNUAL"); setPicked(null); }}>Yearly</button>
+        </div>
+        <div className="seg" role="group" aria-label={k === "QUARTERLY" ? "Quarter" : "Year"}>
+          {list.map((x) => (
+            <button key={x.code} className={x.code === code ? "on" : ""} onClick={() => setPicked(x.code)}
+              title={`${x.start} to ${x.end} · ${x.is_open ? "open" : "closed"}`}>{x.label}</button>
+          ))}
+        </div>
+        <div className="cs-actions">
+          <button disabled={busy || !chosen || (chosen.code === cur.code)} onClick={() => apply("self")}>Apply to self</button>
+          <button className="primary" disabled={busy || !chosen} onClick={() => setConfirm(true)}>Apply to all</button>
+        </div>
+      </div>
+      {chosen && !chosen.is_open && <p className="note">{chosen.label} is closed: it can be viewed, but goals, evidence and self-appraisals can no longer be changed.</p>}
+      <p className="note">
+        You see <b>{cur.label}</b> ({SOURCE_TEXT[cur.source]}{cur.source !== "default" && cur.set_at ? `, ${stamp(cur.set_at)}` : ""}).
+        {" "}Everyone else sees <b>{everyoneLabel}</b>{cur.everyone ? ` (set by ${cur.everyone.set_by}, ${stamp(cur.everyone.set_at)})` : " (the open quarter)"}.
+      </p>
+      {error && !confirm && <p className="error">{error}</p>}
+      {/* Portal: the card's entrance animation leaves a transform, which would trap a fixed popup inside the card */}
+      {confirm && chosen && createPortal(
+        <Modal title={`Apply ${chosen.label} to everyone?`} onClose={() => setConfirm(false)}>
+          <p>Are you sure you want to make this change? Every login (employees, managers, HR and executives) will switch to <b>{chosen.label}</b>:
+            goals, Jira evidence, self-appraisals, team reviews, reminders and dashboards.</p>
+          {!chosen.is_open && <p className="warnbox">{chosen.label} is closed, so goals, evidence and self-appraisals become read-only for everyone until HR switches back to an open cycle.</p>}
+          <p className="muted small">Anyone who chose their own cycle with Apply to self is switched too. The change is logged.</p>
+          {error && <p className="error">{error}</p>}
+          <div className="row right">
+            <button onClick={() => setConfirm(false)}>Cancel</button>
+            <button className="primary" disabled={busy} onClick={() => apply("all")}>{busy ? "Applying…" : "Yes, apply to all"}</button>
+          </div>
+        </Modal>, document.body,
+      )}
+    </section>
+  );
+}
+
+/** Shown above every page when the app is not on the open quarter, so nobody mistakes a past cycle for the current one. */
+function CycleBanner({ cycle, isHr, go }: { cycle: Cycle; isHr: boolean; go: Nav }) {
+  if (cycle.source === "default" && cycle.is_open) return null;
+  const who = cycle.source === "self" ? "your own choice" : cycle.source === "everyone" ? `set for everyone by ${cycle.set_by ?? "HR"}` : "the open quarter";
+  return (
+    <div className={`cyclebanner ${cycle.is_open ? "" : "closed"}`} role="status">
+      <span>Showing <b>{cycle.label}</b> ({who}).{!cycle.is_open && " This cycle is closed: you can view it, but goals, evidence and self-appraisals can't be changed."}</span>
+      {isHr && <button className="linkbtn" onClick={() => go("hr")}>Change cycle</button>}
+    </div>
+  );
+}
+
+function HRDashboard({ onCycleChange }: { onCycleChange: () => void }) {
+  const d = useLoad<{ cycle: string; is_open: boolean; window_close: string; totals: Record<string, number>; teams: { team: string; people: number; hidden: boolean; submitted?: number; reviewed?: number; acknowledged?: number }[]; note: string }>("/hr/cycle-dashboard");
   if (d.error) return <p className="error">{d.error}</p>;
   if (!d.data) return null;
   const t = d.data.totals;
   const stages: [string, number][] = [["In cycle", t.people], ["Self-appraisals submitted", t.submitted], ["Manager reviews done", t.reviewed], ["Acknowledged", t.acknowledged]];
   return (
     <>
-      <PageHead title={`${d.data.cycle.replace("-", " ")} appraisal cycle`} sub={`Window closes ${d.data.window_close} · workflow counts only`} />
+      <PageHead title={`${d.data.cycle.replace("-", " ")} appraisal cycle`} sub={`Window ${d.data.is_open ? "closes" : "closed"} ${d.data.window_close} · workflow counts only`} />
+      <CycleSwitch onApplied={onCycleChange} />
       <section className="card">
         <div className="stages">
           {stages.map(([name, n]) => (
@@ -270,6 +359,31 @@ function useJira(): Jira {
 
 const ICONS: Record<string, string> = { approvals: "☑", learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
 
+/** The menu for a person's roles, in display order: [screen id, label]. */
+function tabsFor(caps: string[]): [string, string][] {
+  return [
+    ["home", "Home"], ["goals", "My goals"], ["jira", "Jira evidence"], ["appraisal", "Self-appraisal"],
+    ...(caps.includes("manager") ? [["review", "Team reviews"], ["approvals", "Jira approvals"]] as [string, string][] : []),
+    ["reminders", "Reminders"],  // the Learning guide is hidden for now (its code stays; add ["learn", "Learning guide"] here to bring it back)
+    ...(caps.includes("hr") ? [["hr", "Cycle dashboard"], ["org", "Organisation"], ["profiles", "Profile requests"], ["docs", "HR documents"]] as [string, string][] : []),
+    ...(caps.includes("executive") ? [["exec", "Company view"] as [string, string]] : []),
+    ...(caps.includes("hr") ? [["history", "History"] as [string, string]] : []),  // HR only, last in the menu
+  ];
+}
+
+/** The open screen is kept in the address (#learn, #hr, ...) so a reload stays on it. */
+const tabInAddress = () => decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
+
+/**
+ * Each screen change is a browser history entry, so the in-app Back button and the browser's own Back both return to the
+ * previous screen. The entry remembers how deep we are inside the app and which screen came before (for the button label).
+ */
+type NavEntry = { depth: number; from?: string };
+const navEntry = (): NavEntry => (window.history.state as NavEntry | null) ?? { depth: 0 };
+
+/** Each role's main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home. */
+const roleStart = (caps: string[]) => caps.includes("hr") ? "hr" : caps.includes("executive") ? "exec" : caps.includes("manager") ? "review" : "home";
+
 export default function App() {
   const me = useLoad<Me>("/users/me");
   // HR sees how many profile requests are waiting, as a badge in the sidebar.
@@ -279,38 +393,70 @@ export default function App() {
   const jira = useJira();
   // Managers see how many linked Jira issues wait for their approval, as a badge in the sidebar.
   const approvals = useLoad<{ pending: number }>(me.data?.capabilities.includes("manager") ? "/manager/jira-links" : null, [me.data?.id]);
-  const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; appraisal?: number; n: number }>({ tab: "home", n: 0 });
+  const [view, setView] = useState<{ tab: string; issue?: string; goal?: number; type?: string; appraisal?: number; n: number }>(
+    () => ({ tab: tabInAddress() || "home", n: 0 }));
   const [signedIn, setSignedIn] = useState(0);
+  // Collapsible side menu (icons only); the choice is remembered on this computer.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("bot.sidebar") === "collapsed");
+  const toggleMenu = () => setCollapsed((c) => { localStorage.setItem("bot.sidebar", c ? "open" : "collapsed"); return !c; });
+  const caps0 = useRef<string[] | null>(null);
+  caps0.current = me.data?.capabilities ?? null;
   useEffect(() => { me.reload(); cycle.reload(); }, [signedIn]);
-  // Each role starts on its main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home.
+  // After sign-in or a reload: stay on the screen named in the address if this person may open it. Otherwise each role starts
+  // on its main page: HR → Cycle dashboard, Executive → Company view, Manager → Team reviews, Employee → Home.
   // A person with several roles gets the first match in that order.
   useEffect(() => {
     const caps = me.data?.capabilities;
     if (!caps) return;
-    const tab = caps.includes("hr") ? "hr" : caps.includes("executive") ? "exec" : caps.includes("manager") ? "review" : "home";
+    const wanted = tabInAddress();
+    const tab = tabsFor(caps).some(([id]) => id === wanted) ? wanted : roleStart(caps);
     setView((v) => ({ tab, n: v.n + 1 }));
   }, [me.data?.id]);
+  // Keep the address in step with the open screen without adding a history entry (sign-in, start page, first load).
+  useEffect(() => {
+    if (me.data && (tabInAddress() !== view.tab || !window.history.state)) window.history.replaceState(navEntry(), "", `#${view.tab}`);
+  }, [view.tab, me.data?.id]);
+  // Back (the in-app button or the browser's): open the screen named in the address we went back to, if this person may.
+  useEffect(() => {
+    const onBack = () => {
+      const caps = caps0.current;
+      if (!caps) return;
+      const wanted = tabInAddress();
+      const tab = tabsFor(caps).some(([id]) => id === wanted) ? wanted : roleStart(caps);
+      setView((v) => ({ tab, n: v.n + 1 }));
+    };
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []);
   if (!me.data && !me.error) return <Splash />;
   if (!me.data) return <Login onSignedIn={() => setSignedIn((n) => n + 1)} />;
 
-  const go: Nav = (tab, opts) => setView((v) => ({ tab, ...opts, n: v.n + 1 }));
+  const go: Nav = (tab, opts) => {
+    if (tab !== view.tab) window.history.pushState({ depth: navEntry().depth + 1, from: view.tab } satisfies NavEntry, "", `#${tab}`);
+    setView((v) => ({ tab, ...opts, n: v.n + 1 }));
+  };
   const caps = me.data.capabilities;
-  const tabs: [string, string][] = [
-    ["home", "Home"], ["goals", "My goals"], ["jira", "Jira evidence"], ["appraisal", "Self-appraisal"],
-    ...(caps.includes("manager") ? [["review", "Team reviews"], ["approvals", "Jira approvals"]] as [string, string][] : []),
-    ["reminders", "Reminders"],  // the Learning guide is hidden for now (its code stays; add ["learn", "Learning guide"] here to bring it back)
-    ...(caps.includes("hr") ? [["hr", "Cycle dashboard"], ["org", "Organisation"], ["profiles", "Profile requests"], ["docs", "HR documents"]] as [string, string][] : []),
-    ...(caps.includes("executive") ? [["exec", "Company view"] as [string, string]] : []),
-    ...(caps.includes("hr") ? [["history", "History"] as [string, string]] : []),  // HR only, last in the menu
-  ];
-  const logout = async () => { await api.post("/auth/logout"); me.setData(null); me.reload(); setView({ tab: "home", n: 0 }); };
+  const tabs = tabsFor(caps);
+  // Only a screen this person may open is drawn (a reloaded address could name another role's screen for a moment).
+  const shown = tabs.some(([id]) => id === view.tab) ? view.tab : null;
+  const entry = navEntry();
+  const backTo = entry.depth > 0 ? tabs.find(([id]) => id === entry.from)?.[1] : undefined;
+  // After HR switches the cycle: reload it and redraw the page, so every figure comes from the new cycle.
+  const cycleChanged = () => { cycle.reload(); setView((v) => ({ ...v, n: v.n + 1 })); };
+  const logout = async () => {
+    await api.post("/auth/logout");
+    window.history.replaceState(null, "", window.location.pathname);  // the next person starts on their own main page
+    me.setData(null); me.reload(); setView({ tab: "home", n: 0 });
+  };
   return (
-    <div className="app">
+    <div className={collapsed ? "app collapsed" : "app"}>
       <aside>
-        <Logo />
+        <Logo variant={collapsed ? "icon" : "sidebar"} size={collapsed ? 40 : undefined} />
+        <button className="sidetoggle" onClick={toggleMenu} aria-expanded={!collapsed}
+          title={collapsed ? "Expand menu" : "Collapse menu"} aria-label={collapsed ? "Expand menu" : "Collapse menu"}>{collapsed ? "›" : "‹"}</button>
         <nav>
           {tabs.map(([id, name]) => (
-            <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)}><span className="ico">{ICONS[id]}</span>{name}
+            <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)} title={collapsed ? name : undefined}><span className="ico">{ICONS[id]}</span><span className="navtext">{name}</span>
               {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
               {id === "approvals" && approvals.data && approvals.data.pending > 0 && <span className="navbadge">{approvals.data.pending}</span>}
               {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
@@ -319,20 +465,26 @@ export default function App() {
         <ProfileCard me={me.data} onSignOut={logout} onClosed={() => me.reload()} />
       </aside>
       <main key={view.tab === "jira" ? "jira" : view.n}>
-        {view.tab === "home" && <EmployeeHome me={me.data} cycle={cycle.data} jira={jira} go={go} />}
-        {view.tab === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} />}
-        {view.tab === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
-        {view.tab === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
-        {view.tab === "learn" && <LearningGuide />}
-        {view.tab === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} go={go} />}
-        {view.tab === "history" && caps.includes("hr") && <History />}
-        {view.tab === "review" && <ManagerReview focusAppraisal={view.appraisal} />}
-        {view.tab === "approvals" && caps.includes("manager") && <JiraApprovals onChanged={() => approvals.reload()} />}
-        {view.tab === "hr" && <HRDashboard />}
-        {view.tab === "exec" && <ExecDashboard />}
-        {view.tab === "org" && <OrgChart />}
-        {view.tab === "docs" && <HrDocuments />}
-        {view.tab === "profiles" && <ProfileRequests onChange={() => waiting.reload()} />}
+        {entry.depth > 0 && (
+          <button className="backbtn" onClick={() => window.history.back()} title="Go back to the previous screen (Alt + ←)">
+            <span aria-hidden="true">←</span> Back{backTo ? ` to ${backTo}` : ""}
+          </button>
+        )}
+        {cycle.data && <CycleBanner cycle={cycle.data} isHr={caps.includes("hr")} go={go} />}
+        {shown === "home" && <EmployeeHome me={me.data} cycle={cycle.data} jira={jira} go={go} />}
+        {shown === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} />}
+        {shown === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
+        {shown === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
+        {shown === "learn" && <LearningGuide />}
+        {shown === "reminders" && <Reminders onUnread={(n) => unread.setData({ unread: n })} go={go} />}
+        {shown === "history" && caps.includes("hr") && <History />}
+        {shown === "review" && <ManagerReview focusAppraisal={view.appraisal} />}
+        {shown === "approvals" && caps.includes("manager") && <JiraApprovals onChanged={() => approvals.reload()} />}
+        {shown === "hr" && <HRDashboard onCycleChange={cycleChanged} />}
+        {shown === "exec" && <ExecDashboard />}
+        {shown === "org" && <OrgChart />}
+        {shown === "docs" && <HrDocuments />}
+        {shown === "profiles" && <ProfileRequests onChange={() => waiting.reload()} />}
       </main>
     </div>
   );

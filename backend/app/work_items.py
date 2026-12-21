@@ -19,7 +19,7 @@ from .security import Caller
 
 def _rows(db: Session, caller: Caller):
     from .services import current_cycle
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)

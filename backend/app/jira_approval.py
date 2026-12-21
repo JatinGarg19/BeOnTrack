@@ -34,7 +34,7 @@ def list_for_manager(db: Session, caller: Caller) -> dict:
     """Every linked Jira issue on the goals of the caller's direct reports this cycle, grouped by person."""
     if not caller.report_ids:
         raise HTTPException(403, "Managers only")
-    cycle = current_cycle(db)
+    cycle = current_cycle(db, caller)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal, User)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id).join(User, Goal.owner_id == User.id)

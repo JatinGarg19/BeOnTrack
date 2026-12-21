@@ -17,7 +17,7 @@ The demo company (68 people):
 import argparse
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .config import settings
 from .db import ensure_schema, Base, engine, session
@@ -93,6 +93,31 @@ DEPT_GOALS = {
 }
 
 STAGES = ["none", "draft", "submitted", "reviewed", "acknowledged"]
+
+
+# ---- Past cycles ----
+# The closed cycles HR can choose on the Cycle dashboard. They hold no goals or appraisals yet, so their figures are zero.
+PAST_CYCLES = [
+    ("Q1-2026", "QUARTERLY", date(2026, 1, 1), date(2026, 3, 31)),
+    ("Q2-2026", "QUARTERLY", date(2026, 4, 1), date(2026, 6, 30)),
+    ("Q3-2026", "QUARTERLY", date(2026, 7, 1), date(2026, 9, 30)),
+    ("FY-2025", "ANNUAL", date(2025, 1, 1), date(2025, 12, 31)),
+    ("FY-2024", "ANNUAL", date(2024, 1, 1), date(2024, 12, 31)),
+]
+
+
+def past_cycles() -> list[ReviewCycle]:
+    out = []
+    for code, kind, start, end in PAST_CYCLES:
+        window_open = end - timedelta(days=14) if kind == "QUARTERLY" else end + timedelta(days=4)
+        window_close = end + timedelta(days=9) if kind == "QUARTERLY" else end + timedelta(days=29)
+        out.append(ReviewCycle(code=code, cycle_type=kind, start_date=start, end_date=end, window_open=window_open, window_close=window_close,
+                               milestones=[{"label": "Goals agreed", "date": (start + timedelta(days=8)).isoformat()},
+                                           {"label": "Check-in", "date": (start + (end - start) / 2).isoformat()},
+                                           {"label": "Self-appraisal", "date": window_open.isoformat(), "end": window_close.isoformat()},
+                                           {"label": "Manager review", "date": (window_close + timedelta(days=14)).isoformat(), "by": True},
+                                           {"label": "Acknowledge", "date": (window_close + timedelta(days=21)).isoformat(), "by": True}]))
+    return out
 
 
 def seed(reset: bool = False) -> None:
@@ -183,6 +208,8 @@ def seed(reset: bool = False) -> None:
     fy = ReviewCycle(code="FY-2026", cycle_type="ANNUAL", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
                      window_open=date(2027, 1, 4), window_close=date(2027, 1, 29))
     db.add_all([q4, fy])
+    db.flush()
+    db.add_all(past_cycles())  # Q1-Q3 2026, FY 2025 and FY 2024 for HR's cycle switch; no goals or appraisals yet
     db.flush()
 
     def goal(owner, title, category, weight, status, criteria, metric=None, history=()):

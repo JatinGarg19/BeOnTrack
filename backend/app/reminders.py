@@ -99,10 +99,11 @@ def _check(db: Session, caller: Caller, recipient_id: int, topic: str) -> User:
 # ---------------- facts, from records the sender may see ----------------
 
 def facts(db: Session, caller: Caller, recipient: User, topic: str) -> list[str]:
-    cycle = services.current_cycle(db)
+    cycle = services.current_cycle(db, caller)
     today = settings().today
     days_left = (cycle.window_close - today).days
-    deadline = f"the appraisal window closes on {cycle.window_close.isoformat()} ({days_left} days left)"
+    deadline = (f"the appraisal window closes on {cycle.window_close.isoformat()} ({days_left} days left)" if days_left >= 0
+                else f"the {cycle.code.replace('-', ' ')} appraisal window closed on {cycle.window_close.isoformat()}")
     if caller.user.is_hr and recipient.id not in caller.report_ids and is_leadership(db, recipient.id):
         return [deadline]  # HR sees only the profile of the Leadership team
     out = []
@@ -116,7 +117,8 @@ def facts(db: Session, caller: Caller, recipient: User, topic: str) -> list[str]
                      and (g.metric_updated_at is None or (today - g.metric_updated_at.date()).days >= 14)]
             out.append(_n(len(stale), "measured goal", "measured goals") + " without an update in the last 14 days" if stale else "measured goals are up to date")
         if topic == "link_jira":
-            last = db.scalar(select(func.max(GoalJiraLink.created_at)).join(Goal, GoalJiraLink.goal_id == Goal.id).where(Goal.owner_id == recipient.id))
+            last = db.scalar(select(func.max(GoalJiraLink.created_at)).join(Goal, GoalJiraLink.goal_id == Goal.id)
+                             .where(Goal.owner_id == recipient.id, Goal.cycle_id == cycle.id))
             out.append("last Jira issue linked " + _n((today - last.date()).days, "day ago", "days ago") if last else "no Jira issues linked yet")
     if topic in ("start_appraisal", "submit_appraisal"):
         ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == recipient.id))
@@ -207,8 +209,8 @@ def _appraisals_to_review(db: Session, r: Reminder) -> list[dict]:
     """For a "review a submitted self-appraisal" reminder: the recipient's reports whose appraisal is waiting, so the screen can open it."""
     if r.topic != "review_appraisal":
         return []
-    from .services import current_cycle
-    cycle = current_cycle(db)
+    from .cycles import active_cycle
+    cycle = active_cycle(db, r.recipient_id)  # the cycle the recipient is viewing
     rows = db.execute(select(User.id, User.name, SelfAppraisal.id).join(SelfAppraisal, SelfAppraisal.employee_id == User.id)
                       .where(User.manager_id == r.recipient_id, SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.status == "submitted")
                       .order_by(User.name)).all()
@@ -253,9 +255,11 @@ def mark(db: Session, caller: Caller, reminder_id: int, action: str) -> dict:
 
 def _candidates(db: Session, caller: Caller) -> list[dict]:
     """Rule-based candidates within the caller's scope, most pressing first. The AI only orders and explains these."""
-    cycle = services.current_cycle(db)
+    cycle = services.current_cycle(db, caller)
     today = settings().today
     days_left = (cycle.window_close - today).days
+    if days_left < 0:
+        return []  # a closed cycle: nothing left to remind anyone about
     now = clock.now()
     cands = []
 

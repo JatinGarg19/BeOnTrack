@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, learning, org_sync, profile, progress, reminders, reopened, services, work_items
+from . import audit, cycles, learning, org_sync, profile, progress, reminders, reopened, services, work_items
 from .ai.provider import get_provider
 from . import jira_approval
 from .config import settings
@@ -59,10 +59,10 @@ def users_me(caller: Caller = Depends(current_caller), db: Session = Depends(get
 
 @router.get("/cycles/current")
 def cycle_current(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    c = services.current_cycle(db)
+    c = services.current_cycle(db, caller)
     return {"code": c.code, "start": c.start_date.isoformat(), "end": c.end_date.isoformat(),
             "window_open": c.window_open.isoformat(), "window_close": c.window_close.isoformat(), "today": settings().today.isoformat(),
-            "milestones": c.milestones or []}
+            "milestones": c.milestones or [], **cycles.state(db, caller.id)}
 
 
 class ProfileIn(BaseModel):
@@ -349,6 +349,24 @@ def review(appraisal_id: int, body: ReviewIn, caller: Caller = Depends(current_c
 @router.get("/hr/cycle-dashboard")
 def hr(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_dashboard(db, caller)
+
+
+@router.get("/hr/cycle-options")
+def hr_cycle_options(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """The quarterly and yearly cycles HR can switch to, and which one is in effect for the caller and for everyone."""
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    return {**cycles.options(db), "current": cycles.state(db, caller.id)}
+
+
+class CycleApplyIn(BaseModel):
+    code: str = Field(max_length=20)
+    scope: str = Field(pattern="^(self|all)$")  # self: only the HR person's own view; all: every login
+
+
+@router.post("/hr/cycle/apply")
+def hr_cycle_apply(body: CycleApplyIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return cycles.apply(db, caller.user, body.code, body.scope)
 
 
 @router.get("/hr/org")

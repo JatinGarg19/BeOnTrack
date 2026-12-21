@@ -40,7 +40,15 @@ export type ProfileReq = {
 };
 export type MyProfile = { profile: ProfileFields & { department: string | null }; pending: ProfileReq | null; recent: ProfileReq[] };
 export type Milestone = { label: string; date: string; end?: string; by?: boolean };
-export type Cycle = { code: string; start: string; end: string; window_open: string; window_close: string; today: string; milestones: Milestone[] };
+/** The cycle this person sees. source: their own HR choice (self), HR's choice for everyone, or the open quarter (default). */
+export type Cycle = {
+  code: string; start: string; end: string; window_open: string; window_close: string; today: string; milestones: Milestone[];
+  label: string; type: "QUARTERLY" | "ANNUAL"; is_open: boolean; source: "self" | "everyone" | "default";
+  set_by: string | null; set_at: string | null; default_code: string;
+  everyone: { code: string; label: string; set_by: string | null; set_at: string } | null;
+};
+export type CycleOption = { code: string; label: string; type: "QUARTERLY" | "ANNUAL"; start: string; end: string; window_open: string; window_close: string; is_open: boolean };
+export type CycleOptions = { quarterly: CycleOption[]; yearly: CycleOption[]; current: Omit<Cycle, "start" | "end" | "window_open" | "window_close" | "today" | "milestones"> };
 /** Target vs actual for a goal: pct = (current - start) / (target - start), capped 0-100. Null = no measurable target. */
 export type Metric = {
   label: string; unit: string; start: number; target: number; current: number; recorded: boolean;
@@ -75,7 +83,7 @@ export type Coach = {
   status: {
     today: { resolved_to_link: number; evidence_added: number };
     week: { evidence_added: number; resolved_to_link: number; goals_without_recent_evidence: number; goals_at_risk: number };
-    days_left: number; window_close: string; jira_available: boolean;
+    days_left: number; window_close: string; jira_available: boolean; closed?: boolean;
   };
   reminders: { kind: string; text: string; action: { tab: string; issue?: string; label: string } }[];
   tips: { goal_id: number; goal_number: number | null; goal_type: string | null; text: string }[];

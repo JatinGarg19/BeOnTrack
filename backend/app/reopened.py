@@ -27,7 +27,7 @@ def is_reopened(link: GoalJiraLink, snap: JiraIssueSnapshot) -> bool:
 def reopened_links(db: Session, caller: Caller, refresh: bool = True) -> dict:
     """refresh=True re-reads the linked issues from Jira (when Home opens). refresh=False only re-checks the stored links and
     snapshots: no Jira call, so Home can poll it cheaply and drop a notice within seconds of the other person unlinking."""
-    cycle = services.current_cycle(db)
+    cycle = services.current_cycle(db, caller)
     owners = {caller.id, *caller.report_ids}
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
