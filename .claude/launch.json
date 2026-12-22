@@ -3,13 +3,13 @@
   "configurations": [
     {
       "name": "backend",
-      "runtimeExecutable": "D:\\BeOnTrack\\backend\\.venv\\Scripts\\python.exe",
+      "runtimeExecutable": "E:\\BeOnTrack\\backend\\.venv\\Scripts\\python.exe",
       "runtimeArgs": [
         "-m",
         "uvicorn",
         "app.main:app",
         "--app-dir",
-        "D:\\BeOnTrack\\backend",
+        "E:\\BeOnTrack\\backend",
         "--port",
         "8000"
       ],
@@ -20,7 +20,7 @@
       "runtimeExecutable": "npm.cmd",
       "runtimeArgs": [
         "--prefix",
-        "D:\\BeOnTrack\\frontend",
+        "E:\\BeOnTrack\\frontend",
         "run",
         "dev"
       ],
@@ -28,10 +28,10 @@
     },
     {
       "name": "backend-shots",
-      "runtimeExecutable": "D:\\BeOnTrack\\backend\\.venv\\Scripts\\python.exe",
+      "runtimeExecutable": "E:\\BeOnTrack\\backend\\.venv\\Scripts\\python.exe",
       "runtimeArgs": [
         "-c",
-        "import os, sys; os.environ['DATABASE_URL'] = 'sqlite:///D:/BeOnTrack/backend/shots.db'; sys.path.insert(0, r'D:\\BeOnTrack\\backend'); os.chdir(r'D:\\BeOnTrack\\backend'); import uvicorn; uvicorn.run('app.main:app', port=8000)"
+        "import os, sys; os.environ['DATABASE_URL'] = 'sqlite:///E:/BeOnTrack/backend/shots.db'; sys.path.insert(0, r'E:\\BeOnTrack\\backend'); os.chdir(r'E:\\BeOnTrack\\backend'); import uvicorn; uvicorn.run('app.main:app', port=8000)"
       ],
       "port": 8000
     }
