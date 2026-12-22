@@ -442,3 +442,13 @@ def test_work_types_on_a_jira_link_can_be_several_and_feed_the_effort(client):
     assert effort.effort_level({"time_by_account": {"a": 1800}}, "a", ["development"])["effort"] == "low"   # work logs win
     waiting = {"comments": [{"account": "a", "text": "need more info please provide logs"}]}
     assert effort.effort_level(waiting, "a", ["development"])["effort"] == "low"                  # nothing counts while waiting
+
+
+def test_goal_types_follow_the_persons_own_sheet(client):
+    login(client, "kai.demo")
+    company = [t["label"] for t in client.get("/api/goal-types").json()]                              # no sheet: the company list
+    assert "Individual Goals" not in company
+    login(client, "employee.demo")
+    plan = _import(client).json()["plan"]
+    mine = [t["label"] for t in client.get("/api/goal-types").json()]
+    assert mine == [t["name"] for t in plan["types"]]                                                 # the sheet's types, in sheet order, drive every screen

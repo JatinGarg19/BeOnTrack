@@ -10302,6 +10302,3338 @@
       "_status_changed_by": [
         "acc-hr-prerna"
       ]
+    },
+    {
+      "key": "CONN-222",
+      "fields": {
+        "summary": "SSO login fails when the identity provider clock drifts",
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-12-04T11:00:00.000+0000",
+        "updated": "2026-12-04T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Users are logged out when the identity provider clock differs from ours by more than a few seconds."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-222-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; reproduced the failure with a skewed clock."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-30T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-222-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Please add a tolerance window and a test, then I will review."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-01T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-222-c3",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Patched the token check with a 2 minute tolerance, added a regression test and merged the PR."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-03T11:00:00.000+0000"
+            },
+            {
+              "id": "CONN-222-c4",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reviewed and verified on staging. Looks good."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-04T12:00:00.000+0000"
+            }
+          ],
+          "total": 4
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-01T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-12-03T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-04T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-30T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-03T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "In Review"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-04T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Review",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 140,
+          "deletions": 32,
+          "reviewRounds": 2,
+          "daysOpen": 3
+        }
+      ],
+      "_commenters": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-employee",
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-223",
+      "fields": {
+        "summary": "Add audit trail export for connector sync runs",
+        "issuetype": {
+          "name": "Story"
+        },
+        "status": {
+          "name": "In Review"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-18T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Compliance asks for a downloadable record of every sync run."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-223-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Starting with the export format; sharing the design in the doc."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-07T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-223-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Design reviewed. Keep the export read-only and add the run id."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-09T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-223-c3",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Added the CSV export and tests; pull request is up for review."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-17T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 28800,
+              "started": "2026-12-09T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-17T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 4
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-07T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-17T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "In Review"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 420,
+          "deletions": 60,
+          "reviewRounds": 3,
+          "daysOpen": 4
+        }
+      ],
+      "_commenters": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-224",
+      "fields": {
+        "summary": "Security review: rotate connector service credentials",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-11-24T11:00:00.000+0000",
+        "updated": "2026-11-24T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Quarterly rotation of the service credentials used by the connectors."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-224-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Rotated the credentials and updated the secret references in the config."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-20T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-224-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Checked the rotation log and approved the change."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-24T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-11-20T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-11-24T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-16T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-20T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "In Review"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-24T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Review",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-employee",
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-225",
+      "fields": {
+        "summary": "Connector health dashboard: set alert thresholds",
+        "issuetype": {
+          "name": "Story"
+        },
+        "status": {
+          "name": "In Progress"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-19T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Define which health signals raise an alert and who is paged."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-225-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Drafted thresholds for error rate and latency from last month's data."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-11T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-225-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Make the error-rate alert page after 5 minutes, not 1. Otherwise fine."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-225-c3",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Updated the thresholds and the runbook links."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-18T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 18000,
+              "started": "2026-12-11T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-16T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-14T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-10T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 96,
+          "deletions": 20,
+          "reviewRounds": 1,
+          "daysOpen": 2
+        }
+      ],
+      "_commenters": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-226",
+      "fields": {
+        "summary": "Duplicate records created when a sync is retried",
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-12-09T11:00:00.000+0000",
+        "updated": "2026-12-09T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Customers see two copies of a record after a network error."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-226-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reproduced: the retry re-sends the batch without an idempotency key."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-02T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-226-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Good find. Please also check the nightly job."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-03T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-226-c3",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Fixed the retry to use the batch id, added tests for both paths and merged."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-08T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 18000,
+              "started": "2026-12-02T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-08T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-03T10:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-01T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-08T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "In Review"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-09T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Review",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 210,
+          "deletions": 85,
+          "reviewRounds": 2,
+          "daysOpen": 5
+        }
+      ],
+      "_commenters": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-employee",
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-227",
+      "fields": {
+        "summary": "Pagination skips the last page in the HR connector",
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-10-16T11:00:00.000+0000",
+        "updated": "2026-10-16T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Pagination skips the last page in the HR connector. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-227-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-10-12T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-227-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Patched the page cursor, added a regression test and merged the PR."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-10-16T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-10-12T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-10-16T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-10-12T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-10-16T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 64,
+          "deletions": 18,
+          "reviewRounds": 1,
+          "daysOpen": 2
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-228",
+      "fields": {
+        "summary": "Upgrade the connector SDK to the latest minor version",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-10-29T11:00:00.000+0000",
+        "updated": "2026-10-29T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Upgrade the connector SDK to the latest minor version. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-228-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-10-26T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-228-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Updated the dependency, fixed two deprecation warnings and merged."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-10-29T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 18000,
+              "started": "2026-10-26T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-10-29T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-10-26T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-10-29T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 38,
+          "deletions": 41,
+          "reviewRounds": 1,
+          "daysOpen": 2
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-229",
+      "fields": {
+        "summary": "Add retry back-off with jitter for 429 responses",
+        "issuetype": {
+          "name": "Story"
+        },
+        "status": {
+          "name": "In Progress"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-18T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add retry back-off with jitter for 429 responses. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-229-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-08T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-229-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Implemented back-off with jitter; adding tests for the retry limits."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 32400,
+              "started": "2026-12-08T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-12-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-08T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 180,
+          "deletions": 25,
+          "reviewRounds": 1,
+          "daysOpen": 3
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-230",
+      "fields": {
+        "summary": "Timeout is not applied to webhook delivery",
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-11-12T11:00:00.000+0000",
+        "updated": "2026-11-12T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Timeout is not applied to webhook delivery. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-230-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-09T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-230-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Set the request timeout from config, added a test and merged the PR."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-11-09T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-11-12T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-09T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-12T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 52,
+          "deletions": 9,
+          "reviewRounds": 1,
+          "daysOpen": 2
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-231",
+      "fields": {
+        "summary": "Add unit tests for schema mapper edge cases",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-11-20T11:00:00.000+0000",
+        "updated": "2026-11-20T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add unit tests for schema mapper edge cases. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-231-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-17T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-231-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Added tests for null, empty and nested fields; all pass in the pipeline."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-20T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [],
+          "total": 0
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-17T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-20T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 230,
+          "deletions": 4,
+          "reviewRounds": 1,
+          "daysOpen": 2
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-232",
+      "fields": {
+        "summary": "Cache connector metadata to cut start-up time",
+        "issuetype": {
+          "name": "Story"
+        },
+        "status": {
+          "name": "In Review"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-16T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Cache connector metadata to cut start-up time. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-232-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-02T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-232-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Added an in-memory cache with expiry; pull request open for review."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-16T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 36000,
+              "started": "2026-12-02T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 18000,
+              "started": "2026-12-16T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-02T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 310,
+          "deletions": 70,
+          "reviewRounds": 2,
+          "daysOpen": 5
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-233",
+      "fields": {
+        "summary": "Fix flaky integration test for token refresh",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": "2026-12-07T11:00:00.000+0000",
+        "updated": "2026-12-07T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Fix flaky integration test for token refresh. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-233-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-04T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-233-c2",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Replaced the fixed sleep with a wait on the refresh event; ran it 50 times green."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-07T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-04T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-07T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-04T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-07T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [
+        {
+          "author": "acc-employee",
+          "additions": 22,
+          "deletions": 14,
+          "reviewRounds": 1,
+          "daysOpen": 1
+        }
+      ],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [
+        "acc-employee"
+      ],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-234",
+      "fields": {
+        "summary": "Misleading error message when the API key expires",
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "To Do"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-employee",
+          "displayName": "Employee Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-18T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Misleading error message when the API key expires. Raised by the connector team."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-234-c1",
+              "author": {
+                "accountId": "acc-employee",
+                "displayName": "Employee Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Taking this one; looking at the logs first."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-17T09:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        },
+        "worklog": {
+          "worklogs": [],
+          "total": 0
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-17T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-employee"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-employee"
+      ],
+      "_worklog_authors": [],
+      "_status_changed_by": [
+        "acc-employee"
+      ]
+    },
+    {
+      "key": "CONN-235",
+      "fields": {
+        "summary": "Sprint planning meeting: connector team, sprint 24",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-11-02T11:00:00.000+0000",
+        "updated": "2026-11-02T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Sprint planning meeting: connector team, sprint 24. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-235-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-02T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-235-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Meeting held; sprint goal and capacity agreed. Notes shared with the team."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-02T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-235-c3",
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Thanks, notes received."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-02T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-11-02T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-02T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-02T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager",
+        "acc-sam"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-236",
+      "fields": {
+        "summary": "Quarterly roadmap review with product and support",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-11-12T11:00:00.000+0000",
+        "updated": "2026-11-12T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Quarterly roadmap review with product and support. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-236-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-236-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Roadmap reviewed; priorities for Q1 agreed with product."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-236-c3",
+              "author": {
+                "accountId": "acc-priya",
+                "displayName": "Priya Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Thanks, notes received."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 10800,
+              "started": "2026-11-12T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-12T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-12T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager",
+        "acc-priya"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-237",
+      "fields": {
+        "summary": "1:1 meetings with the team: December round",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-12-11T11:00:00.000+0000",
+        "updated": "2026-12-11T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "1:1 meetings with the team: December round. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-237-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-07T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-237-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "All 1:1s held; follow-ups noted in each person's page."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-11T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 21600,
+              "started": "2026-12-07T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-11T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-07T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-11T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-238",
+      "fields": {
+        "summary": "Interview panel: senior backend engineer",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-11-25T11:00:00.000+0000",
+        "updated": "2026-11-25T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Interview panel: senior backend engineer. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-238-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-23T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-238-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Two interview rounds done; feedback submitted to the hiring manager."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-25T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-238-c3",
+              "author": {
+                "accountId": "acc-leo",
+                "displayName": "Leo Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Thanks, notes received."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-25T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 14400,
+              "started": "2026-11-23T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-11-25T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-23T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-25T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-leo",
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-239",
+      "fields": {
+        "summary": "Release go/no-go meeting for connector 4.2",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-12-03T11:00:00.000+0000",
+        "updated": "2026-12-03T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Release go/no-go meeting for connector 4.2. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-239-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-03T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-239-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Go decision taken; rollback plan confirmed with operations."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-03T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-03T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-03T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-03T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-240",
+      "fields": {
+        "summary": "Customer escalation call: onboarding delays",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-12-09T11:00:00.000+0000",
+        "updated": "2026-12-09T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Customer escalation call: onboarding delays. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-240-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-09T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-240-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Call held with the customer; plan and owners agreed; follow-up date set."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-09T10:00:00.000+0000"
+            },
+            {
+              "id": "CONN-240-c3",
+              "author": {
+                "accountId": "acc-sam",
+                "displayName": "Sam Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Thanks, notes received."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-09T11:00:00.000+0000"
+            }
+          ],
+          "total": 3
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-12-09T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-09T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-12-09T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager",
+        "acc-sam"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-241",
+      "fields": {
+        "summary": "Budget and capacity planning for Q1 2027",
+        "issuetype": {
+          "name": "Story"
+        },
+        "status": {
+          "name": "In Progress"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": null,
+        "updated": "2026-12-18T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Budget and capacity planning for Q1 2027. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-241-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-14T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-241-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Drafted the capacity plan; waiting for finance numbers."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-12-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 18000,
+              "started": "2026-12-14T10:00:00.000+0000"
+            },
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 3600,
+              "started": "2026-12-18T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-12-14T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
+    },
+    {
+      "key": "CONN-242",
+      "fields": {
+        "summary": "Retrospective facilitation: November release",
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Done"
+        },
+        "project": {
+          "key": "CONN"
+        },
+        "assignee": {
+          "accountId": "acc-manager",
+          "displayName": "Manager Demo"
+        },
+        "resolutiondate": "2026-11-27T11:00:00.000+0000",
+        "updated": "2026-11-27T12:00:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Retrospective facilitation: November release. Management work, no code change."
+                }
+              ]
+            }
+          ]
+        },
+        "comment": {
+          "comments": [
+            {
+              "id": "CONN-242-c1",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scheduled and agenda shared."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-27T09:00:00.000+0000"
+            },
+            {
+              "id": "CONN-242-c2",
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Retrospective facilitated; three improvement actions agreed."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-27T10:00:00.000+0000"
+            }
+          ],
+          "total": 2
+        },
+        "worklog": {
+          "worklogs": [
+            {
+              "author": {
+                "accountId": "acc-manager",
+                "displayName": "Manager Demo"
+              },
+              "timeSpentSeconds": 7200,
+              "started": "2026-11-27T10:00:00.000+0000"
+            }
+          ],
+          "total": 1
+        }
+      },
+      "changelog": {
+        "histories": [
+          {
+            "created": "2026-11-27T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "To Do",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "created": "2026-11-27T11:00:00.000+0000",
+            "author": {
+              "accountId": "acc-manager"
+            },
+            "items": [
+              {
+                "field": "status",
+                "fromString": "In Progress",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "_pull_requests": [],
+      "_commenters": [
+        "acc-manager"
+      ],
+      "_worklog_authors": [
+        "acc-manager"
+      ],
+      "_status_changed_by": [
+        "acc-manager"
+      ]
     }
   ]
 }

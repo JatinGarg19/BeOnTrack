@@ -183,6 +183,15 @@ def set_person_role(db: Session, caller: Caller, person_id: int, role: str | Non
     return role_of(db, u)
 
 
+def sheet_types(db: Session, user_id: int) -> list[dict] | None:
+    """The goal types on the person's own goal sheet, in sheet order, shaped like the master goal types; None when they have no sheet."""
+    plan = _active(db, user_id)
+    if plan is None:
+        return None
+    names = [t.name for t in db.scalars(select(GoalPlanType).where(GoalPlanType.plan_id == plan.id).order_by(GoalPlanType.sort_order, GoalPlanType.id))]
+    return [{"key": re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_"), "label": n, "hint": ""} for n in names] or None
+
+
 def get_plan(db: Session, caller: Caller) -> dict:
     plan = _active(db, caller.id)
     return {"plan": _out(db, plan) if plan else None, "role": _role_info(db, caller, plan), "default_types": ai.DEFAULT_TYPES}

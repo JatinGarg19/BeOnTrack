@@ -1012,3 +1012,25 @@ tr.teamrow:hover td, tr.teamrow.on td { background: #f0f9fa; }
 .gt-replace input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; }
 .orgsub { margin: 2px 4px 10px; }
 .gp-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* self-appraisal: one linked Jira issue and its description */
+.wd-item { margin: 8px 0; padding: 10px 12px; border: 1px solid #e7edf3; border-radius: 10px; background: #fbfcfe; }
+.wd-item.flagged { background: #fff8f0; border-color: #f3d9b8; }
+.wd-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.wd-head code { flex: none; }
+.wd-head > b { flex: 1 1 260px; min-width: 0; }
+.wd-head > .muted { flex: none; white-space: nowrap; }
+.wd-head > .chip, .wd-head > span:not(.muted):not(.grow) { flex: none; }
+.wd-desc p { margin: 8px 0 4px; }
+.wd-desc .row { align-items: center; gap: 10px; }
+.wd-edit textarea { width: 100%; }
+.wd-src { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eef2f7; color: #50627a; }
+.wd-stale { background: #fff8e6; border: 1px solid #f0dca0; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+/* home: one bar per agreed goal under its goal type */
+.goaltype { display: flex; flex-direction: column; margin-bottom: 4px; }
+.goalsub { cursor: default; min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+.goalsub:hover { background: none; }
+.gsubname { padding-left: 22px; font-size: 13px; color: #3b4b5c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.goalsub .gweight { font-size: 13px; }
+.gtrack.gfull { width: 100%; height: 8px; }
+.goalsub:hover .gtrack { height: 8px; }
+.goalsub .gpct { font-size: 13px; font-weight: 600; }

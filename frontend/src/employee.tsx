@@ -236,16 +236,31 @@ export const TYPE_KEY: Record<string, string> = {
   "Customer Success": "customer_success", "Organization Goals": "company", "Personal Goals": "own", "Future Goals": "future",
 };
 /** Each goal type always wears the same colour: bars, rings, tables and My goals. */
-export const typeColor = (label: string) => SERIES[TYPE_ORDER.indexOf(label)] ?? SERIES[6];
+const COLOR_ORDER = [...TYPE_ORDER, "Individual Goals", "Future Focus", "Organisational Goals"];  // goal types on a person's own sheet get their own colours too
+export const typeColor = (label: string) => SERIES[COLOR_ORDER.indexOf(label)] ?? SERIES[6];
 export const isAgreed = (g: Goal) => g.status !== "draft" && g.status !== "pending_approval" && g.status !== "rejected";
 
 export type TypeSummary = { label: string; key: string; weight: number; pct: number | null; jira: number; jiraDone: number; goals: Goal[] };
 
 /** Agreed goals rolled up by type: total weight, weighted progress, and evidence counts. */
-export function summariseTypes(goals: Goal[], labels: string[] = TYPE_ORDER): TypeSummary[] {
+/** One goal's progress: its measured target when it has one, else the share of its linked Jira issues that are done (live, as Jira changes), else 0 (an empty bar). */
+export const goalPct = (g: Goal): number => (g.metric ? g.metric.pct : g.linked_jira > 0 ? Math.round((100 * (g.linked_jira_done ?? 0)) / g.linked_jira) : 0);
+/** Progress of agreed goals, weighted by weightage; null when there are none. */
+export function liveProgress(goals: Goal[]): number | null {
+  const a = goals.filter(isAgreed);
+  const w = a.reduce((n, g) => n + g.weight, 0);
+  return a.length ? Math.round(w ? a.reduce((n, g) => n + g.weight * goalPct(g), 0) / w : a.reduce((n, g) => n + goalPct(g), 0) / a.length) : null;
+}
+/** The goal types a person has agreed goals under (their own sheet's types), in the order they appear; the company types when there are none. */
+const typeLabelsOf = (goals: Goal[]): string[] => {
+  const seen: string[] = [];
+  goals.filter(isAgreed).forEach((g) => { if (!seen.includes(g.category)) seen.push(g.category); });
+  return seen.length ? seen : TYPE_ORDER;
+};
+export function summariseTypes(goals: Goal[], labels: string[] = typeLabelsOf(goals)): TypeSummary[] {
   return labels.map((label) => {
     const mine = goals.filter((g) => g.category === label && isAgreed(g));
-    return { label, key: TYPE_KEY[label] ?? label, goals: mine, weight: mine.reduce((n, g) => n + g.weight, 0), pct: weightedProgress(mine),
+    return { label, key: TYPE_KEY[label] ?? label, goals: mine, weight: mine.reduce((n, g) => n + g.weight, 0), pct: liveProgress(mine),
              jira: mine.reduce((n, g) => n + g.linked_jira, 0), jiraDone: mine.reduce((n, g) => n + (g.linked_jira_done ?? 0), 0) };
   });
 }
@@ -255,7 +270,7 @@ export function summariseTypes(goals: Goal[], labels: string[] = TYPE_ORDER): Ty
  * weight (the heaviest type spans the full width) and its fill is progress to target. A click opens that type on My goals.
  */
 function GoalBand({ goals, loaded, go, optional }: { goals: Goal[]; loaded: boolean; go: Nav; optional?: boolean }) {
-  const overall = weightedProgress(goals);
+  const overall = liveProgress(goals);
   const nOverall = useCountUp(overall ?? 0);
   const [shown, setShown] = useState(false);
   useEffect(() => { if (!loaded) return; const raf = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(raf); }, [loaded]);
@@ -281,8 +296,8 @@ function GoalBand({ goals, loaded, go, optional }: { goals: Goal[]; loaded: bool
         <span className="overall"><b>{overall == null ? "—" : `${nOverall}%`}</b><small>overall progress</small></span>
       </div>
       <div className="goalrows">
-        {types.map((t) => (
-          <button key={t.key} className="goalrow" onClick={() => go("goals", { type: t.key })}
+        {types.map((t) => (<div key={t.key} className="goaltype">
+          <button className="goalrow" onClick={() => go("goals", { type: t.key })}
             title={t.goals.length ? t.goals.map((g) => `• ${g.metric?.label ?? g.title}: ${g.metric ? `${g.metric.pct}%` : "no target"} (${g.weight} weightage)`).join("\n") : "No agreed goals of this type yet"}
             aria-label={`${t.label}. ${t.weight} weightage. ${t.pct == null ? "No measured progress yet" : `${t.pct}% of target`}. Open in My goals`}>
             <span className="gtype"><i style={{ background: typeColor(t.label) }} />{t.label}</span>
@@ -297,7 +312,15 @@ function GoalBand({ goals, loaded, go, optional }: { goals: Goal[]; loaded: bool
             <span className="gpct">{t.pct == null ? "—" : `${t.pct}%`}</span>
             <span className="gchev" aria-hidden>›</span>
           </button>
-        ))}
+          {t.goals.map((g) => { const p = goalPct(g); return (
+            <div key={g.id} className="goalrow goalsub" title={`${g.title}\n${g.metric ? `${g.metric.pct}% of target` : g.linked_jira ? `${g.linked_jira_done ?? 0} of ${g.linked_jira} linked Jira issues done` : "No target and no Jira linked yet"}`}>
+              <span className="gsubname">{g.title}</span>
+              <span className="gweight">{g.weight}<small> weightage</small></span>
+              <span className="gbar"><span className="gtrack gfull">{p > 0 && <i style={{ width: shown ? `${Math.max(p, 2)}%` : 0, background: typeColor(t.label) }} />}</span></span>
+              <span className="gpct">{p}%</span>
+              <span />
+            </div>); })}
+        </div>))}
       </div>
     </section>
   );
@@ -544,7 +567,7 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
   const total = all.filter(agreed).reduce((n, g) => n + g.weight, 0);
   const limit = all[0]?.weightage_limit ?? 80;                                   // the most all goal types may add up to
   const used = all.filter((g) => g.status !== "closed" && g.status !== "rejected").reduce((n, g) => n + g.weight, 0);  // proposed and agreed goals both count
-  const overall = goals.data ? weightedProgress(goals.data) : null;
+  const overall = goals.data ? liveProgress(goals.data) : null;
   const removeDraft = async (g: Goal) => {
     try { await api.del(`/goals/${g.id}`); setMsg({ ok: true, text: `Draft goal removed: ${g.title}` }); goals.reload(); }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
@@ -1065,7 +1088,8 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
   useEffect(() => {
     if (tried.current || !mine.data || !work.data || !goals.data) return;
     tried.current = true;
-    if (!mine.data.appraisal && !work.data.locked && work.data.items.some((i) => !i.flagged)) draftAll(work.data.items.filter((i) => !i.flagged));
+    const usableNow = work.data.items.filter((i) => !i.flagged);
+    if (!work.data.locked && mine.data.appraisal?.status !== "submitted" && usableNow.some((i) => !i.description)) draftAll(usableNow);  // draft by default whenever some work has no description yet
   }, [mine.data, work.data, goals.data]);
   const rewrite = async (id: number) => {
     setBusy(id); setError(null);
@@ -1146,8 +1170,8 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
           <h2>Your self-appraisal <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
           {!locked && <div className="ap-actions">
             <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0}>
-              {busy === "all" ? "Drafting…" : ap ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
-            {ap && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
+              {busy === "all" ? "Drafting…" : ap && done > 0 ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
+            {ap && done > 0 && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
           </div>}
         </div>
         <p className="muted small">Laid out like My goals. The AI describes each linked Jira issue from its summary, status, your role and note, and the Jira comments (never the Jira description text); the first visit drafts it for you. Edit any line in your own words; the appraisal is drafted from them.</p>
