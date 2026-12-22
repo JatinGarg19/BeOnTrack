@@ -839,7 +839,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue) return;
     setBusy(true);
     try {
-      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_roles: form.roles, contribution_note: form.note });
+      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_roles: form.roles, contribution_note: form.roles.includes("others") ? form.note : "" });
       await done(`Linked ${issue.key} to ${goalName(form.goal)}.`);
       setSelected(null);  // saved: close the popup; the confirmation shows on the page
     } catch (e) { fail(e); }
@@ -849,7 +849,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue?.link_id) return;
     setBusy(true);
     try {
-      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_roles: form.roles, contribution_note: form.note });
+      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_roles: form.roles, contribution_note: form.roles.includes("others") ? form.note : "" });
       await done(`Saved your changes to ${issue.key}.`);
       setSelected(null);
     } catch (e) { fail(e); }
@@ -991,8 +991,9 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   {ROLES.map(([k, name]) => <button key={k} type="button" aria-pressed={form.roles.includes(k)} className={`rolechip ${form.roles.includes(k) ? "on" : ""}`}
                     onClick={() => setForm({ ...form, roles: form.roles.includes(k) ? form.roles.filter((x) => x !== k) : [...form.roles, k] })}>{name}</button>)}
                 </div>
-                <label>What changed (in your words)
-                  <textarea value={form.note} maxLength={2000} placeholder="For example: added back-off for 429s; 4 new tests cover it."
+                <label>What changed (in your words) <span className="muted small">{form.roles.includes("others") ? "" : "Available when “Others” is picked"}</span>
+                  <textarea value={form.roles.includes("others") ? form.note : ""} maxLength={2000} disabled={!form.roles.includes("others")}
+                    placeholder={form.roles.includes("others") ? "Describe what you did on this issue, for example: coordinated the release with support." : "Pick “Others” above to describe other work in your own words."}
                     onChange={(e) => setForm({ ...form, note: e.target.value })} />
                 </label>
                 <p className="muted small">Done in Jira does not prove impact. Describe what changed and who else contributed.</p>

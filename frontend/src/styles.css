@@ -1011,3 +1011,4 @@ tr.teamrow:hover td, tr.teamrow.on td { background: #f0f9fa; }
 .gt-replace { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 400; color: #50627a; cursor: pointer; }
 .gt-replace input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; }
 .orgsub { margin: 2px 4px 10px; }
+.gp-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
