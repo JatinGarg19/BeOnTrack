@@ -546,7 +546,7 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 2. **Backend:** `cd BeOnTrack\backend`, `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`.
 3. **Frontend:** `cd ..\frontend`, `npm install`.
 4. **Configuration:** copy `.env.example` to `.env` at the repo root; set `SESSION_SECRET` and `DEMO_MODE=true`. For Postgres run `scripts\setup_local_postgres.ps1` yourself (it prompts for passwords and writes `DATABASE_URL`); otherwise SQLite is used.
-5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`).
+5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`). Or use the team's shared snapshot (the current 28-person organisation and its activity): copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` and point `DATABASE_URL` at it; see `backend/demo-data/README.md`.
 6. **Claude key:** [section 13](#13-switching-to-the-real-claude-model-new-api-key).
 7. **Claude Code:** open the repo folder. `CLAUDE.md` at the repo root loads automatically and points here. Claude Code's memory from the old environment does not move, so this handbook is the source of truth. Add the "backend" and "frontend" configurations to `.claude/launch.json` with the new paths.
 8. **Check:** `pytest -q` (82 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
