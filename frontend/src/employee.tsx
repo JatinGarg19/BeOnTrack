@@ -1168,13 +1168,15 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
       {hasWork && <section className="card">
         <div className="row">
           <h2>Your self-appraisal <small className="muted">{work.data ? `${done} of ${usable.length} Jira issues described` : ""}</small></h2>
-          {!locked && <div className="ap-actions">
-            <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0}>
+          <div className="ap-actions">
+            <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0 || locked}
+              title={locked ? "Your self-appraisal is submitted, so it cannot be redrafted. HR can reopen it." : "The AI rewrites the descriptions and the appraisal from your latest linked work"}>
               {busy === "all" ? "Drafting…" : ap && done > 0 ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
-            {ap && done > 0 && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
-          </div>}
+            {!locked && ap && done > 0 && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
+          </div>
         </div>
         <p className="muted small">Laid out like My goals. The AI describes each linked Jira issue from its summary, status, your role and note, and the Jira comments (never the Jira description text); the first visit drafts it for you. Edit any line in your own words; the appraisal is drafted from them.</p>
+        {locked && <p className="wd-stale">Your self-appraisal is submitted (version {ap?.version}), so Redraft and Submit are switched off. Ask HR to reopen it if you need to change it.</p>}
         {stale && ap && !locked && <p className="wd-stale">You changed descriptions since the last draft. Redraft, or just submit: your latest edits are included.</p>}
         {(work.error || error) && <p className="error">{work.error ?? error}</p>}
         {note && <p className="muted small">{note}</p>}

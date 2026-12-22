@@ -16,8 +16,20 @@ def engine():
     global _engine, _Session
     if _engine is None:
         url = settings().database_url
-        kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+        kwargs = {"connect_args": {"check_same_thread": False, "timeout": 30}} if url.startswith("sqlite") else {}
         _engine = create_engine(url, future=True, **kwargs)
+        if url.startswith("sqlite"):  # readers and a writer no longer block each other, and a writer waits up to 30 s instead of failing with "database is locked"
+            from sqlalchemy import event
+
+            @event.listens_for(_engine, "connect")
+            def _sqlite_pragmas(dbapi_conn, _record):
+                cur = dbapi_conn.cursor()
+                try:
+                    cur.execute("PRAGMA journal_mode=WAL")
+                except Exception:
+                    pass  # for example an in-memory database
+                cur.execute("PRAGMA busy_timeout=30000")
+                cur.close()
         _Session = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 

@@ -25,3 +25,5 @@ evals/results/*/trajectory/
 # built locally by scripts/build_exe.ps1
 BeOnTrack.exe
 /dist/
+*.db-wal
+*.db-shm
