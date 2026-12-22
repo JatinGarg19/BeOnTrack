@@ -72,7 +72,7 @@ export type Issue = {
   approval_status?: string | null; manager_comment?: string | null; suggested_type?: string | null; suggested_reason?: string | null;
   suggested_goal_id: number | null;
 };
-export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string | null; default_jql?: string; refreshed_at?: string; issues: Issue[] };
+export type JiraResult = { available: boolean; appraisal_locked?: boolean; reason?: string; source?: string; jql: string; query_note?: string | null; default_jql?: string; refreshed_at?: string; issues: Issue[] };
 export type GoalEvidence = {
   goal: Goal;
   jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_roles?: string[]; contribution_note: string; effort?: string | null; effort_basis?: string | null; approval_status?: string; manager_comment?: string | null }[];
@@ -109,7 +109,8 @@ export type HrRecord = {
   person: { id: number; name: string; title: string | null; manager: string | null; department?: string | null; location?: string | null; start_date?: string | null };
   cycle: string; reason: string; note: string; profile_only: boolean;  // Leadership team: profile only
   goals: (Goal & {
-    jira: { key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; weightage?: number | null }[];
+    jira: { key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_roles?: string[]; contribution_note: string; weightage?: number | null;
+            approval_status?: string | null; manager_comment?: string | null; effort?: string | null; description?: string | null }[];
   })[];
   appraisal: Appraisal | null;
   review: { status: string; feedback: string; rating: string | null; submitted_at: string | null; acknowledged: boolean } | null;
@@ -124,4 +125,4 @@ export type HrDocAnswer = { in_documents: boolean; basis: "documents" | "not_fou
 export type HrDocAsk = { question: string; answer: HrDocAnswer | null; results: HrDocHit[]; note: string | null; highlight?: string[];
   also_searched?: { guide: string[]; ai: string[] } };
 export type Activity = { at: string; action: string; text: string; goal: string | null };
-export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number; change_requests?: number };
+export type Reviewee = { user_id: number; name: string; stage: string; appraisal_id: number | null; approved?: boolean; rating?: string | null; feedback?: string | null; goals_to_agree?: number; goals_with_employee?: number; delete_requests?: number; change_requests?: number };

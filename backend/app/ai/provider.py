@@ -23,7 +23,7 @@ class Provider(Protocol):
 
 def _user_env(name: str) -> str | None:
     """On Windows, the user-level environment variable, for a process that started before it was set (the value is read, never logged)."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("BEONTRACK_SKIP_DOTENV") == "1":  # tests never read a developer's own environment
         return None
     try:
         import winreg

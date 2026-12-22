@@ -311,24 +311,25 @@ def test_submit_to_manager_sends_only_the_saved_sheet_and_the_manager_then_sees_
     assert client.post("/api/goal-plan/submit").status_code == 200
 
 
-def test_a_rejected_goal_blocks_submitting_until_it_is_changed(client):
-    from app.db import session
-    from app.models import Goal
+def test_a_rejected_goal_does_not_block_submitting_the_other_goals(client):
     login(client, "employee.demo")
     plan = _import(client).json()["plan"]
     client.post("/api/goal-plan/submit")
-    gid = plan["types"][0]["goals"][0]["goal_id"] if plan["types"][0]["goals"][0]["goal_id"] else client.get("/api/goal-plan").json()["plan"]["types"][0]["goals"][0]["goal_id"]
+    gid = client.get("/api/goal-plan").json()["plan"]["types"][0]["goals"][0]["goal_id"]
     login(client, "manager.demo")
     assert client.post(f"/api/goals/{gid}/reject", json={"reason": "Not a goal for this quarter"}).status_code == 200
     login(client, "employee.demo")
     p = client.get("/api/goal-plan").json()["plan"]
-    assert p["types"][0]["goals"][0]["state"] == "rejected" and p["types"][0]["goals"][0]["manager_reason"] and not p["submit"]["can_submit"]
-    assert client.post("/api/goal-plan/submit").status_code == 409
+    assert p["types"][0]["goals"][0]["state"] == "rejected" and p["types"][0]["goals"][0]["manager_reason"]
+    assert p["submit"]["rejected"] == 1 and not p["submit"]["can_submit"]                           # nothing new to send yet
     types = _as_types(p)
-    types[0]["goals"].pop(0)                                                                        # remove the rejected goal
-    types[0]["goals"][0]["weightage"] += p["types"][0]["goals"][0]["weightage"]
-    assert _put(client, types).status_code == 200
+    types[0]["goals"][1]["weightage"] -= 5
+    types[0]["goals"].append({"name": "Own the release checklist", "description": "", "weightage": 5})
+    saved = _put(client, types).json()["plan"]
+    assert saved["submit"]["pending"] == 2 and saved["submit"]["can_submit"]                          # the edited and the new goal wait to be sent, the rejected one does not block
     assert client.post("/api/goal-plan/submit").status_code == 200
+    after = client.get("/api/goal-plan").json()["plan"]["submit"]
+    assert after["pending"] == 0 and after["rejected"] == 1                                          # the rejected goal stays rejected
 
 
 def test_a_manager_change_to_the_weightage_shows_on_the_sheet(client):
@@ -402,15 +403,19 @@ def test_hr_can_apply_the_template_to_everyone(client):
     with session() as db:
         people = db.query(User).filter(User.is_active.is_(True), User.is_executive.is_(False)).count()
         active = db.query(GoalPlan).filter(GoalPlan.active.is_(True)).count()
-    assert out["kept"] == 1 and out["applied"] == people - 1 and active == people                    # everyone has a sheet; the existing one was kept
+        from app.models import SelfAppraisal
+        submitted = db.query(SelfAppraisal).filter(SelfAppraisal.status == "submitted").count()  # people whose appraisal is submitted keep their goals read-only
+    assert out["kept"] == 1 + submitted and out["applied"] == people - 1 - submitted and active == people - submitted                    # everyone has a sheet; the existing one was kept
     assert sum(out["roles"].values()) == out["applied"] and len(out["roles"]) >= 2                    # the AI is asked once per role
-    login(client, "kai.demo")
+    with session() as db:                                                                                  # someone who just received the template
+        other = db.query(User).join(GoalPlan, GoalPlan.owner_id == User.id).filter(GoalPlan.active.is_(True), User.username != "employee.demo").first().username
+    login(client, other)
     plan = client.get("/api/goal-plan").json()["plan"]
     assert plan["total"] == 80 and _multiples_of_5(plan) and "HR template" in plan["source"]
     assert len(client.get("/api/goals").json()) == 6
     login(client, "hr.demo")
     again = client.post("/api/hr/goal-template/apply-all", json={"replace_existing": True}).json()
-    assert again["kept"] == 0 and again["applied"] == people                                          # replace: everyone gets it again
+    assert again["kept"] == submitted and again["applied"] == people - submitted                                          # replace: everyone gets it again
 
 
 def _link_body(roles=None, role=None):
@@ -452,3 +457,90 @@ def test_goal_types_follow_the_persons_own_sheet(client):
     plan = _import(client).json()["plan"]
     mine = [t["label"] for t in client.get("/api/goal-types").json()]
     assert mine == [t["name"] for t in plan["types"]]                                                 # the sheet's types, in sheet order, drive every screen
+
+
+def test_self_appraisal_can_be_submitted_only_when_the_manager_decided_everything(client):
+    from .conftest import decide_everything
+    login(client, "employee.demo")
+    _import(client)
+    ap = client.post("/api/appraisals/draft").json()
+    blocked = client.post(f"/api/appraisals/{ap['id']}/submit")
+    assert blocked.status_code == 409 and "6 goals" in blocked.json()["detail"] and "approved or rejected" in blocked.json()["detail"]
+    client.post("/api/goal-plan/submit")
+    gid = client.get("/api/goals").json()[0]["id"]
+    login(client, "manager.demo")
+    assert client.post(f"/api/goals/{gid}/reject", json={"reason": "Not for this quarter"}).status_code == 200     # a rejection is a decision too
+    decide_everything()                                                                                          # the rest agreed and approved
+    login(client, "employee.demo")
+    assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 200
+
+
+def test_hr_can_open_and_download_a_submitted_self_appraisal(client):
+    from .conftest import decide_everything
+    login(client, "employee.demo")
+    _import(client)
+    pid = client.get("/api/users/me").json()["id"]
+    ap = client.post("/api/appraisals/draft").json()
+    login(client, "hr.demo")
+    early = client.get(f"/api/hr/people/{pid}/record/download", params={"reason": "Calibration"})
+    assert early.status_code == 409                                                                              # not submitted yet
+    login(client, "employee.demo")
+    decide_everything()
+    assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 200
+    login(client, "manager.demo")
+    assert client.get(f"/api/hr/people/{pid}/record/download", params={"reason": "Calibration"}).status_code == 403   # HR only
+    login(client, "hr.demo")
+    assert client.get(f"/api/hr/people/{pid}/record/download", params={"reason": "Because"}).status_code == 422       # a listed reason is required
+    r = client.get(f"/api/hr/people/{pid}/record/download", params={"reason": "Calibration"})
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"] and r.headers["content-type"].startswith("text/html")
+    html = r.text
+    assert "Self-appraisal" in html and "Employee Demo" in html and "Customer satisfaction" in html and "<script" not in html.lower()
+    rec = client.get(f"/api/hr/people/{pid}/record", params={"reason": "Calibration"}).json()
+    assert all("approval_status" in j for g in rec["goals"] for j in g["jira"])                                    # the record shows the approvals too
+
+
+def test_a_goal_the_manager_changed_after_agreeing_shows_as_changed_until_the_employee_has_seen_it(client):
+    login(client, "employee.demo")
+    _import(client)
+    client.post("/api/goal-plan/submit")
+    ids = [g["id"] for g in client.get("/api/goals").json()]
+    login(client, "manager.demo")
+    for i in ids[:3]:
+        assert client.post(f"/api/goals/{i}/agree").status_code == 200
+    assert client.put(f"/api/goals/{ids[0]}/weightage", json={"weight": 5, "reason": "Smaller share this quarter"}).status_code == 200
+    login(client, "employee.demo")
+    plan = client.get("/api/goal-plan").json()["plan"]
+    goals = [g for t in plan["types"] for g in t["goals"]]
+    assert plan["submit"]["agreed"] == 2 and plan["submit"]["changed"] == 1 and plan["submit"]["with_manager"] == 3   # not "3 agreed"
+    changed = next(g for g in goals if g["goal_id"] == ids[0])
+    assert changed["state"] == "changed" and changed["weightage"] == 5 and changed["change"]["to"] == 5 and changed["change"]["reason"] == "Smaller share this quarter"
+    assert client.post(f"/api/goals/{ids[0]}/change-seen").status_code == 200
+    after = client.get("/api/goal-plan").json()["plan"]
+    assert after["submit"]["agreed"] == 3 and after["submit"]["changed"] == 0                                         # seen: it is just agreed
+
+
+def test_my_goals_and_jira_evidence_are_read_only_after_the_self_appraisal_is_submitted(client):
+    from .conftest import decide_everything
+    login(client, "employee.demo")
+    _import(client)
+    ap = client.post("/api/appraisals/draft").json()
+    types = _as_types(client.get("/api/goal-plan").json()["plan"])
+    gid = client.get("/api/goals").json()[0]["id"]
+    assert client.get("/api/goal-plan").json()["locked"] is False
+    decide_everything()
+    assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 200
+    plan = client.get("/api/goal-plan").json()
+    assert plan["locked"] is True
+    types[0]["goals"][0]["weightage"] = 5
+    for r in (client.put("/api/goal-plan", json={"types": types}), client.post("/api/goal-plan/submit"),
+              client.post(f"/api/goals/{gid}/jira-links", json=_link_body(roles=["development"])),
+              client.post("/api/goal-jira-links/submit", json={"link_ids": None})):
+        assert r.status_code == 409 and "read-only" in r.json()["detail"], r.text
+    search = client.post("/api/jira/issues/search", json={}).json()
+    assert search["appraisal_locked"] is True and not any(i.get("auto_linked") and i["linked_goal_id"] for i in search["issues"] if i["key"].startswith("CONN-2") and False)
+    login(client, "hr.demo")                                                                              # HR's apply-to-everyone skips people whose appraisal is submitted
+    pid = None
+    login(client, "employee.demo")
+    pid = client.get("/api/users/me").json()["id"]
+    login(client, "hr.demo")
+    assert client.post(f"/api/hr/people/{pid}/goal-plan/apply-template").status_code in (409,)

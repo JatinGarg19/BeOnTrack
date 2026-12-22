@@ -114,4 +114,6 @@ def report_goals(db: Session, caller: Caller, user_id: int) -> dict:
     u = db.get(User, user_id)
     cycle = current_cycle(db, caller)
     goals = db.scalars(select(Goal).where(Goal.owner_id == user_id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
-    return {"user_id": u.id, "name": u.name, "goals": [_goal_out(db, g) for g in goals]}
+    from .models import SelfAppraisal
+    submitted = db.scalar(select(SelfAppraisal.id).where(SelfAppraisal.employee_id == u.id, SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.status == "submitted")) is not None
+    return {"user_id": u.id, "name": u.name, "goals": [_goal_out(db, g) for g in goals], "appraisal_submitted": submitted}

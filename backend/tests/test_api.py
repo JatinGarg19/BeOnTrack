@@ -82,6 +82,9 @@ def test_submit_locks_and_manager_sees_only_after_submit(client):  # AP-16
     login(client, "manager.demo")
     assert client.get(f"/api/appraisals/{ap['id']}").status_code == 404  # drafts stay private
     login(client, "employee.demo")
+    from .conftest import decide_everything
+    assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 409  # the manager has not decided on everything yet
+    decide_everything()
     assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 200
     assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 409
     login(client, "manager.demo")

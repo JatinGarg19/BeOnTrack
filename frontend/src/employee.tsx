@@ -770,6 +770,7 @@ function AddGoalForm({ type, used, limit, onDone }: { type: GoalType; used: numb
 // ---------------------------------------------------------------- Jira evidence
 
 export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: string; onChanged: () => void }) {
+  const locked = !!jira.data?.appraisal_locked;  // the self-appraisal is submitted: linking, editing and sending for approval are switched off
   const goals = useLoad<Goal[]>("/goals");
   const goalTypes = useLoad<GoalType[]>("/goal-types");
   const [pickType, setPickType] = useState<string>("");  // the category chosen in the popup; it can be one with no goal yet
@@ -912,22 +913,23 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
       </div>
       {jira.error && <p className="error">{jira.error}</p>}
       {jira.data && !jira.data.available && <p className="warnbox">{jira.data.reason}</p>}
+      {locked && <p className="wd-stale">Read-only: your self-appraisal is submitted, so Jira evidence can no longer be linked, changed or sent for approval. HR can reopen it if something has to change.</p>}
 
       <div className="jirastack">
         <section className="card">
           <h2>Issues <small>Linked automatically from the skill file. Click an issue to change its goal or role. Effort shows which issues took the most time.</small></h2>
           <div className="sendbar">
-            <button className="primary" disabled={busy || chosen.length === 0} onClick={sendForApproval}>Send for approval{chosen.length > 0 ? ` (${chosen.length})` : ""}</button>
+            <button className="primary" disabled={busy || locked || chosen.length === 0} onClick={sendForApproval}>Send for approval{chosen.length > 0 ? ` (${chosen.length})` : ""}</button>
             <span className="muted small">Tick the linked issues to send to your manager. Nothing is sent automatically, not even issues the app linked for you.</span>
           </div>
           <table className="issues">
-            <thead><tr><th className="pickcol"><input type="checkbox" aria-label="Select all issues that can be sent" checked={allPicked} disabled={allSendable.length === 0}
+            <thead><tr><th className="pickcol"><input type="checkbox" aria-label="Select all issues that can be sent" checked={allPicked} disabled={locked || allSendable.length === 0}
               onChange={() => setPicked(allPicked ? new Set() : new Set(allSendable.map((i) => i.key)))} /></th><th>Key</th><th>Issue</th><th>Jira status</th><th>Resolved</th><th>Effort taken</th><th>Status</th><th>Manager status</th></tr></thead>
             <tbody>
               {issues.map((i) => (
                 <tr key={i.key} className={`clickable ${i.key === selected ? "sel" : ""}`} onClick={() => { setSelected(i.key); setMessage(null); }}>
                   <td className="pickcol" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" aria-label={`Select ${i.key} for approval`} checked={picked.has(i.key)} disabled={!sendable(i)}
+                    <input type="checkbox" aria-label={`Select ${i.key} for approval`} checked={picked.has(i.key)} disabled={locked || !sendable(i)}
                       title={sendable(i) ? "Select to send to your manager" : i.link_id == null ? "Link it to a goal first" : i.approval_status === "pending" ? "Already sent, waiting for your manager" : i.approval_status === "approved" ? "Already approved" : i.approval_status === "rejected" ? "Your manager rejected this link: change its goal or remove it" : undefined}
                       onChange={() => togglePick(i.key)} /></td>
                   <td><code>{i.key}</code></td>
@@ -958,7 +960,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                 <p className="small"><b>{issue.summary}</b><br /><span className="muted">{issue.issue_type} · {issue.status} · {issue.relation}</span></p>
                 {issue.auto_linked && <p className="aibanner">✦ Linked automatically: {issue.auto_reason}. Change anything below if it is not right, then save.</p>}
                 <div className="aisuggest">
-                  <button onClick={() => askAi()} disabled={ai.busy}>{ai.busy ? "Thinking…" : "✦ AI suggestions"}</button>
+                  <button onClick={() => askAi()} disabled={ai.busy || locked}>{ai.busy ? "Thinking…" : "✦ AI suggestions"}</button>
                   <span className="muted small">Suggests a goal type and goal for this issue.</span>
                   {ai.error && <p className="error">{ai.error}</p>}
                   {issue.suggested_type && (
@@ -987,7 +989,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                   return (
                     <>
                       <label>Goal type
-                        <select value={curType} onChange={(e) => {
+                        <select disabled={locked} value={curType} onChange={(e) => {
                           setPickType(e.target.value);
                           const list = g.filter((x) => x.category === e.target.value);
                           setForm({ ...form, goal: (list.find((x) => x.id === issue.suggested_goal_id) ?? list.find(isAgreed) ?? list[0])?.id ?? 0 });
@@ -996,7 +998,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                         </select>
                       </label>
                       <label>Goal
-                        <select value={inType.some((x) => x.id === form.goal) ? form.goal : ""} disabled={inType.length === 0}
+                        <select value={inType.some((x) => x.id === form.goal) ? form.goal : ""} disabled={locked || inType.length === 0}
                           onChange={(e) => setForm({ ...form, goal: Number(e.target.value) })}>
                           {inType.length === 0 && <option value="">No {curType} goal yet</option>}
                           {inType.map((x) => <option key={x.id} value={x.id}>{x.success_criteria || x.title} · {x.weight} weightage{x.id === issue.suggested_goal_id ? " (suggested)" : ""}</option>)}
@@ -1011,18 +1013,18 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                 )}
                 <label>What did you do on this issue? <span className="muted small">Pick all that apply</span></label>
                 <div className="chips">
-                  {ROLES.map(([k, name]) => <button key={k} type="button" aria-pressed={form.roles.includes(k)} className={`rolechip ${form.roles.includes(k) ? "on" : ""}`}
+                  {ROLES.map(([k, name]) => <button key={k} type="button" aria-pressed={form.roles.includes(k)} disabled={locked} className={`rolechip ${form.roles.includes(k) ? "on" : ""}`}
                     onClick={() => setForm({ ...form, roles: form.roles.includes(k) ? form.roles.filter((x) => x !== k) : [...form.roles, k] })}>{name}</button>)}
                 </div>
                 <label>What changed (in your words) <span className="muted small">{form.roles.includes("others") ? "" : "Available when “Others” is picked"}</span>
-                  <textarea value={form.roles.includes("others") ? form.note : ""} maxLength={2000} disabled={!form.roles.includes("others")}
+                  <textarea value={form.roles.includes("others") ? form.note : ""} maxLength={2000} disabled={locked || !form.roles.includes("others")}
                     placeholder={form.roles.includes("others") ? "Describe what you did on this issue, for example: coordinated the release with support." : "Pick “Others” above to describe other work in your own words."}
                     onChange={(e) => setForm({ ...form, note: e.target.value })} />
                 </label>
                 <p className="muted small">Done in Jira does not prove impact. Describe what changed and who else contributed.</p>
                 <div className="row">
-                  <button className="primary" onClick={issue.linked_goal_id ? save : link} disabled={busy || !form.goal}>{issue.linked_goal_id ? "Save changes" : "Link evidence"}</button>
-                  {issue.linked_goal_id && <button className="danger" onClick={unlink} disabled={busy}>Remove link</button>}
+                  <button className="primary" onClick={issue.linked_goal_id ? save : link} disabled={busy || locked || !form.goal}>{issue.linked_goal_id ? "Save changes" : "Link evidence"}</button>
+                  {issue.linked_goal_id && <button className="danger" onClick={unlink} disabled={busy || locked}>Remove link</button>}
                   <button onClick={() => setSelected(null)}>{issue.linked_goal_id ? "Close" : "Cancel"}</button>
                 </div>
               </div>
@@ -1072,6 +1074,10 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
   const locked = !!data?.locked || ap?.status === "submitted";
   const usable = items.filter((i) => !i.flagged);
   const done = usable.filter((i) => i.description).length;
+  // Submit opens once the manager has decided on every goal (agreed or rejected) and every Jira link (approved or rejected).
+  const waitingGoals = (goals.data ?? []).filter((g) => !isAgreed(g) && g.status !== "rejected").length;
+  const waitingLinks = items.filter((i) => i.approval_status !== "approved").length;
+  const waiting = waitingGoals + waitingLinks;
   const redraft = async () => { const a = await api.post<Appraisal>("/appraisals/draft"); setAp(a); setStale(false); return a; };
   const draftAll = async (fresh?: WorkItem[]) => {
     setBusy("all"); setError(null);
@@ -1172,10 +1178,12 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
             <button className="ai" onClick={() => draftAll()} disabled={busy !== null || usable.length === 0 || locked}
               title={locked ? "Your self-appraisal is submitted, so it cannot be redrafted. HR can reopen it." : "The AI rewrites the descriptions and the appraisal from your latest linked work"}>
               {busy === "all" ? "Drafting…" : ap && done > 0 ? "✦ Redraft with AI" : "✦ Draft with AI"}</button>
-            {!locked && ap && done > 0 && <button className="primary" onClick={submit} disabled={busy !== null}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
+            {!locked && ap && done > 0 && <button className="primary" onClick={submit} disabled={busy !== null || waiting > 0}
+              title={waiting > 0 ? "Your manager has not decided on everything yet" : "Submit your self-appraisal"}>{busy === "submit" ? "Submitting…" : "Submit"}</button>}
           </div>
         </div>
         <p className="muted small">Laid out like My goals. The AI describes each linked Jira issue from its summary, status, your role and note, and the Jira comments (never the Jira description text); the first visit drafts it for you. Edit any line in your own words; the appraisal is drafted from them.</p>
+        {!locked && ap && done > 0 && waiting > 0 && <p className="wd-stale">You can submit once your manager has approved or rejected everything: {[waitingGoals ? `${waitingGoals} goal${waitingGoals === 1 ? "" : "s"}` : "", waitingLinks ? `${waitingLinks} Jira approval${waitingLinks === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")} still waiting.</p>}
         {locked && <p className="wd-stale">Your self-appraisal is submitted (version {ap?.version}), so Redraft and Submit are switched off. Ask HR to reopen it if you need to change it.</p>}
         {stale && ap && !locked && <p className="wd-stale">You changed descriptions since the last draft. Redraft, or just submit: your latest edits are included.</p>}
         {(work.error || error) && <p className="error">{work.error ?? error}</p>}
