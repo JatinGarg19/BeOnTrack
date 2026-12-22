@@ -411,3 +411,34 @@ def test_hr_can_apply_the_template_to_everyone(client):
     login(client, "hr.demo")
     again = client.post("/api/hr/goal-template/apply-all", json={"replace_existing": True}).json()
     assert again["kept"] == 0 and again["applied"] == people                                          # replace: everyone gets it again
+
+
+def _link_body(roles=None, role=None):
+    b = {"issue_key": "CONN-129", "contribution_note": ""}
+    if roles is not None:
+        b["contribution_roles"] = roles
+    if role is not None:
+        b["contribution_role"] = role
+    return b
+
+
+def test_work_types_on_a_jira_link_can_be_several_and_feed_the_effort(client):
+    from app import effort
+    login(client, "employee.demo")
+    _import(client)
+    gid = client.get("/api/goals").json()[0]["id"]
+    assert client.post(f"/api/goals/{gid}/jira-links", json=_link_body(roles=["boss"])).status_code == 422
+    assert client.post(f"/api/goals/{gid}/jira-links", json=_link_body(roles=[])).status_code == 422
+    ok = client.post(f"/api/goals/{gid}/jira-links", json=_link_body(roles=["development", "pr_review", "development"]))
+    assert ok.status_code == 200, ok.text
+    # the older single role is still accepted
+    gid2 = client.get("/api/goals").json()[1]["id"]
+    assert client.post(f"/api/goals/{gid2}/jira-links", json={**_link_body(role="implementer"), "issue_key": "CONN-101"}).status_code in (200, 409)
+    # effort: no work log -> the selected kinds set a minimum; logs and waiting-for-information win
+    assert effort.effort_level({}, "a", None)["effort"] == "low"
+    assert effort.effort_level({}, "a", ["development"])["effort"] == "medium"                     # 4 hours
+    assert effort.effort_level({}, "a", ["development", "db_changes", "pr_review"])["effort"] == "medium"
+    assert effort.role_floor(["development", "pr_review"]) == 4.25
+    assert effort.effort_level({"time_by_account": {"a": 1800}}, "a", ["development"])["effort"] == "low"   # work logs win
+    waiting = {"comments": [{"account": "a", "text": "need more info please provide logs"}]}
+    assert effort.effort_level(waiting, "a", ["development"])["effort"] == "low"                  # nothing counts while waiting

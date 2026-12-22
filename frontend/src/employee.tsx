@@ -8,7 +8,10 @@ import { PageHead, day, daysBetween, fullDay, label, longDay, stamp, statusChip,
 export type Nav = (tab: string, opts?: { issue?: string; goal?: number; type?: string; appraisal?: number }) => void;
 export type Jira = { data: JiraResult | null; busy: boolean; error: string | null; refresh: (jql?: string) => Promise<void>; reset: () => void };
 
-const ROLES = ["owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"];
+/** What you did on an issue; several can be picked. */
+const ROLES: [string, string][] = [["development", "Development"], ["qa_validation", "QA validation"], ["implementation", "Implementation"], ["db_changes", "DB changes"],
+  ["design_impl", "Design implementation"], ["pr_review", "PR review"], ["pr_merge", "PR merge"], ["others", "Others"]];
+const roleLabel = (keys: string[] | undefined | null, fallback?: string | null) => (keys?.length ? keys : fallback ? [fallback] : []).map((k) => ROLES.find((r) => r[0] === k)?.[1] ?? label(k)).join(", ");
 
 function goalChip(status: string) {
   const cls = status === "active" ? "ok" : status === "completed" ? "info" : status === "at_risk" ? "warn" : "grey";
@@ -622,7 +625,7 @@ export function MyGoals({ go, focus, focusType, n, optional, onChanged }: { go: 
                   <div key={j.link_id} className="evrow">
                     <code>{j.key}</code>
                     <div className="grow"><b>{j.summary}</b>
-                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · role: {j.contribution_role}{j.effort ? ` · effort ${j.effort}` : ""} · <ApprovalChip status={j.approval_status} comment={j.manager_comment} /></div>
+                      <div className="muted small">{j.status}{j.resolved ? ` ${day(j.resolved)}` : ""} · work: {roleLabel(j.contribution_roles, j.contribution_role)}{j.effort ? ` · effort ${j.effort}` : ""} · <ApprovalChip status={j.approval_status} comment={j.manager_comment} /></div>
                       {(j.approval_status === "changes_requested" || j.approval_status === "rejected") && j.manager_comment && <div className="small error">Manager {j.approval_status === "rejected" ? "rejected this link" : "asks"}: {j.manager_comment}</div>}
                       {j.contribution_note && <div className="small">“{j.contribution_note}”</div>}</div>
                   </div>
@@ -748,7 +751,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   const goalTypes = useLoad<GoalType[]>("/goal-types");
   const [pickType, setPickType] = useState<string>("");  // the category chosen in the popup; it can be one with no goal yet
   const [selected, setSelected] = useState<string | null>(focus ?? null);
-  const [form, setForm] = useState<{ goal: number; role: string; note: string }>({ goal: 0, role: "implementer", note: "" });
+  const [form, setForm] = useState<{ goal: number; roles: string[]; note: string }>({ goal: 0, roles: ["development"], note: "" });
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   type Suggestion = { goal_id: number; goal_type: string; goal: string; confidence: string; reason: string };
@@ -772,17 +775,17 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
   useEffect(() => {
     if (!issue) return;
     if (issue.linked_goal_id) {
-      setForm({ goal: issue.linked_goal_id, role: issue.contribution_role ?? "implementer", note: issue.contribution_note ?? "" });
+      setForm({ goal: issue.linked_goal_id, roles: issue.contribution_roles?.length ? issue.contribution_roles : ["development"], note: issue.contribution_note ?? "" });
       setPickType(g.find((x) => x.id === issue.linked_goal_id)?.category ?? "");
       return;
     }
     // A sensible starting role from how you worked on the issue; you can change it.
     const how = issue.involvement ?? [];
-    const role = how.includes("assignee") || how.includes("past_assignee") || how.includes("logged_work") ? "implementer"
-      : how.includes("reporter") ? "owner" : how.includes("changed_status") ? "coordinator" : "reviewer";
+    const roles = how.includes("assignee") || how.includes("past_assignee") || how.includes("logged_work") ? ["development"]
+      : how.includes("reporter") ? ["others"] : how.includes("changed_status") ? ["others"] : ["pr_review"];
     const ofSuggestedType = issue.suggested_type ? (g.find((x) => x.category === issue.suggested_type && isAgreed(x)) ?? g.find((x) => x.category === issue.suggested_type)) : undefined;
     const goalId = issue.suggested_goal_id ?? ofSuggestedType?.id ?? (issue.suggested_type ? 0 : g[0]?.id ?? 0);  // no goal of the recommended category: none picked yet
-    setForm({ goal: goalId, role, note: "" });
+    setForm({ goal: goalId, roles, note: "" });
     setPickType(issue.suggested_type ?? g.find((x) => x.id === goalId)?.category ?? "");
   }, [selected, !!goals.data]);
 
@@ -836,7 +839,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue) return;
     setBusy(true);
     try {
-      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_role: form.role, contribution_note: form.note });
+      await api.post(`/goals/${form.goal}/jira-links`, { issue_key: issue.key, contribution_roles: form.roles, contribution_note: form.note });
       await done(`Linked ${issue.key} to ${goalName(form.goal)}.`);
       setSelected(null);  // saved: close the popup; the confirmation shows on the page
     } catch (e) { fail(e); }
@@ -846,7 +849,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
     if (!issue?.link_id) return;
     setBusy(true);
     try {
-      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_role: form.role, contribution_note: form.note });
+      await api.patch(`/goal-jira-links/${issue.link_id}`, { goal_id: form.goal, contribution_roles: form.roles, contribution_note: form.note });
       await done(`Saved your changes to ${issue.key}.`);
       setSelected(null);
     } catch (e) { fail(e); }
@@ -983,9 +986,10 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
                 {issue.link_id != null && issue.effort && (
                   <p className="effortbox">Effort taken: <b>{issue.effort === "high" ? "High" : issue.effort === "medium" ? "Medium" : "Low"}</b>{issue.effort_basis ? ` (worked out from ${issue.effort_basis})` : ""}. Read-only, and not a weightage.</p>
                 )}
-                <label>Your role</label>
+                <label>What did you do on this issue? <span className="muted small">Pick all that apply</span></label>
                 <div className="chips">
-                  {ROLES.map((r) => <button key={r} className={`rolechip ${form.role === r ? "on" : ""}`} onClick={() => setForm({ ...form, role: r })}>{label(r)}</button>)}
+                  {ROLES.map(([k, name]) => <button key={k} type="button" aria-pressed={form.roles.includes(k)} className={`rolechip ${form.roles.includes(k) ? "on" : ""}`}
+                    onClick={() => setForm({ ...form, roles: form.roles.includes(k) ? form.roles.filter((x) => x !== k) : [...form.roles, k] })}>{name}</button>)}
                 </div>
                 <label>What changed (in your words)
                   <textarea value={form.note} maxLength={2000} placeholder="For example: added back-off for 429s; 4 new tests cover it."
@@ -1016,7 +1020,7 @@ export function JiraEvidence({ jira, focus, onChanged }: { jira: Jira; focus?: s
 // ---------------------------------------------------------------- Self-appraisal
 
 type WorkItem = { link_id: number; goal_id: number; goal: string; category: string; key: string; summary: string; issue_type: string | null;
-  status: string | null; resolved: string | null; contribution_role: string; contribution_note: string; description: string | null;
+  status: string | null; resolved: string | null; contribution_role: string; contribution_roles?: string[]; contribution_note: string; description: string | null;
   source: "ai" | "rules" | "employee" | null; flagged: boolean; effort?: string | null; effort_basis?: string | null; approval_status?: string; manager_comment?: string | null };
 type WorkItems = { locked: boolean; items: WorkItem[]; described?: number; note?: string | null };
 const SOURCE_LABEL: Record<string, [string, string]> = { ai: ["AI draft", "ai"], rules: ["Fixed rules", "rules"], employee: ["Your words", "mine"] };
@@ -1099,7 +1103,7 @@ export function SelfAppraisal({ optional }: { optional?: boolean }) {
       <div key={i.link_id} className={`wd-item ${i.flagged ? "flagged" : ""}`}>
         <div className="wd-head">
           <code>{i.key}</code><b className="grow">{i.summary}</b>
-          <span className="muted small">{i.issue_type} · {i.status} · {i.contribution_role}</span>
+          <span className="muted small">{i.issue_type} · {i.status} · {roleLabel(i.contribution_roles, i.contribution_role)}</span>
           {!i.flagged && i.effort && <EffortLevel level={i.effort} basis={i.effort_basis} />}
           {!i.flagged && <ApprovalChip status={i.approval_status} comment={i.manager_comment} />}
         </div>

@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit, clock, cycles
-from .goal_types import NOT_AGREED
+from .goal_types import NOT_AGREED, link_roles
 from .models import Goal, GoalJiraLink, JiraIssueSnapshot, User
 from .security import Caller
 from .services import current_cycle, effort_levels
@@ -26,7 +26,7 @@ def _row(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal, score: dict | 
     f = snap.fields or {}
     return {"link_id": link.id, "key": snap.issue_key, "summary": f.get("summary", ""), "issue_type": f.get("issue_type"), "status": f.get("status"),
             "resolved": f.get("resolved"), "goal_id": goal.id, "goal_type": goal.category, "goal": goal.success_criteria or goal.title, "goal_weight": goal.weight,
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "", "description": link.work_summary,
+            "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note or "", "description": link.work_summary,
             "effort": (score or {}).get("effort"), "effort_basis": (score or {}).get("effort_basis"),
             "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment,
             "approved_at": link.approved_at.isoformat() if link.approved_at else None, "auto_linked": bool(link.auto_linked),

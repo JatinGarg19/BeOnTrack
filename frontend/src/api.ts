@@ -68,14 +68,14 @@ export type Goal = {
 export type Issue = {
   key: string; summary: string; issue_type: string; status: string; resolved: string | null; updated: string | null;
   assignee: string | null; flagged: string | null; assigned_to_me: boolean; relation: string; involvement: string[];
-  linked_goal_id: number | null; linked_goal_type?: string | null; link_id: number | null; contribution_role: string | null; contribution_note: string | null; effort?: string | null; effort_basis?: string | null; auto_linked?: boolean; auto_reason?: string | null;
+  linked_goal_id: number | null; linked_goal_type?: string | null; link_id: number | null; contribution_role: string | null; contribution_roles?: string[]; contribution_note: string | null; effort?: string | null; effort_basis?: string | null; auto_linked?: boolean; auto_reason?: string | null;
   approval_status?: string | null; manager_comment?: string | null; suggested_type?: string | null; suggested_reason?: string | null;
   suggested_goal_id: number | null;
 };
 export type JiraResult = { available: boolean; reason?: string; source?: string; jql: string; query_note?: string | null; default_jql?: string; refreshed_at?: string; issues: Issue[] };
 export type GoalEvidence = {
   goal: Goal;
-  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_note: string; effort?: string | null; effort_basis?: string | null; approval_status?: string; manager_comment?: string | null }[];
+  jira: { link_id: number; key: string; summary: string; status: string; resolved: string | null; contribution_role: string; contribution_roles?: string[]; contribution_note: string; effort?: string | null; effort_basis?: string | null; approval_status?: string; manager_comment?: string | null }[];
 };
 export type Claim = { text: string; source_type: string; evidence_refs: string[]; label: string };
 export type Appraisal = {

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Goal, GoalJiraLink, JiraIssueSnapshot, ReviewCycle
+from ..goal_types import link_roles
 from .tracing import traced
 from .provider import Provider
 
@@ -92,7 +93,7 @@ def build_context(db: Session, employee_id: int, cycle: ReviewCycle) -> dict:
                 excluded += 1
                 continue
             item = {"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
-                    "contribution_role": link.contribution_role, "contribution_note": link.contribution_note}
+                    "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note}
             if link.work_summary:  # the employee's 1-2 line description of the work (drafted by AI, edited by them)
                 item["work_description"] = link.work_summary
             evidence.append(item)

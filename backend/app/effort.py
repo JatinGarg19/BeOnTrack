@@ -6,12 +6,18 @@ Hours are worked out inside and never shown: the screens only say "Effort taken:
    "need more info"). While an issue waits for information no time counts; it starts again with the work after a colleague's reply.
 3. Status history (days In Progress, reopened) and pull requests (size, review rounds) correct the comment-based estimate.
 4. Nothing at all: half an hour.
+5. The kinds of work the person selected on the link (development, QA validation, implementation, DB changes, design implementation, PR review,
+   PR merge, others) set a minimum when there is no work log (see ROLE_HOURS). Several selected kinds add up, the largest in full and a quarter of each other.
 """
 import re
+
+from .goal_types import CONTRIBUTION_ROLES
 
 LOW_BELOW, MEDIUM_BELOW = 2.0, 6.0  # hours: under 2 is Low, 2 to under 6 is Medium, 6 and over is High
 HOURS = {"code": 4.0, "config": 1.5, "check": 1.0}
 BASELINE = 0.5
+# the least effort each kind of work stands for, used only when there is no work log (see data/skills/effort/SKILL.md)
+ROLE_HOURS = {"development": 4.0, "implementation": 4.0, "design_impl": 4.0, "db_changes": 2.0, "qa_validation": 1.5, "pr_review": 1.0, "pr_merge": 0.5, "others": 0.5}
 CAP = 24.0
 
 _WORDS = {
@@ -53,7 +59,13 @@ def _from_comments(comments: list[dict], account: str) -> tuple[float, str]:
     return (hours or BASELINE), (f"your comments show {names[kind]}" if kind else "your comments")
 
 
-def estimate_hours(fields: dict | None, account: str | None) -> tuple[float, str]:
+def role_floor(roles: list[str] | None) -> float:
+    """The minimum hours for the kinds of work selected: the largest in full plus a quarter of each of the others."""
+    vals = sorted((ROLE_HOURS[r] for r in (roles or []) if r in ROLE_HOURS), reverse=True)
+    return (vals[0] + 0.25 * sum(vals[1:])) if vals else 0.0
+
+
+def estimate_hours(fields: dict | None, account: str | None, roles: list[str] | None = None) -> tuple[float, str]:
     """(hours, basis) for this person on the issue described by a Jira snapshot's allowlisted fields."""
     f = fields or {}
     logged = (f.get("time_by_account") or {}).get(account or "", 0)
@@ -74,6 +86,10 @@ def estimate_hours(fields: dict | None, account: str | None) -> tuple[float, str
             extra.append("history")
     if extra:
         basis += " and " + " and ".join(dict.fromkeys(extra))
+    floor = role_floor(roles)
+    if hours > 0 and floor > hours:  # nothing is counted while the issue waits for information (hours is 0 then)
+        hours = floor
+        basis += " and the work you selected (" + ", ".join(CONTRIBUTION_ROLES[r] for r in roles if r in CONTRIBUTION_ROLES) + ")"
     return min(hours, CAP), basis
 
 
@@ -81,6 +97,6 @@ def level(hours: float) -> str:
     return "low" if hours < LOW_BELOW else "medium" if hours < MEDIUM_BELOW else "high"
 
 
-def effort_level(fields: dict | None, account: str | None) -> dict:
-    hours, basis = estimate_hours(fields, account)
+def effort_level(fields: dict | None, account: str | None, roles: list[str] | None = None) -> dict:
+    hours, basis = estimate_hours(fields, account, roles)
     return {"effort": level(hours), "effort_basis": basis}

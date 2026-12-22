@@ -32,7 +32,7 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
       await api.post("/auth/demo-login", { username: pick });
       onSignedIn();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 404 ? "Demo sign-in is off (DEMO_MODE=false)." : (e as Error).message);
+      setError(e instanceof ApiError && e.status === 404 ? (e.message === "Unknown demo user" ? `${chosen.name} does not exist in this database yet. Pick another person, or ask whoever manages the data to run the organisation update.` : "Demo sign-in is off (DEMO_MODE=false).") : (e as Error).message);
     }
     setBusy(false);
   };
@@ -125,8 +125,7 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
       <button className="danger solid" onClick={() => delCall(`/goals/${g.id}/delete-decision`, { approve: true }, `Deleted “${g.title}”.`)}>Approve deletion</button>{" "}
       <button onClick={() => setDel({ id: g.id, title: g.title, mode: "decline", text: "" })}>Decline…</button></>;
     // Managers cannot delete goals. A proposed goal can be rejected, with a reason the employee sees; the employee then deletes it or proposes a new one.
-    if (g.status === "draft" || g.status === "pending_approval") return <button className="danger" disabled={editing?.id === g.id} onClick={() => setDel({ id: g.id, title: g.title, mode: "reject", text: "" })}>Reject…</button>;
-    return null;
+    return null;  // no Reject button: the manager agrees a goal or changes its weightage
   };
   const agree = async (g: Goal) => {
     try {

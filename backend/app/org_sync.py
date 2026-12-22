@@ -107,6 +107,7 @@ def _plan(db: Session, caller: Caller, text: str) -> dict:
     depts = {d.name: d.id for d in db.scalars(select(Department))}
     dept_name = {v: k for k, v in depts.items()}
     current_root = next((u for u in users if u.is_active and u.manager_id is None), None)
+    root_names = {u.username for u in users if u.is_active and u.manager_id is None}  # a separate line of the organisation (for example HR) can also have a blank manager_id
 
     rows, seen = [], {}
     for i, raw in enumerate(reader, start=2):  # row 1 is the header
@@ -177,8 +178,8 @@ def _plan(db: Session, caller: Caller, text: str) -> dict:
             continue
         m = r["manager_id"]
         if not m:
-            if not current_root or eid != current_root.username:
-                err("Only the current top of the organisation can have a blank manager_id")
+            if eid not in root_names:
+                err("Only a current top of the organisation can have a blank manager_id")
         elif m == eid:
             err("A person cannot be their own manager")
         elif m in final and not final[m]["active"]:

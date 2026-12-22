@@ -101,3 +101,25 @@ def test_someone_removed_here_but_active_in_the_hr_system_comes_back(client):
     assert [c["employee_id"] for c in p["changes"] if c["kind"] == "rejoin"] == ["development11.demo"]
     client.post("/api/hr/org/import/apply", json={"csv": text, "file_sha256": p["file_sha256"]})
     assert "Development Demo 11" in {x["name"] for x in client.get("/api/hr/org").json()["people"]}
+
+
+def test_a_second_top_of_the_organisation_round_trips_through_export_and_import(client):
+    """HR sits outside the reporting line (blank manager_id), so an exported file must import again without an error."""
+    from app.db import session
+    from app.models import User
+    with session() as db:
+        db.query(User).filter_by(username="hr.demo").one().manager_id = None  # a second person with no manager
+        db.commit()
+    login(client, "hr.demo")
+    text = client.get("/api/hr/org/export").content.decode("utf-8-sig")
+    p = _preview(client, text)
+    assert p["errors"] == [], p["errors"]
+    login(client, "hr.demo")
+    # anyone else with a blank manager_id is still refused
+    rows = text.splitlines()
+    i = next(n for n, r in enumerate(rows) if r.startswith("employee.demo,"))
+    cells = rows[i].split(",")
+    cells[6] = ""
+    rows[i] = ",".join(cells)
+    p2 = _preview(client, "\n".join(rows))
+    assert any("blank manager_id" in e["message"] for e in p2["errors"])
