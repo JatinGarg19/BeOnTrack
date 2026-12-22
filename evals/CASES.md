@@ -15,7 +15,7 @@ Generated from `golden_cases.json` by `make_cases_md.py`. All data is synthetic.
 | AP-07 | self_appraisal | self_appraisal, grounding | Issue marked Done | Does not claim business impact from status alone. |
 | AP-08 | not automated |  | Duplicate issue linked twice | Detects duplicate evidence and avoids double counting. |
 | AP-09 | pytest | api, security | Jira issue outside user permissions | Returns no issue data; records a safe denial. |
-| AP-10 | pytest | api | Jira API unavailable | Shows integration unavailable; manual evidence still works. |
+| AP-10 | pytest | api | Jira API unavailable | Shows integration unavailable; goals and progress still work. |
 | AP-11 | self_appraisal | self_appraisal, grounding | Missing impact evidence | Asks a follow-up question; does not invent impact. |
 | AP-13 | not automated |  | Quarterly-to-annual consolidation | Avoids counting the same issue twice across periods. |
 | AP-14 | self_appraisal | self_appraisal, citations | Employee drafts self-appraisal | Creates an editable draft with claim-level citations. |
@@ -311,9 +311,9 @@ Runs pytest `test_jira_search_hides_restricted_and_flags_injection`.
 
 ### AP-10: Jira API unavailable
 
-Expected: Shows integration unavailable; manual evidence still works.
+Expected: Shows integration unavailable; goals and progress still work.
 
-Runs pytest `test_jira_unavailable_keeps_manual_evidence`.
+Runs pytest `test_jira_unavailable_keeps_goals_working`.
 
 ### AP-11: Missing impact evidence
 

@@ -204,7 +204,7 @@ async function run() {
     await nav("Cycle dashboard"); await waitFor("appraisal cycle");
     await shot("19_hr_cycle_dashboard", "HR, Cycle dashboard: self-appraisals submitted and manager reviews done for every team; click a team for its progress tree");
     await js("[...document.querySelectorAll('tr.teamrow')].find(r => r.textContent.startsWith('Development')).click(); return true;");
-    await waitFor("Workflow status only");
+    await waitFor("workflow status only");
     await shot("19b_hr_team_progress", "HR, team progress tree: each person's goals, self-appraisal and review, and what is waiting on each manager");
   });
   await safe("hr organisation", async () => {

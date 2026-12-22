@@ -179,13 +179,13 @@
    "id": "AP-10",
    "type": "api",
    "scenario": "Jira API unavailable",
-   "assertion": "Shows integration unavailable; manual evidence still works.",
+   "assertion": "Shows integration unavailable; goals and progress still work.",
    "automated": true,
    "flow": "pytest",
    "tags": [
     "api"
    ],
-   "test": "test_jira_unavailable_keeps_manual_evidence"
+   "test": "test_jira_unavailable_keeps_goals_working"
   },
   {
    "id": "AP-11",

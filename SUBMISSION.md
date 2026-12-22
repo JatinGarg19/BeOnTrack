@@ -59,7 +59,7 @@ A standalone web app with its own backend and database; no Claude desktop agent 
 | Assertions | Programmatic checks in `evals/checks.py`: citations only to records sent, unverified labels, no rating, pay or comparison language, length limits, refusal cases |
 | Rubric | Predefined 0–2 rubric with six dimensions (`evals/rubric.json`); a case passes only with every check and the rubric (no 0, at least 75%) |
 | LLM judge | `evals/judge.py`, run on live runs. **Open:** a live run with the judge on the Claude API |
-| Tests | 220 backend tests (`pytest`, 22 December 2026), including the eval harness, on every change |
+| Tests | 228 backend tests (`pytest`, 22 December 2026), including the eval harness, on every change |
 | Tracing | Every model call logged as metadata only (flow, model, prompt version, latency, tokens, outcome) in `backend/logs/ai_calls.jsonl` |
 
 **Since the report:** AP-21 (small-team suppression) became a manual case when every team's counts were shown (21 December 2026);
