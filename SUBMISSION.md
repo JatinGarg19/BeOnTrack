@@ -86,7 +86,7 @@ holds names only.
 
 ## 5. README
 
-[README.md](README.md): copy `.env.example` to `.env`, set `SESSION_SECRET` and `POSTGRES_PASSWORD`, run `docker compose up --build`,
+[README.md](README.md): copy `.env.example` to `.env`, set `SESSION_SECRET`, run `docker compose up --build`,
 open http://localhost:8080 and sign in as a demo user. For Claude, set `MODEL_PROVIDER=claude` and the `ANTHROPIC_API_KEY` user
 environment variable. Tests: `pytest`; evals: `scripts/run_evals.ps1`.
 

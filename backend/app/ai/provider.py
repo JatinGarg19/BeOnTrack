@@ -45,7 +45,10 @@ class ClaudeProvider:
 
         self._anthropic = anthropic
         key = os.environ.get("ANTHROPIC_API_KEY") or _user_env("ANTHROPIC_API_KEY")
-        self.client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+        try:
+            self.client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+        except anthropic.AnthropicError as e:  # no API key or `ant auth login` credentials
+            raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY, or MODEL_PROVIDER=fake for offline use.") from e
         self.model = settings().claude_model
         self.effort = settings().claude_effort
 
@@ -72,6 +75,11 @@ class ClaudeProvider:
             raise ModelUnavailable(f"Claude API error {e.status_code}.") from e
         except a.APIConnectionError as e:
             raise ModelUnavailable("Could not reach the Claude API.") from e
+        except TypeError as e:
+            # The SDK raises TypeError at request time when no API key or login credentials are found.
+            if "authentication" in str(e).lower():
+                raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY, or MODEL_PROVIDER=fake for offline use.") from e
+            raise
         text = next((b.text for b in response.content if b.type == "text"), None)
         u = response.usage
         self.last_call = {
@@ -99,7 +107,7 @@ class OllamaProvider:
         self.url = settings().ollama_url.rstrip("/")
         self.model = settings().ollama_model
         if not self.model:
-            raise ModelUnavailable("Set OLLAMA_MODEL to a model you have pulled.")
+            raise ModelUnavailable("Set OLLAMA_MODEL to a model you have pulled.")  # only if the default is overridden with an empty value
 
     def complete_json(self, system: str, user: str, schema: dict, context: dict | None = None) -> dict:
         try:

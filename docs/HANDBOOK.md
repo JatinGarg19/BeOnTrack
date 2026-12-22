@@ -387,6 +387,8 @@ MCP server (stdio) ── same services, signed caller context
 | `reminders` | sender, recipient, topic, message, facts, status, day (one per person and topic per day) |
 | `audit_logs` | who, action, target, details, time |
 
+**Demo data in Docker:** the backend's database is a SQLite file in the `appdata` volume (`/data/beontrack.db`). On first start the container copies the team's snapshot (`backend/demo-data/beontrack-demo.db`) there; after that the volume keeps the changes. `docker compose down -v` deletes it, so the next start copies the snapshot again.
+
 ## 11. API reference
 
 All routes are under `/api`. Every change needs the session cookie and the `x-csrf-token` header.
@@ -410,7 +412,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 
 ### 12.1 Prerequisites
 - Python 3.12 and Node.js LTS (both installed on the build laptop; the venv is `backend\.venv`).
-- Postgres 17 for the demo database (local server, port 5432), or SQLite for a quick start.
+- SQLite by default (a file; Docker keeps it in the `appdata` volume), or Postgres 17 on a local server (port 5432).
 - Docker Desktop only for the one-command Compose start (not installed on the build laptop).
 
 ### 12.2 Configuration (`.env` at the repo root; copy from `.env.example`; never commit it)
@@ -418,13 +420,13 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Variable | Default | Purpose |
 |---|---|---|
 | `SESSION_SECRET` | none (required) | Signs session cookies and MCP contexts; 32+ random characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
-| `DATABASE_URL` | `sqlite:///./beontrack.db` | Demo: `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack` (written by `setup_local_postgres.ps1`) |
+| `DATABASE_URL` | `sqlite:///./beontrack.db` | Docker sets `sqlite:////data/beontrack.db`. Postgres: `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack` (written by `setup_local_postgres.ps1`) |
 | `DEMO_MODE` | `false` | `true` enables password-less demo sign-in |
 | `BEONTRACK_TODAY` | `2026-12-21` | Fixed app date |
-| `MODEL_PROVIDER` | `fake` | `claude`, `ollama` or `fake` |
+| `MODEL_PROVIDER` | `claude` | `claude`, `ollama` or `fake` (offline stand-in; use it when no API key is set) |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Claude model ID |
 | `CLAUDE_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `llama3.1:8b` | Local model; `MODEL_PROVIDER=ollama` alone switches to it (not used for the hackathon) |
 | `JIRA_MODE` | `mock` | `mock` (synthetic CONN and HR projects) or `cloud` (stub) |
 | `HR_SEARCH_SKILL_FILE` | the HR search skill | Path to the HR documents search skill (`backend/data/skills/hr-doc-search/SKILL.md`) |
 | `APPRAISAL_AGENT` | `true` | Draft the self-appraisal with the tool-calling agent (falls back to the single-call draft) |
@@ -446,8 +448,9 @@ npm run dev
 - Open http://localhost:5173 (or `http://<computer-name>:5173`; other computers need the firewall rule in the README).
 - In Claude Code's desktop app the same two servers are the "backend" and "frontend" configurations in `.claude/launch.json`. The backend runs **without `--reload`**: restart it after any backend change.
 - **Fresh install:** `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`, then `npm install` in `frontend`.
-- **Reset the demo data:** stop the backend, then `.\.venv\Scripts\python.exe -m app.seed --reset`. This wipes everything and reseeds; use it only when you mean to.
-- **Docker alternative:** `docker compose up --build` and open http://localhost:8080.
+- **Team demo data:** stop the backend, then copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` (see `backend/demo-data/README.md`).
+- **Reset the demo data:** stop the backend, then `.\.venv\Scripts\python.exe -m app.seed --reset`. This wipes everything and reseeds the larger original demo; use it only when you mean to.
+- **Docker alternative:** `docker compose up --build` and open http://localhost:8080. A new `appdata` volume gets a copy of the team snapshot; `docker compose down -v` deletes it, so the next `up` copies it again.
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
@@ -463,7 +466,7 @@ npm run dev
 cd E:\BeOnTrack\backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
-- 82 tests (21 December 2026), all passing. Tests use a temporary SQLite database, so they never touch the demo Postgres data. SQLite does not enforce foreign keys; tests that depend on cascades check the rows directly.
+- 219 tests (22 December 2026), all passing. Tests use a temporary SQLite database, so they never touch the demo Postgres data. SQLite does not enforce foreign keys; tests that depend on cascades check the rows directly.
 - Frontend: `npx tsc --noEmit` and `npm run build` in `frontend`.
 - CI: `.github/workflows/evals.yml` runs pytest on every push; a live eval runs only if a repository secret is set.
 
@@ -550,7 +553,7 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`). Or use the team's shared snapshot (the current 28-person organisation and its activity): copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` and point `DATABASE_URL` at it; see `backend/demo-data/README.md`.
 6. **Claude key:** [section 13](#13-switching-to-the-real-claude-model-new-api-key).
 7. **Claude Code:** open the repo folder. `CLAUDE.md` at the repo root loads automatically and points here. Claude Code's memory from the old environment does not move, so this handbook is the source of truth. Add the "backend" and "frontend" configurations to `.claude/launch.json` with the new paths.
-8. **Check:** `pytest -q` (82 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
+8. **Check:** `pytest -q` (219 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
 
 ## 15. Change log
 

@@ -3,6 +3,9 @@ import os
 from dataclasses import dataclass
 from datetime import date
 
+# Used when OLLAMA_MODEL is unset or blank, so MODEL_PROVIDER=ollama alone switches to the local model.
+DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
+
 
 def _bool(name: str, default: bool) -> bool:
     v = os.environ.get(name)
@@ -53,11 +56,11 @@ def load_settings() -> Settings:
         session_secret=secret,
         demo_mode=_bool("DEMO_MODE", False),
         today=date.fromisoformat(os.environ.get("BEONTRACK_TODAY", "2026-12-21")),
-        model_provider=os.environ.get("MODEL_PROVIDER", "fake").lower(),
+        model_provider=(os.environ.get("MODEL_PROVIDER") or "claude").strip().lower(),
         claude_model=os.environ.get("CLAUDE_MODEL", "claude-opus-5-5"),
         claude_effort=os.environ.get("CLAUDE_EFFORT", "medium"),
         ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
-        ollama_model=os.environ.get("OLLAMA_MODEL", ""),
+        ollama_model=os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
         jira_mode=os.environ.get("JIRA_MODE", "mock").lower(),
         mock_jira_file=os.environ.get("MOCK_JIRA_FILE", os.path.join(here, "..", "data", "mock_jira", "conn_issues.json")),
         cookie_secure=_bool("COOKIE_SECURE", False),

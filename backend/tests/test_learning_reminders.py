@@ -156,10 +156,22 @@ def test_suggestions_and_summary_stay_in_scope(client, monkeypatch):
 
 def test_reminder_ai_falls_back_when_model_is_down(client, monkeypatch):
     monkeypatch.setenv("MODEL_PROVIDER", "ollama")
-    monkeypatch.setenv("OLLAMA_MODEL", "")  # unavailable on purpose
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # nothing listens there: unavailable on purpose
     config.reset_settings()
     login(client, "manager.demo")
     emp = _uid(client, "Employee Demo")
     assert client.post("/api/reminders/draft", json={"recipient_id": emp, "topic": "link_jira"}).json()["source"] == "template"
     assert client.get("/api/reminders/suggestions").json()["source"] == "rules"
     assert client.get("/api/reminders/summary").json()["source"] == "rules"
+
+
+def test_reminder_ai_falls_back_when_claude_has_no_key(client, monkeypatch):
+    # Claude is the default provider; with no credentials the app must fall back, not return a server error.
+    monkeypatch.setenv("MODEL_PROVIDER", "claude")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    config.reset_settings()
+    login(client, "manager.demo")
+    emp = _uid(client, "Employee Demo")
+    assert client.post("/api/reminders/draft", json={"recipient_id": emp, "topic": "link_jira"}).json()["source"] == "template"
+    assert client.get("/api/reminders/suggestions").json()["source"] == "rules"

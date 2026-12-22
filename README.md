@@ -9,17 +9,42 @@ the manager reviews it, and HR sees workflow counts. People make every decision;
 ## Prerequisites
 - Docker Desktop (with WSL 2 on Windows)
 - For local development without Docker: Python 3.12 and Node.js (LTS)
-- Optional: a Claude API key (`ANTHROPIC_API_KEY`), and Ollama with a small model pulled, for the local-model bonus
+- A Claude API key (`ANTHROPIC_API_KEY`) for the AI features, which use Claude by default. Without one, the rest of the app works, and `MODEL_PROVIDER=fake` gives offline stand-in answers.
+- Optional: Ollama with `llama3.1:8b` pulled, for the local-model bonus
 
 ## Start (one command)
 ```bash
-cp .env.example .env        # then set SESSION_SECRET and POSTGRES_PASSWORD
+cp .env.example .env        # then set SESSION_SECRET
 docker compose up --build
 ```
-Open http://localhost:8080 and sign in as a demo user. The backend seeds the demo data on first start.
+Open http://localhost:8080 and sign in as a demo user. On first start the backend copies the team's demo snapshot (`backend/demo-data/beontrack-demo.db`) into its SQLite database (see [Database](#database-sqlite)).
+
+**On Windows, double-click instead:**
+- **`Start BeOnTrack.bat`:**
+  - starts Docker Desktop if it isn't running;
+  - on first run, creates `.env` with random secrets;
+  - builds and starts the containers, then opens the browser.
+- **`Stop BeOnTrack.bat`:** stops the containers. The database is kept in the `appdata` volume.
+- **`BeOnTrack.exe` (optional, with the app icon):**
+  - **Build:** run `.\scripts\build_exe.ps1`. It uses the C# compiler that ships with Windows, so nothing is downloaded.
+  - **What it does:** runs `Start BeOnTrack.bat`. A copy elsewhere, such as on the desktop, still finds the project folder it was built in.
+  - **Git:** the `.exe` itself is not committed.
+- **Updating to the latest code: double-click `Update BeOnTrack.bat`** (or run `.\scripts\update_and_build.ps1`). One run does the whole update, and stops at the first problem with a message:
+  1. Puts your uncommitted changes aside.
+  2. Merges `origin/main`, then puts your changes back.
+  3. Installs new backend packages.
+  4. Runs the tests.
+  5. Rebuilds and restarts Docker.
+  6. Builds `BeOnTrack.exe` and `dist\BeOnTrack.zip`.
+
+  It never commits or pushes. Options: `-SkipTests`, `-NoPull` (rebuild only), `-NoZip`, `-ResetData` (wipe the Docker database and reload the demo data; asks first).
+- **Sharing with someone else:**
+  - **Build:** run `.\scripts\package.ps1`. It writes `dist\BeOnTrack.zip`, about 7 MB.
+  - **What's in it:** the app, the launchers, `BeOnTrack.exe` and a "HOW TO START" note. It never includes `.env`.
+  - **The recipient:** needs Docker Desktop. They unzip the file and double-click `BeOnTrack.exe`.
 
 ## Demo users (DEMO_MODE=true only, no passwords)
-The local database holds a small organisation (loaded by `python -m app.reorg --apply`, see the handbook):
+A new database gets the team's shared demo data (the 28-person organisation and its activity) from `backend/demo-data/beontrack-demo.db`. The sign-in users:
 
 | User | Role | Sees |
 |---|---|---|
@@ -27,17 +52,19 @@ The local database holds a small organisation (loaded by `python -m app.reorg --
 | amit.demo | Employee (Jira account acc-employee) | Own goals, evidence and appraisal |
 | harpreet.demo | Employee (Jira account acc-kai) | Own goals, evidence and appraisal |
 | prerna.demo | HR | Cycle workflow counts for every team, with a progress tree per team; organisation; profile requests |
+| kaval.demo | Executive (Chief Financial Officer) | Company view; view-only organisation |
 
-`python -m app.seed --reset` (and the automated tests) still create the larger original demo (employee.demo, manager.demo, hr.demo, executive.demo and about 60 others). The previous data of the local database is kept in `bak_<date>_<table>` tables.
+The automated tests (and `python -m app.seed --reset`) still create the larger original demo (employee.demo, manager.demo, hr.demo, executive.demo and about 60 others). The previous data of the local database is kept in `bak_<date>_<table>` tables.
 
 ## Configuration (`.env`)
 | Variable | Purpose |
 |---|---|
 | `SESSION_SECRET` | Signs session cookies and MCP caller contexts (32+ random characters) |
 | `DEMO_MODE` | `true` enables password-less demo sign-in; keep `false` elsewhere |
-| `MODEL_PROVIDER` | `claude`, `ollama` or `fake` (offline, development only) |
+| `MODEL_PROVIDER` | `claude` (default), `ollama` (local model; this one setting switches it) or `fake` (offline stand-in, for development or a demo without a key) |
 | `CLAUDE_MODEL`, `CLAUDE_EFFORT` | Default `claude-opus-5-5`, effort `medium` |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Local model for the +5 bonus |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Local model for the +5 bonus. `OLLAMA_MODEL` defaults to `llama3.1:8b`; pull it first with `ollama pull llama3.1:8b` |
+| `DATABASE_URL` | Default `sqlite:///./beontrack.db` (SQLite file in `backend`). Docker sets its own (`/data/beontrack.db` in the `appdata` volume). A `postgresql+psycopg://...` URL also works |
 | `JIRA_MODE` | `mock` (default) or `cloud` (post-hackathon stub) |
 | `BEONTRACK_TODAY` | Fixed app clock for demos and evals (default 2026-12-21) |
 
@@ -45,13 +72,26 @@ The Claude key is never stored in the repo: set `ANTHROPIC_API_KEY` on your mach
 
 When `MODEL_PROVIDER=claude`, requests use server-side refusal fallback (`fallbacks="default"`): if Claude declines a request on safety grounds, the API retries it on a fallback model. Remove `betas` and `fallbacks` in `backend/app/ai/provider.py` to turn it off.
 
+## Database (SQLite)
+BeOnTrack runs on a SQLite file. The demo data is the team's shared snapshot, `backend/demo-data/beontrack-demo.db` (see its [README](backend/demo-data/README.md)).
+
+- **Docker:** on first start the backend copies the snapshot to `/data/beontrack.db` in the `appdata` volume; after that the volume keeps your changes. At start-up the app adds missing tables and columns (`db.ensure_schema()`), so the snapshot keeps working after code updates.
+- **Start over with the demo data in Docker** (this **deletes** your Docker data):
+
+```powershell
+docker compose down -v
+```
+```powershell
+docker compose up -d
+```
+
 ## Local development without Docker
 ```bash
 cd backend
 python -m venv .venv && .venv\Scripts\activate      # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+copy demo-data\beontrack-demo.db beontrack.db          # the team's demo data (or: python -m app.seed --reset)
 set SESSION_SECRET=...  &  set DEMO_MODE=true            # PowerShell: $env:SESSION_SECRET="..."
-python -m app.seed --reset
 uvicorn app.main:app --reload --port 8000
 # in another terminal
 cd frontend && npm install && npm run dev              # http://localhost:5173, proxies /api to :8000
@@ -146,7 +186,7 @@ No tool takes a user ID; the caller comes from the signed context. The Skill is 
 
 ## Layout
 ```
-backend/app/        FastAPI app: api.py, services.py, security.py, models.py, seed.py, mcp_server.py, profile.py, progress.py, goal_types.py
+backend/app/        FastAPI app: api.py, services.py, security.py, models.py, db.py, seed.py, reorg.py, mcp_server.py, profile.py, progress.py, goal_types.py
 backend/app/ai/     provider adapter (claude | ollama | fake), self-appraisal agent, coach, guards, tracing
 backend/app/jira_adapter/   interface, mock adapter, cloud stub, mapping to allowlisted snapshots
 backend/data/mock_jira/     synthetic CONN issues (Jira REST v3 field names)
@@ -164,5 +204,5 @@ frontend/           React + TypeScript (Vite)
 ## Troubleshooting
 - `SESSION_SECRET must be set`: copy `.env.example` to `.env` and fill it in.
 - Demo sign-in returns 404: `DEMO_MODE` is not `true`.
-- Drafting returns 503: the model provider is unavailable. Linking Jira work and adding evidence still work; switch to `MODEL_PROVIDER=fake` to keep developing.
+- Drafting returns 503: the model provider is unavailable, for example `ANTHROPIC_API_KEY` is not set. Linking Jira work and adding evidence still work; set the key, or switch to `MODEL_PROVIDER=fake` to keep developing.
 - `python` opens the Microsoft Store on Windows: turn off the python.exe aliases under Settings → Apps → Advanced app settings → App execution aliases.
