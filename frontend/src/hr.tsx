@@ -1,6 +1,6 @@
 // HR screens: the organisation chart (web and column views, add and remove people, logged employee records)
 // and the HR document library.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type HrDoc, type HrDocAsk, type HrRecord, type Org, type OrgPerson } from "./api";
 import { OrgSyncButtons } from "./orgsync";
 import { PageHead, day, fullDay, label, statusChip, useLoad } from "./ui";
@@ -444,11 +444,38 @@ function Profile({ p, byId, onClose, onOpen }: { p: OrgPerson; byId: Map<number,
   );
 }
 
+/** HR only: the role this person's goal sheet is recommended for. Without a choice it is taken from their department. */
+function GoalRole({ p }: { p: OrgPerson }) {
+  const [info, setInfo] = useState<{ role: string; source: "hr" | "department"; roles: string[] } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { setInfo(null); setErr(""); api.get<typeof info>(`/hr/people/${p.id}/goal-role`).then(setInfo).catch((e) => setErr((e as Error).message)); }, [p.id]);
+  const set = async (role: string) => {
+    setErr("");
+    try { setInfo(await api.put<NonNullable<typeof info>>(`/hr/people/${p.id}/goal-role`, { role })); } catch (e) { setErr((e as Error).message); }
+  };
+  if (!info && !err) return null;
+  return (
+    <div className="goalrole">
+      <h3>Goal role</h3>
+      {info && (
+        <div className="row">
+          <select value={info.source === "hr" ? info.role : ""} onChange={(e) => set(e.target.value)} aria-label="Goal role">
+            <option value="">From department ({info.source === "department" ? info.role : "…"})</option>
+            {info.roles.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+          <span className="muted small">{info.source === "hr" ? "Set by HR" : "Taken from the department"}. The AI recommends this person's goals and weightage for this role; only HR can change it.</span>
+        </div>
+      )}
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
+
 function ProfileActions({ p }: { p: OrgPerson }) {
   const a = useContext(ActionsCtx);
   if (!a) return null;
   return (
     <div className="sideacts">
+      <GoalRole p={p} />
       <button className="primary" onClick={() => a.record(p)}>{p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>
       <div className="row">
         <button onClick={() => a.add(p)}>+ Add direct report</button>
@@ -790,6 +817,57 @@ function Markdown({ text }: { text: string }) {
   return <div className="doc">{out}</div>;
 }
 
+type GTemplate = { id: number; filename: string; title: string; uploaded_at: string; uploaded_by: string | null; types: { name: string; goals: string[] }[]; goals: number };
+
+/** HR's template for Goals and goal types: an Excel file whose goal types and goal names become a person's goal sheet when HR applies it. */
+function GoalsTemplate() {
+  const tpl = useLoad<{ template: GTemplate | null }>("/hr/goal-template");
+  const org = useLoad<Org>("/hr/org");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const t = tpl.data?.template ?? null;
+  const people = [...(org.data?.people ?? [])].sort((x, y) => x.name.localeCompare(y.name));
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    if (t && !window.confirm("Replace the current template for Goals and types with this file? People who already have a sheet keep it until you apply the new one.")) { if (file.current) file.current.value = ""; return; }
+    setBusy("upload"); setMsg(null);
+    try {
+      const b64: string = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("The file could not be read")); r.readAsDataURL(f); });
+      tpl.setData(await api.post<{ template: GTemplate | null }>("/hr/goal-template", { filename: f.name, content_base64: b64 }));
+      setMsg({ ok: true, text: "Template uploaded. Only its goal types and goal names are used; weightage and descriptions in the file are not." });
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    setBusy(null);
+    if (file.current) file.current.value = "";
+  };
+  const applyAll = async () => {
+    if (!window.confirm(`Give everyone (about ${people.length} people) this template as their goal sheet? A sheet someone already has is replaced: their goals and Jira evidence move to the new sheet, and they submit to their manager again. Executives are left out.`)) return;
+    setBusy("all"); setMsg(null);
+    try {
+      const r = await api.post<{ applied: number; roles: Record<string, number>; source: string }>("/hr/goal-template/apply-all", { replace_existing: true });
+      setMsg({ ok: true, text: `Applied to ${r.applied} people. The AI ${r.source === "ai" ? "recommended" : "(fixed rules) recommended"} descriptions and weightage once per role: ${Object.entries(r.roles).map(([k, v]) => `${k} ${v}`).join(", ")}.` });
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    setBusy(null);
+  };
+  return (
+    <section className="card gt-card">
+      <div className="row"><h2>Template for Goals and types</h2>
+        <span className="right"><input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => upload(e.target.files?.[0])} />
+          <button onClick={() => file.current?.click()} disabled={busy !== null} title="Upload an Excel goal sheet (columns Variables, KRA's and Detailed Goal Description). Only the goal types and goal names are used.">{busy === "upload" ? "Uploading…" : t ? "⇪ Replace template" : "⇪ Import template"}</button></span></div>
+      {t ? (
+        <>
+          <p className="muted small">{t.filename} · uploaded by {t.uploaded_by ?? "HR"} on {fullDay(t.uploaded_at.slice(0, 10))} · {t.types.length} goal types, {t.goals} goals</p>
+          <ul className="gt-types">{t.types.map((x) => <li key={x.name}><b>{x.name}</b> <span className="muted small">{x.goals.join(" · ")}</span></li>)}</ul>
+          <div className="row gt-apply">
+            <button className="primary" onClick={applyAll} disabled={busy !== null} title="Gives every person this template as their goal sheet">{busy === "all" ? "Applying…" : "Apply"}</button>
+          </div>
+        </>
+      ) : <p className="muted">No template yet. Import an Excel goal sheet; its goal types and goal names become the template. Employees cannot import a sheet themselves.</p>}
+      {msg && <p className={msg.ok ? "okbox" : "error"}>{msg.text}</p>}
+    </section>
+  );
+}
+
 export function HrDocuments() {
   const list = useLoad<HrDoc[]>("/hr/documents");
   const [slug, setSlug] = useState<string | null>(null);
@@ -825,6 +903,7 @@ export function HrDocuments() {
   return (
     <>
       <PageHead title="HR documents" sub="Guides, checklists and templates for the appraisal cycle · sample documents for the demo" />
+      <GoalsTemplate />
       <section className="card hd-search">
         <form className="hd-bar" onSubmit={(e) => { e.preventDefault(); run(); }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} aria-label="Search the HR documents"

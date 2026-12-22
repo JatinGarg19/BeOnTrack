@@ -41,7 +41,7 @@ def list_for_manager(db: Session, caller: Caller) -> dict:
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal, User)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id).join(User, Goal.owner_id == User.id)
-                      .where(Goal.owner_id.in_(caller.report_ids), Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
+                      .where(Goal.owner_id.in_(caller.report_ids), Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED),
                               GoalJiraLink.approval_status != "not_sent")  # only what the employee has sent
                       .order_by(User.name, Goal.id, JiraIssueSnapshot.issue_key)).all()
     people: dict[int, dict] = {}

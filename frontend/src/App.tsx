@@ -6,9 +6,10 @@ import { ExecDashboard } from "./exec";
 import { HrDocuments, Modal, OrgChart, TeamProgress } from "./hr";
 import { LearningGuide } from "./learning";
 import { JiraApprovals } from "./approvals";
+import { GoalPlan } from "./goalplan";
 import { ProfileCard, ProfileRequests } from "./profile";
 import { Reminders } from "./reminders";
-import { EmployeeHome, History, JiraEvidence, Meter, MyGoals, SelfAppraisal, needsEmployee, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
+import { EmployeeHome, History, JiraEvidence, Meter, SelfAppraisal, TYPE_KEY, typeColor, type Jira, type Nav } from "./employee";
 import { Logo, PageHead, label, stamp, useLoad } from "./ui";
 
 // Every role is also an employee with its own goals, evidence and appraisal; `extra` is what the role adds.
@@ -433,7 +434,7 @@ function useJira(): Jira {
   return { data, busy, error, refresh, reset };
 }
 
-const ICONS: Record<string, string> = { approvals: "☑", learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
+const ICONS: Record<string, string> = { plan: "◈", approvals: "☑", learn: "✦", reminders: "✉", home: "◧", goals: "◎", jira: "⛓", appraisal: "✎", history: "☰", review: "◉", hr: "▦", exec: "▣", org: "⧉", docs: "▤", profiles: "✓" };
 
 /** The menu for a person's roles, in display order: [screen id, label]. */
 function tabsFor(caps: string[]): [string, string][] {
@@ -474,8 +475,6 @@ export default function App() {
   const team = useLoad<Reviewee[]>(me.data?.capabilities.includes("manager") ? "/manager/reviewees" : null, [me.data?.id]);
   const teamWaiting = (team.data ?? []).reduce((n, r) => n + (r.goals_to_agree ?? 0) + (r.delete_requests ?? 0) + (r.change_requests ?? 0) + (r.stage === "submitted" ? 1 : 0), 0);
   // Everyone: how many of my goals the manager changed or sent back, as a badge on My goals.
-  const myGoals = useLoad<Goal[]>(me.data ? "/goals" : null, [me.data?.id]);
-  const goalsNeedYou = (myGoals.data ?? []).filter(needsEmployee).length;
   // Checks every few seconds whether anything changed for this person; if so every open screen reloads in place (see useLoad).
   const stamp = useRef<string | null>(null);
   useEffect(() => {
@@ -560,7 +559,6 @@ export default function App() {
           {tabs.map(([id, name]) => (
             <button key={id} className={view.tab === id ? "nav on" : "nav"} onClick={() => go(id)} title={collapsed ? name : undefined}><span className="ico">{ICONS[id]}</span><span className="navtext">{name}</span>
               {id === "profiles" && waiting.data && waiting.data.length > 0 && <span className="navbadge">{waiting.data.length}</span>}
-              {id === "goals" && goalsNeedYou > 0 && <span className="navbadge" title="Goals your manager changed or sent back">{goalsNeedYou}</span>}
               {id === "review" && teamWaiting > 0 && <span className="navbadge" title="Goals to agree and appraisals to review">{teamWaiting}</span>}
               {id === "approvals" && approvals.data && approvals.data.pending > 0 && <span className="navbadge">{approvals.data.pending}</span>}
               {id === "reminders" && unread.data && unread.data.unread > 0 && <span className="navbadge">{unread.data.unread}</span>}</button>
@@ -576,7 +574,7 @@ export default function App() {
         )}
         {cycle.data && <CycleBanner cycle={cycle.data} isHr={caps.includes("hr")} go={go} />}
         {shown === "home" && <EmployeeHome me={me.data} cycle={cycle.data} jira={jira} go={go} />}
-        {shown === "goals" && <MyGoals go={go} focus={view.goal} focusType={view.type} n={view.n} optional={!!me.data.goals_optional} onChanged={() => myGoals.reload()} />}
+        {shown === "goals" && <GoalPlan />}
         {shown === "jira" && <JiraEvidence jira={jira} focus={view.issue} onChanged={() => undefined} />}
         {shown === "appraisal" && <SelfAppraisal optional={!!me.data.goals_optional} />}
         {shown === "learn" && <LearningGuide />}

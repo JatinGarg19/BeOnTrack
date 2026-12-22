@@ -968,3 +968,45 @@ tr.teamrow:hover td, tr.teamrow.on td { background: #f0f9fa; }
 .agentsteps { background: #faf8ff; border: 1px solid #e4dcfb; border-radius: 10px; padding: 8px 14px; margin-top: 4px; }
 .agentsteps ol { margin: 4px 0 8px; padding-left: 22px; }
 .agentsteps .agenterr { color: #875900; }
+.gp-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; }
+.gp-bar > button, .gp-bar select { height: 40px; margin: 0; }
+.gp-bar > button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; padding: 0 16px; }
+.gp-sep { width: 1px; height: 28px; background: #dde4ec; margin: 0 4px; }
+.gp-role { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: #50627a; white-space: nowrap; }
+.gp-role select { width: auto; min-width: 150px; font-weight: 400; color: #1b2a3a; }
+.gp-note { margin: 6px 4px 10px; }
+.gp-type { margin-top: 14px; }
+.gp-typename { font-size: 18px; font-weight: 700; border: 1px solid transparent; background: transparent; padding: 4px 8px; min-width: 220px; }
+.gp-typename:hover, .gp-typename:focus { border-color: #cfd9e4; background: #fff; }
+.gp-goal { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #e7edf3; border-radius: 10px; background: #fbfcfe; }
+.gp-goal textarea { width: 100%; margin-top: 8px; font-size: 13px; color: #3b4b5c; resize: vertical; }
+.gp-goalname { font-weight: 600; }
+.gp-line { display: flex; align-items: center; gap: 12px; }
+.gp-line > * { margin-top: 0; margin-bottom: 0; }
+.gp-w { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: #50627a; white-space: nowrap; flex: none; }
+.gp-w input { width: 84px; margin: 0; text-align: right; }
+.gp-typename + .chip { flex: none; }
+.gp-w select { width: 84px; margin: 0; height: 36px; }
+.gp-roleview { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.gp-think { display: flex; align-items: center; gap: 10px; color: #50627a; margin: 8px 4px; }
+.gp-spin { width: 16px; height: 16px; border: 2px solid #d9cdf5; border-top-color: #7a4fd6; border-radius: 50%; animation: gpspin .8s linear infinite; }
+@keyframes gpspin { to { transform: rotate(360deg); } }
+.gp-changes { margin: 8px 0 0 18px; padding: 0; }
+.gp-changes li { margin: 6px 0; }
+.goalrole { margin-bottom: 12px; }
+.goalrole select { width: auto; min-width: 220px; margin-right: 10px; }
+.gp-addtype { margin: 14px 0 28px; }
+.gp-rec { margin-top: 12px; border-color: #c9b8f0; background: #faf7ff; }
+.gp-rtype { margin: 10px 0; }
+.gp-rtype ul { margin: 4px 0 0 18px; padding: 0; }
+.gp-rtype .small { white-space: pre-line; }
+.gp-goal textarea { line-height: 1.45; }
+.gt-card { margin-bottom: 14px; }
+.gt-types { margin: 6px 0 10px 18px; padding: 0; }
+.gt-types li { margin: 4px 0; }
+.gt-apply { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+.gt-apply > * { margin-top: 0; margin-bottom: 0; }
+.gt-apply button { height: 40px; white-space: nowrap; }
+.gt-apply select { width: auto; min-width: 260px; height: 40px; margin: 0; }
+.gt-replace { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 400; color: #50627a; cursor: pointer; }
+.gt-replace input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; }

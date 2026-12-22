@@ -101,9 +101,16 @@ def _goal_out(db: Session, goal: Goal) -> dict:
                                if goal.modified_at and not goal.modified_ack else None)}
 
 
+def _ensure_goals(db: Session, caller: Caller) -> None:
+    """Brings the goals in line with the person's goal sheet (see goal_plan.sync_goals) before a screen reads them."""
+    from . import goal_plan
+    goal_plan.ensure_goals(db, caller)
+
+
 def list_my_goals(db: Session, caller: Caller) -> list[dict]:
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     return [_goal_out(db, g) for g in goals]
 
 
@@ -590,7 +597,8 @@ def _search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None 
             issues = adapter.search_candidates(caller.user.jira_account_id, cycle.start_date)
     except (JiraUnavailable, NotImplementedError) as e:
         return {"available": False, "reason": f"Jira is unavailable ({e}). You can still add non-Jira evidence.", "issues": [], "jql": jql}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     links = db.execute(select(JiraIssueSnapshot, GoalJiraLink).join(GoalJiraLink, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                        .where(GoalJiraLink.goal_id.in_([g.id for g in goals]))).all()
     linked = {s.issue_key: l for s, l in links}
@@ -777,7 +785,8 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
 def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider_factory) -> dict:
     """AI suggestions for which of the caller's goals (and goal type) an issue fits. A hint only: nothing is linked."""
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     if not goals:
         raise HTTPException(409, "You have no goals yet. Add a goal first.")
     try:
@@ -869,7 +878,7 @@ def outcome_label(goal: Goal, evidence_count: int, cycle: ReviewCycle) -> str:
 def appraisal_out(db: Session, ap: SelfAppraisal) -> dict:
     cycle = db.get(ReviewCycle, ap.cycle_id)
     claims = db.scalars(select(AppraisalClaim).where(AppraisalClaim.appraisal_id == ap.id).order_by(AppraisalClaim.id)).all()
-    goals = db.scalars(select(Goal).where(Goal.owner_id == ap.employee_id, Goal.cycle_id == ap.cycle_id,
+    goals = db.scalars(select(Goal).where(Goal.owner_id == ap.employee_id, Goal.cycle_id == ap.cycle_id, Goal.status != "closed",
                                           Goal.status.not_in(NOT_AGREED)).order_by(Goal.id)).all()
     out = []
     for g in goals:
@@ -930,7 +939,7 @@ def _undescribed_links(db: Session, caller: Caller, cycle: ReviewCycle) -> int:
     """Jira issues linked to the caller's agreed goals that have no 1-2 line description yet (flagged issues are left out)."""
     return db.scalar(select(func.count()).select_from(GoalJiraLink)
                      .join(Goal, GoalJiraLink.goal_id == Goal.id).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                     .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
+                     .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED),
                             GoalJiraLink.work_summary.is_(None), JiraIssueSnapshot.flagged_reason.is_(None))) or 0
 
 
@@ -949,7 +958,8 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
         """Whole days between a record and today; records and today share the demo-aware clock (clock.py)."""
         return None if dt is None else (today - dt.date()).days
 
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                           Goal.status.not_in(NOT_AGREED)).order_by(Goal.id)).all()  # drafts are not followed up yet
 
     # Evidence per goal, with dates.
@@ -1027,25 +1037,25 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
             reminders.append({"kind": "stale", "text": f"{name(g)} has no Jira work linked yet.", "action": {"tab": "jira", "label": "Link Jira work"}})
         elif (g["days_since_evidence"] or 0) >= 14:
             reminders.append({"kind": "stale", "text": f"{name(g)}: nothing new for {g['days_since_evidence']} days.", "action": {"tab": "jira", "label": "Link Jira work"}})
-    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
+    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED),
                                                                       Goal.awaiting == "employee")) or 0
     if returned:
         reminders.append({"kind": "manager", "text": f"Your manager sent back {returned} proposed goal{'s' if returned > 1 else ''} with a recommended weightage. Review and resubmit.",
                           "action": {"tab": "goals", "label": "Review"}})
-    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.modified_at.is_not(None),
+    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.modified_at.is_not(None),
                                                                      Goal.modified_ack.is_(False))) or 0
     if changed:
         reminders.append({"kind": "manager", "text": f"Your manager changed the weightage of {changed} of your goal{'s' if changed > 1 else ''}.",
                           "action": {"tab": "goals", "label": "See what changed"}})
-    rejected = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+    rejected = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                                                       Goal.status == "rejected")) or 0
     if rejected:
         reminders.append({"kind": "manager", "text": f"Your manager rejected {rejected} proposed goal{'s' if rejected > 1 else ''}. See why, then delete or replace {'them' if rejected > 1 else 'it'}.",
                           "action": {"tab": "goals", "label": "See why"}})
     changes = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
-                        .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), GoalJiraLink.approval_status == "changes_requested")) or 0
+                        .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", GoalJiraLink.approval_status == "changes_requested")) or 0
     rejected_links = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
-                               .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), GoalJiraLink.approval_status == "rejected")) or 0
+                               .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", GoalJiraLink.approval_status == "rejected")) or 0
     if rejected_links:
         reminders.append({"kind": "manager", "text": f"Your manager rejected {rejected_links} linked Jira issue{'s' if rejected_links > 1 else ''}. See why, then unlink or re-link {'them' if rejected_links > 1 else 'it'}.",
                           "action": {"tab": "jira", "label": "See why"}})
@@ -1192,15 +1202,15 @@ def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
         else:
             stage = {"draft": "in_review", "clarification_requested": "clarification_requested",
                      "submitted": "acknowledged" if review.acknowledged_at else "reviewed"}[review.status]
-        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
+        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
                                                                                        func.coalesce(Goal.awaiting, "manager") != "employee")) or 0
-        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
+        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
                                                                                Goal.awaiting == "employee")) or 0
         out.append({"user_id": u.id, "name": u.name, "stage": stage, "appraisal_id": ap.id if ap and ap.status == "submitted" else None,
                     "goals_to_agree": to_agree, "goals_with_employee": with_employee,
-                    "change_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+                    "change_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                                                                               Goal.change_requested_at.is_not(None))) or 0,
-                    "delete_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+                    "delete_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                                                                               Goal.delete_requested_by == u.id)) or 0})  # goals the person proposed that wait for the manager
     out.sort(key=lambda r: (-(r["goals_to_agree"] + r["delete_requests"] + r["change_requests"] + (r["stage"] == "submitted")), r["name"]))  # people who need you first
     return out
@@ -1396,7 +1406,7 @@ def hr_org(db: Session, caller: Caller) -> dict:
     cycle = current_cycle(db, caller)
     users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id)).all()
     names = dict(db.execute(select(Department.id, Department.name)).all())
-    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
+    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED))
                             .group_by(Goal.owner_id)).all())  # agreed goals only
     aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
     reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
@@ -1571,7 +1581,7 @@ def hr_record(db: Session, caller: Caller, person_id: int, reason: str) -> dict:
                            "start_date": u.start_date.isoformat() if u.start_date else None},
                 "cycle": cycle.code, "reason": reason, "profile_only": True, "goals": [], "appraisal": None, "review": None,
                 "note": "Leadership team: HR sees the profile only. Goals, evidence, appraisals and ratings are not shown. This view is logged."}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     out_goals = []
     for g in goals:
         ev = goal_evidence(db, caller, g.id)
@@ -1691,7 +1701,7 @@ def exec_overview(db: Session, caller: Caller) -> dict:
     cycle = current_cycle(db, caller)
     workflow = hr_dashboard_counts(db, cycle, hide_small=False)
     active = select(User.id).where(User.is_active.is_(True))
-    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.owner_id.in_(active),
+    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.owner_id.in_(active),
                                           Goal.status.not_in(NOT_AGREED))).all()  # agreed goals only
     evidenced = set(db.scalars(select(GoalJiraLink.goal_id)).all())
     dept_of = dict(db.execute(select(User.id, User.department_id)).all())

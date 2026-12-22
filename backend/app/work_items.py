@@ -18,12 +18,13 @@ from .security import Caller
 
 
 def _rows(db: Session, caller: Caller):
-    from .services import current_cycle
+    from .services import _ensure_goals, current_cycle
+    _ensure_goals(db, caller)
     cycle = current_cycle(db, caller)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)
-                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
+                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED),
                             GoalJiraLink.approval_status != "rejected")  # a rejected link is not evidence
                       .order_by(Goal.id, JiraIssueSnapshot.issue_key)).all()
     return cycle, rows
