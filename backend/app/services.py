@@ -392,8 +392,8 @@ def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, rea
     goal = visible_goal(db, caller, goal_id)
     if goal.owner_id not in caller.report_ids:
         raise HTTPException(403, "Only the employee's manager can modify a goal's weightage")
-    if not 0 <= weight <= 100:
-        raise HTTPException(422, "Weightage must be between 0 and 100")
+    if weight < 5 or weight > MAX_TOTAL_WEIGHTAGE or weight % 5:
+        raise HTTPException(422, f"Weightage must be a multiple of 5, from 5 to {MAX_TOTAL_WEIGHTAGE} (not 0)")
     reason = (reason or "").strip()
     if len(reason) < 3:
         raise HTTPException(422, "Give a reason for the change")
@@ -403,6 +403,8 @@ def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, rea
         raise HTTPException(422, str(e))
     if goal.status == "rejected":
         raise HTTPException(409, "This goal was rejected, so its weightage cannot be changed")
+    if db.scalar(select(SelfAppraisal.id).where(SelfAppraisal.employee_id == goal.owner_id, SelfAppraisal.cycle_id == goal.cycle_id, SelfAppraisal.status == "submitted")) is not None:
+        raise HTTPException(409, "This person has submitted their self-appraisal, so the weightage of their goals can no longer be changed")
     if weight == goal.weight:
         raise HTTPException(409, "That is already the weightage")
     _check_goal_weightage(db, goal.owner_id, goal.cycle_id, weight, old_weight=goal.weight, exclude_goal_id=goal.id)
@@ -627,9 +629,12 @@ def _search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None 
         return _suggest_goal(fields.get("summary", ""), profiles) or (customer_goal if fields.get("issue_type") in CUSTOMER_ISSUE_TYPES else None)
 
     pairs = [(issue, _upsert_snapshot(db, issue)) for issue in issues]
-    if provider_factory is not None and settings().auto_link:
+    db.commit()  # release the database write lock before any model call: the AI below can take many seconds, and other people's requests (a manager agreeing a goal) must not wait for it
+    locked = appraisal_submitted(db, caller.id, cycle.id)  # submitted: evidence is read-only, so nothing is linked automatically either
+    if provider_factory is not None and settings().auto_link and not locked:
         _auto_link(db, caller, pairs, open_goals, linked, provider_factory)
-    guesses = _guess_types(db, caller, pairs, linked, provider_factory) if provider_factory is not None and settings().auto_link else {}
+        db.commit()
+    guesses = _guess_types(db, caller, pairs, linked, provider_factory) if provider_factory is not None and settings().auto_link and not locked else {}
     scores = effort_levels(db, caller.user, cycles.goal_cycle_ids(db, cycle))  # after auto-linking, so new links have a level too
     goal_type_of = {g.id: g.category for g in goals}
     out = []
@@ -655,7 +660,7 @@ def _search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None 
     out.sort(key=rank)
     audit.record(db, caller.id, "jira.refresh", "user", caller.id, count=len(out))
     db.commit()
-    return {"available": True, "source": settings().jira_mode, "jql": jql, "default_jql": default_jql, "query_note": None if use_custom else QUERY_NOTE, "refreshed_at": clock.now().isoformat() + "Z", "issues": out}
+    return {"available": True, "appraisal_locked": locked, "source": settings().jira_mode, "jql": jql, "default_jql": default_jql, "query_note": None if use_custom else QUERY_NOTE, "refreshed_at": clock.now().isoformat() + "Z", "issues": out}
 
 
 def _default_role(how: list[str]) -> str:
@@ -759,6 +764,7 @@ def submit_links_for_approval(db: Session, caller: Caller, link_ids: list[int] |
     rows = db.execute(q).all()
     if link_ids is not None and {l.id for l, _ in rows} != set(link_ids):
         raise HTTPException(404, "Not found")  # one of them is not yours
+    require_unlocked(db, caller.id, current_cycle(db, caller).id)
     sent = skipped = 0
     for link, snap in rows:
         if snap.flagged_reason or (link.approval_status or "not_sent") not in SENDABLE:
@@ -779,6 +785,7 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
     if not link:
         raise HTTPException(404, "Not found")
     goal = own_goal(db, caller, link.goal_id)
+    require_unlocked(db, caller.id, goal.cycle_id)
     role, roles = _pick_roles(role, roles)
     target = goal
     if goal_id is not None and goal_id != link.goal_id:
@@ -829,9 +836,20 @@ def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider
                             for p in picks]}
 
 
+def appraisal_submitted(db: Session, user_id: int, cycle_id: int) -> bool:
+    return db.scalar(select(SelfAppraisal.id).where(SelfAppraisal.employee_id == user_id, SelfAppraisal.cycle_id == cycle_id, SelfAppraisal.status == "submitted")) is not None
+
+
+def require_unlocked(db: Session, user_id: int, cycle_id: int) -> None:
+    """Once the self-appraisal is submitted, My goals and Jira evidence are read-only (HR can reopen the appraisal)."""
+    if appraisal_submitted(db, user_id, cycle_id):
+        raise HTTPException(409, "Your self-appraisal is submitted, so My goals and Jira evidence are read-only. HR can reopen it if something has to change.")
+
+
 def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str | None, note: str, roles: list[str] | None = None) -> dict:
     goal = own_goal(db, caller, goal_id)
     cycles.require_open_id(db, goal.cycle_id)
+    require_unlocked(db, caller.id, goal.cycle_id)
     role, roles = _pick_roles(role, roles)
     try:
         issue = get_adapter().get_issue(issue_key, caller.user.jira_account_id or "")
@@ -864,6 +882,8 @@ def unlink_jira_issue(db: Session, caller: Caller, link_id: int) -> None:
         raise HTTPException(404, "Not found")
     goal = visible_goal(db, caller, link.goal_id)  # 404 for people who cannot see the goal
     cycles.require_open_id(db, goal.cycle_id)
+    if goal.owner_id == caller.id:  # the manager can still unlink a reopened issue
+        require_unlocked(db, caller.id, goal.cycle_id)
     snap = db.get(JiraIssueSnapshot, link.snapshot_id)
     reopened = is_reopened(link, snap)
     if goal.owner_id != caller.id:
@@ -1182,6 +1202,16 @@ def my_activity(db: Session, caller: Caller, limit: int = 60) -> list[dict]:
     return out
 
 
+def undecided_for_submit(db: Session, ap: SelfAppraisal) -> tuple[int, int]:
+    """(goals, Jira links) the manager has not decided yet. A goal is decided when it is agreed or rejected; a link when it is approved or rejected.
+    Someone with no goals at all (goals are optional for executives) has nothing waiting."""
+    goals = db.scalars(select(Goal).where(Goal.owner_id == ap.employee_id, Goal.cycle_id == ap.cycle_id, Goal.status != "closed")).all()
+    waiting_goals = sum(1 for g in goals if g.status in NOT_AGREED and g.status != "rejected")
+    live = [g.id for g in goals if g.status != "rejected"]
+    waiting_links = db.scalar(select(func.count()).select_from(GoalJiraLink).where(GoalJiraLink.goal_id.in_(live), GoalJiraLink.approval_status.not_in(("approved", "rejected")))) if live else 0
+    return waiting_goals, int(waiting_links or 0)
+
+
 def submit_self_appraisal(db: Session, caller: Caller, appraisal_id: int) -> dict:
     ap = visible_appraisal(db, caller, appraisal_id)
     if ap.employee_id != caller.id:
@@ -1189,6 +1219,11 @@ def submit_self_appraisal(db: Session, caller: Caller, appraisal_id: int) -> dic
     cycles.require_open_id(db, ap.cycle_id)
     if ap.status == "submitted":
         raise HTTPException(409, "Already submitted")
+    waiting_goals, waiting_links = undecided_for_submit(db, ap)
+    if waiting_goals or waiting_links:
+        parts = [f"{waiting_goals} goal{'s' if waiting_goals != 1 else ''}"] if waiting_goals else []
+        parts += [f"{waiting_links} Jira link{'s' if waiting_links != 1 else ''}"] if waiting_links else []
+        raise HTTPException(409, f"Your manager has not decided on everything yet: {' and '.join(parts)} still waiting. You can submit the self-appraisal once every goal and every Jira approval is approved or rejected.")
     ap.status, ap.submitted_at = "submitted", clock.now()
     audit.record(db, caller.id, "appraisal.submit", "self_appraisal", ap.id, version=ap.version)
     db.commit()
@@ -1218,7 +1253,10 @@ def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
                                                                                        func.coalesce(Goal.awaiting, "manager") != "employee")) or 0
         with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
                                                                                Goal.awaiting == "employee")) or 0
+        waiting = undecided_for_submit(db, ap) if ap and ap.status == "submitted" else (1, 0)
+        approved = bool(ap and ap.status == "submitted" and not any(waiting))  # submitted, and the manager decided every goal and Jira approval
         out.append({"user_id": u.id, "name": u.name, "stage": stage, "appraisal_id": ap.id if ap and ap.status == "submitted" else None,
+                    "approved": approved, "rating": review.rating if (review and approved) else None, "feedback": review.feedback if (review and approved) else None,
                     "goals_to_agree": to_agree, "goals_with_employee": with_employee,
                     "change_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                                                                               Goal.change_requested_at.is_not(None))) or 0,
@@ -1267,6 +1305,39 @@ def save_review(db: Session, caller: Caller, appraisal_id: int, feedback: str, a
     audit.record(db, caller.id, f"review.{action}", "manager_review", review.id, appraisal_id=ap.id)
     db.commit()
     return {"appraisal_id": ap.id, "status": review.status}
+
+
+RATING_STEPS = [x / 2 for x in range(1, 11)]  # 0.5, 1, 1.5 ... 5; 0.5 is the best ("super excellent")
+
+
+def save_rating(db: Session, caller: Caller, appraisal_id: int, rating: float, feedback: str | None = None) -> dict:
+    """The manager enters the rating (0.5 to 5 in steps of 0.5; 0.5 is super excellent). Only a person enters it: the AI never rates.
+    Possible once the self-appraisal is submitted and the manager has decided on every goal and Jira approval."""
+    ap = visible_appraisal(db, caller, appraisal_id)
+    if ap.employee_id not in caller.report_ids:
+        raise HTTPException(403, "Only the assigned manager can rate")
+    if rating not in RATING_STEPS:
+        raise HTTPException(422, "The rating is from 0.5 to 5 in steps of 0.5 (0.5 is super excellent)")
+    if ap.status != "submitted":
+        raise HTTPException(409, "The employee has not submitted the self-appraisal yet")
+    if any(undecided_for_submit(db, ap)):
+        raise HTTPException(409, "Decide every goal and Jira approval first")
+    review = db.scalar(select(ManagerReview).where(ManagerReview.appraisal_id == ap.id))
+    if review is None:
+        review = ManagerReview(appraisal_id=ap.id, manager_id=caller.id)
+        db.add(review)
+        db.flush()
+    if review.acknowledged_at:
+        raise HTTPException(409, "The employee has acknowledged the review, so the rating can no longer change")
+    review.rating = f"{rating:g}"
+    if feedback is not None:  # optional: the manager's details or feedback with the rating
+        try:
+            review.feedback = check_input(feedback.strip()) if feedback.strip() else ""
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+    audit.record(db, caller.id, "review.rating", "manager_review", review.id, appraisal_id=ap.id, rating=review.rating)
+    db.commit()
+    return {"appraisal_id": ap.id, "rating": review.rating}
 
 
 def acknowledge_review(db: Session, caller: Caller, appraisal_id: int) -> dict:
@@ -1393,7 +1464,7 @@ def hr_team_progress(db: Session, caller: Caller, department_id: int) -> dict:
     audit.record(db, caller.id, "hr.team_progress", "department", dept.id, team=dept.name)
     db.commit()
     return {"team": dept.name, "cycle": cycle.code, "label": cycles.label(cycle), "people": people,
-            "note": "Workflow status only: no goal text, appraisal text, feedback or ratings. Leadership members show their profile only."}
+            "note": "This list shows workflow status only. Once an employee has submitted, View details opens their full record (you give a reason and the view is logged). Leadership members show their profile only."}
 
 
 def _stage(ap: SelfAppraisal | None, review: ManagerReview | None) -> str:
@@ -1597,8 +1668,9 @@ def hr_record(db: Session, caller: Caller, person_id: int, reason: str) -> dict:
     out_goals = []
     for g in goals:
         ev = goal_evidence(db, caller, g.id)
-        out_goals.append({**ev["goal"], "jira": [{k: j[k] for k in ("key", "summary", "status", "resolved", "contribution_role", "contribution_note")}
-                                                  for j in ev["jira"]]})
+        summaries = {l.id: l.work_summary for l in db.scalars(select(GoalJiraLink).where(GoalJiraLink.goal_id == g.id))}
+        out_goals.append({**ev["goal"], "jira": [{**{k: j.get(k) for k in ("key", "summary", "status", "resolved", "contribution_role", "contribution_roles", "contribution_note", "approval_status", "manager_comment", "effort")},
+                                                   "description": summaries.get(j["link_id"])} for j in ev["jira"]]})
     ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == u.id))
     review = db.scalar(select(ManagerReview).where(ManagerReview.appraisal_id == ap.id)) if ap else None
     audit.record(db, caller.id, "hr.record_view", "user", u.id, reason=reason)

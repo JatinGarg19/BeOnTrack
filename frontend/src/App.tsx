@@ -99,7 +99,7 @@ function Splash() {
 
 /** A manager's view of one report's goals: progress against target, and agreeing or changing a target. */
 function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
-  const data = useLoad<{ user_id: number; name: string; goals: Goal[] }>(`/manager/reports/${userId}/goals`, [userId]);
+  const data = useLoad<{ user_id: number; name: string; goals: Goal[]; appraisal_submitted?: boolean }>(`/manager/reports/${userId}/goals`, [userId]);
   const [editing, setEditing] = useState<{ id: number; title: string; current: number; weight: string; reason: string; draft: boolean } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const save = async () => {
@@ -162,7 +162,7 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
               <td className="nowrap">
                 {(g.status === "draft" || g.status === "pending_approval") && <button className="primary" disabled={editing?.id === g.id || g.awaiting === "employee" || !!g.delete_request || !!g.change_request}
                   title={g.awaiting === "employee" ? "Waiting for the employee to review your recommendation and resubmit" : editing?.id === g.id ? "Finish or cancel Modify first" : undefined} onClick={() => agree(g)}>Agree</button>}{" "}
-                {g.status !== "rejected" && <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: String(g.weight), reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button>}{" "}{deleteControls(g)}</td>
+                {g.status !== "rejected" && !data.data?.appraisal_submitted && <button onClick={() => setEditing({ id: g.id, title: g.title, current: g.weight, weight: "", reason: "", draft: g.status === "draft" || g.status === "pending_approval" })}>Modify</button>}{" "}{deleteControls(g)}</td>
             </tr>
           ))}
         </tbody>
@@ -197,8 +197,11 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
               : `Total across all goal types is capped at ${limit}. Their other goals use ${others}, so up to ${room} fits here.`}</p>;
           })()}
           <div className="progressform">
-            <label>New weightage<input type="number" min={0} max={100} step={1} value={editing.weight} style={{ width: 120 }} autoFocus
-              onChange={(e) => setEditing({ ...editing, weight: e.target.value })} /></label>
+            <label>New weightage
+              <select value={editing.weight} style={{ width: 140 }} autoFocus onChange={(e) => setEditing({ ...editing, weight: e.target.value })}>
+                <option value="">Choose…</option>
+                {Array.from({ length: 16 }, (_, i) => (i + 1) * 5).filter((n) => n !== editing.current && (n < editing.current || n <= Math.max(((data.data?.goals ?? [])[0]?.weightage_limit ?? 80) - (data.data?.goals ?? []).filter((x) => x.id !== editing.id && x.status !== "closed" && x.status !== "rejected").reduce((a, x) => a + x.weight, 0), 0))).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select></label>
             <label className="grow">Reason (required)<input value={editing.reason} maxLength={300} placeholder="Why is the weightage changing?"
               onChange={(e) => setEditing({ ...editing, reason: e.target.value })} /></label>
           </div>
@@ -217,6 +220,7 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
 function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number; onChanged?: () => void }) {
   const reviewees = useLoad<Reviewee[]>("/manager/reviewees");
   const [goalsFor, setGoalsFor] = useState<number | null>(null);
+  const [rating, setRating] = useState<Reviewee | null>(null);  // the person being rated
   return (
     <>
       <PageHead title="Team reviews" sub="Assigned reviewees only · agree, change or reject your team's goals" />
@@ -230,14 +234,52 @@ function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number;
                 {(r.change_requests ?? 0) > 0 && <span className="chip amberchip" title="The employee asked to change an agreed goal; you approve or decline">{r.change_requests} change request{r.change_requests === 1 ? "" : "s"}</span>}
                 {(r.delete_requests ?? 0) > 0 && <span className="chip bad" title="The employee asked to delete a goal; you approve or decline">{r.delete_requests} deletion request{r.delete_requests === 1 ? "" : "s"}</span>}
                 {!(r.goals_to_agree ?? 0) && !(r.delete_requests ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
-              <span><span className="chip info">{label(r.stage)}</span></span>
+              <span className="revstage">
+                {r.approved
+                  ? <span className="chip ok" title="Submitted, and you decided every goal and Jira approval">{r.rating ? `Approved · Rated ${r.rating}` : "Approved"}</span>
+                  : <span className="chip info">{label(r.stage)}</span>}
+              </span>
+              {r.approved && r.appraisal_id ? <button className="revrate" onClick={() => setRating(r)}>{r.rating ? "Change rating" : "Rating"}</button> : <span />}
               <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals{(r.goals_to_agree ?? 0) > 0 && <span className="navbadge inline">{r.goals_to_agree}</span>}</button>
             </div>
           ))}
         </section>
       </div>
+      {rating && <RatingDialog r={rating} onClose={() => setRating(null)} onSaved={() => { setRating(null); reviewees.reload(); onChanged?.(); }} />}
       {goalsFor && <ReportGoals key={goalsFor} userId={goalsFor} onChanged={() => { reviewees.reload(); onChanged?.(); }} onClose={() => setGoalsFor(null)} />}
     </>
+  );
+}
+
+/** The manager enters a rating by hand: 0.5 to 5 in steps of 0.5, where 0.5 is super excellent. The AI never rates. */
+function RatingDialog({ r, onClose, onSaved }: { r: Reviewee; onClose: () => void; onSaved: () => void }) {
+  const [value, setValue] = useState(r.rating ?? "");
+  const [feedback, setFeedback] = useState(r.feedback ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const steps = Array.from({ length: 10 }, (_, i) => (i + 1) / 2);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { await api.post(`/reviews/${r.appraisal_id}/rating`, { rating: Number(value), feedback }); onSaved(); } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title={`Rating · ${r.name}`} onClose={onClose}>
+      <p className="muted small">Enter a rating from 0.5 to 5 in steps of 0.5. <b>0.5 is super excellent</b>, the best; a higher number is lower. You enter it; the AI never rates.</p>
+      <label>Rating
+        <select value={value} onChange={(e) => setValue(e.target.value)} style={{ width: 220 }} autoFocus>
+          <option value="">Choose…</option>
+          {steps.map((n) => <option key={n} value={String(n)}>{n}{n === 0.5 ? " · Super excellent" : ""}</option>)}
+        </select></label>
+      <label style={{ display: "block", marginTop: 12 }}>Feedback / details <span className="muted small">(optional)</span>
+        <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={4} maxLength={4000} style={{ width: "100%" }}
+          placeholder="Add anything you want to say about the rating, for example what went well or what to improve." /></label>
+      {error && <p className="error">{error}</p>}
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="primary" onClick={save} disabled={busy || value === ""}>{busy ? "Saving…" : "Save rating"}</button>
+        <button onClick={onClose} disabled={busy}>Cancel</button>
+      </div>
+    </Modal>
   );
 }
 

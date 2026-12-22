@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import audit, cycles, learning, org_sync, profile, progress, reminders, reopened, services, work_items
 from .ai.provider import get_provider
-from . import goal_plan, jira_approval
+from . import goal_plan, hr_export, jira_approval
 from .config import settings
 from .db import get_db
 from .models import User
@@ -526,6 +526,16 @@ class ReviewIn(BaseModel):
     rating: str | None = Field(default=None, max_length=40)
 
 
+class RatingIn(BaseModel):
+    rating: float
+    feedback: str | None = Field(default=None, max_length=4000)  # optional details; left out = keep what is there
+
+
+@router.post("/reviews/{appraisal_id}/rating")
+def review_rating(appraisal_id: int, body: RatingIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.save_rating(db, caller, appraisal_id, body.rating, body.feedback)
+
+
 @router.post("/reviews/{appraisal_id}")
 def review(appraisal_id: int, body: ReviewIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.save_review(db, caller, appraisal_id, body.feedback, body.action, body.rating)
@@ -598,6 +608,13 @@ def hr_move_person(person_id: int, body: MoveIn, caller: Caller = Depends(curren
 @router.get("/hr/people/{person_id}/record")
 def hr_record(person_id: int, reason: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_record(db, caller, person_id, reason)
+
+
+@router.get("/hr/people/{person_id}/record/download")
+def hr_record_download(person_id: int, reason: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """HR only: the submitted self-appraisal with its goals, Jira evidence, approvals and the manager's review, as a downloadable HTML file."""
+    name, html = hr_export.appraisal_html(db, caller, person_id, reason)
+    return Response(content=html, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/hr/documents")

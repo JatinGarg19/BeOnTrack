@@ -48,3 +48,20 @@ def make_room(client, by=30, employee="Employee Demo"):
     goal = max(client.get(f"/api/manager/reports/{emp['user_id']}/goals").json()["goals"], key=lambda g: g["weight"])
     r = client.put(f"/api/goals/{goal['id']}/weightage", json={"weight": goal["weight"] - by, "reason": "Make room under the limit"})
     assert r.status_code == 200, r.text
+
+
+def decide_everything(username: str = "employee.demo") -> None:
+    """Test helper: the manager has agreed every goal and approved every Jira link of this person (so they can submit a self-appraisal)."""
+    from app.db import session
+    from app.goal_types import NOT_AGREED
+    from app.models import Goal, GoalJiraLink, User
+    with session() as db:
+        uid = db.query(User).filter_by(username=username).one().id
+        goals = db.query(Goal).filter(Goal.owner_id == uid, Goal.status != "closed").all()
+        for g in goals:
+            if g.status in NOT_AGREED:
+                g.status = "active"
+        db.flush()
+        for l in db.query(GoalJiraLink).filter(GoalJiraLink.goal_id.in_([g.id for g in goals])).all():
+            l.approval_status = "approved"
+        db.commit()

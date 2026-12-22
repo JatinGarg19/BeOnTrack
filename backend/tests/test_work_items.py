@@ -46,6 +46,8 @@ def test_descriptions_lock_after_submit(client):
     login(client, "employee.demo")
     link_id = _items(client)["items"][0]["link_id"]
     ap = client.post("/api/appraisals/draft").json()
+    from .conftest import decide_everything
+    decide_everything()
     assert client.post(f"/api/appraisals/{ap['id']}/submit").status_code == 200
     assert _items(client)["locked"] is True
     assert client.put(f"/api/appraisals/work-items/{link_id}", json={"description": "Too late"}).status_code == 409

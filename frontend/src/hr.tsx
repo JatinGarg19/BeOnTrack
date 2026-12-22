@@ -692,31 +692,35 @@ const REASONS = ["Appraisal cycle support", "Calibration", "Employee request", "
 /** The employee record: opened only with a stated reason, and every opening is logged. */
 function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
   const leadership = p.department === "Leadership";  // HR sees only the profile of the Leadership team
-  const [reason, setReason] = useState(REASONS[0]);
+  const reason = REASONS[0];  // the record opens straight away; the opening is still logged (with this standard reason)
   const [rec, setRec] = useState<HrRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** HR only, once the employee has submitted: the whole record as one file (the download is logged like the opening). */
+  const download = async () => {
+    setError(null); setSaving(true);
+    try {
+      const res = await fetch(`/api/hr/people/${p.id}/record/download?reason=${encodeURIComponent(reason)}`, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { detail?: string }).detail ?? res.statusText);
+      const name = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `self-appraisal-${p.name}.html`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob()); a.download = name; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+    } catch (e) { setError((e as Error).message); }
+    setSaving(false);
+  };
   const open = async () => {
     setError(null);
     try { setRec(await api.get<HrRecord>(`/hr/people/${p.id}/record?reason=${encodeURIComponent(reason)}`)); } catch (e) { setError((e as Error).message); }
   };
+  useEffect(() => { open(); }, [p.id]);
   return (
     <Modal title={`Employee record · ${p.name}`} onClose={onClose} wide>
       <p className="muted">{p.title} · {p.department}{rec?.person.manager ? ` · manager ${rec.person.manager}` : ""}</p>
-      {!rec && (
-        <div className="reasonbox">
-          <label>Why are you opening this record?
-            <select value={reason} onChange={(e) => setReason(e.target.value)}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select>
-          </label>
-          <p className="muted small">{leadership
-            ? "Leadership team: you will see the profile only. Their goals, evidence, appraisal and rating are not shown to HR. Your reason and this view are logged."
-            : "The record includes the self-appraisal, the manager's feedback and any rating. Your reason and this view are logged."}</p>
-          {error && <p className="error">{error}</p>}
-          <button className="primary" onClick={open}>{leadership ? "Open profile" : "Open record"}</button>
-        </div>
-      )}
+      {!rec && !error && <p className="muted">Opening the record…</p>}
+      {!rec && error && <div><p className="error">{error}</p><button onClick={open}>Try again</button></div>}
       {rec && rec.profile_only && (
         <div className="record">
-          <p className="okbox small">Opened for: <b>{rec.reason}</b>. This view is logged.</p>
+          <p className="okbox small">This view is logged.</p>
           <h3>Profile</h3>
           <dl className="facts">
             <dt>Name</dt><dd>{rec.person.name}</dd>
@@ -731,18 +735,26 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
       )}
       {rec && !rec.profile_only && (
         <div className="record">
-          <p className="okbox small">Opened for: <b>{rec.reason}</b>. This view is logged.</p>
+          <p className="okbox small">This view is logged.</p>
           <h3>Goals and evidence <small className="muted">{rec.goals.length}</small></h3>
           {rec.goals.length === 0 && <p className="muted small">No goals in {rec.cycle.replace("-", " ")}.</p>}
           {rec.goals.map((g) => (
             <div key={g.id} className="recgoal">
               <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} weightage</span>{statusChip(g.status)}</div>
               {g.jira.length > 0 && <ul className="reclist">{g.jira.map((j) => (
-                <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {((j as { contribution_roles?: string[] }).contribution_roles?.length ? (j as { contribution_roles?: string[] }).contribution_roles! : [j.contribution_role]).map(label).join(", ")}</span></li>))}</ul>}
+                <li key={j.key}><code>{j.key}</code> {j.summary}
+                  <span className="muted small"> · {j.status} · {(j.contribution_roles?.length ? j.contribution_roles : [j.contribution_role]).map(label).join(", ")}{j.effort ? ` · effort ${label(j.effort)}` : ""}</span>
+                  {j.approval_status && <span className={`chip ${j.approval_status === "approved" ? "ok" : j.approval_status === "rejected" ? "bad" : "info"}`}>{label(j.approval_status)}</span>}
+                  {j.description && <div className="small muted">{j.description}</div>}
+                  {j.manager_comment && <div className="small muted">Manager: {j.manager_comment}</div>}</li>))}</ul>}
               {g.jira.length === 0 && <p className="muted small">No evidence linked yet.</p>}
             </div>
           ))}
-          <h3>Self-appraisal</h3>
+          <div className="row"><h3 className="grow">Self-appraisal</h3>
+            {rec.appraisal?.status === "submitted"
+              ? <button className="primary" onClick={download} disabled={saving} title="Download the complete submitted self-appraisal: goals, Jira evidence and approvals, the manager's review">{saving ? "Preparing…" : "⇩ Download"}</button>
+              : <span className="muted small">{rec.appraisal ? "Download is available once the employee submits" : ""}</span>}</div>
+          {error && <p className="error">{error}</p>}
           {!rec.appraisal ? <p className="muted small">Not started.</p> : (
             <>
               <p className="small">{label(rec.appraisal.status)} · version {rec.appraisal.version}{rec.appraisal.summary ? ` · ${rec.appraisal.summary}` : ""}</p>
@@ -1002,6 +1014,7 @@ const REVIEW: Record<string, { text: string; cls: string }> = {
 export function TeamProgress({ departmentId, onClose }: { departmentId: number; onClose: () => void }) {
   const d = useLoad<TeamProgressData>(`/hr/cycle-dashboard/teams/${departmentId}`, [departmentId]);
   const [closed, setClosed] = useState<Record<number, boolean>>({});
+  const [viewing, setViewing] = useState<TeamPerson | null>(null);  // the person whose submitted self-appraisal HR is reading in the popup
   if (d.error) return <section className="card"><p className="error">{d.error}</p></section>;
   if (!d.data) return <section className="card skeleton" style={{ height: 160 }} />;
   const people = d.data.people;
@@ -1031,6 +1044,8 @@ export function TeamProgress({ departmentId, onClose }: { departmentId: number; 
                 </>)}
               <span className={`chip ${s.cls}`}>Self-appraisal: {s.text.toLowerCase()}</span>
               {p.review && REVIEW[p.review] && <span className={`chip ${REVIEW[p.review].cls}`}>{REVIEW[p.review].text}</span>}
+              {["submitted", "in_review", "reviewed", "acknowledged"].includes(p.stage) &&
+                <button className="small tp-view" onClick={() => setViewing(p)} title="Open everything this person submitted: goals, Jira evidence, approvals, self-appraisal and the manager's review">View details</button>}
             </>)}
           </span>
         </div>
@@ -1054,6 +1069,7 @@ export function TeamProgress({ departmentId, onClose }: { departmentId: number; 
       </div>
       <ul className="tp-list">{roots.map((r) => node(r, 0))}</ul>
       <p className="muted small">{d.data.note} Managers' counts cover all their reportees, including those in other teams.</p>
+      {viewing && <RecordPanel p={{ id: viewing.id, name: viewing.name, title: viewing.title, department: d.data.team } as OrgPerson} onClose={() => setViewing(null)} />}
     </section>
   );
 }

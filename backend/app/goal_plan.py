@@ -107,11 +107,11 @@ def _active(db: Session, owner_id: int) -> GoalPlan | None:
 
 
 def _goal_state(g: Goal | None) -> dict:
-    """Where one goal stands with the manager: not_submitted | with_manager | sent_back | rejected | agreed."""
+    """Where one goal stands with the manager: not_submitted | with_manager | sent_back | rejected | agreed | changed (agreed, then the manager changed its weightage and it is not acknowledged yet)."""
     if g is None or g.status == "closed":
-        return {"state": "not_submitted", "manager_reason": None, "recommended_weight": None}
+        return {"state": "not_submitted", "manager_reason": None, "recommended_weight": None, "change": None}
     if g.status not in NOT_AGREED:
-        state = "agreed"
+        state = "changed" if (g.modified_at and not g.modified_ack) else "agreed"  # the manager changed the weightage and the employee has not seen it yet
     elif g.status == "rejected":
         state = "rejected"
     elif (g.awaiting or "manager") == "manager":
@@ -119,7 +119,8 @@ def _goal_state(g: Goal | None) -> dict:
     else:
         state = "sent_back" if (g.recommended_weight is not None or g.manager_reason) else "not_submitted"
     return {"state": state, "manager_reason": g.manager_reason if state in ("sent_back", "rejected") else None,
-            "recommended_weight": g.recommended_weight if state == "sent_back" else None}
+            "recommended_weight": g.recommended_weight if state == "sent_back" else None,
+            "change": {"from": g.modified_from, "to": g.weight, "reason": g.modified_reason} if state == "changed" else None}
 
 
 def _out(db: Session, plan: GoalPlan, owner: User | None = None) -> dict:
@@ -140,8 +141,8 @@ def _out(db: Session, plan: GoalPlan, owner: User | None = None) -> dict:
     owner = owner or db.get(User, plan.owner_id)
     boss = db.get(User, owner.manager_id) if owner.manager_id else None
     pending = states.count("not_submitted") + states.count("sent_back")
-    submit = {"pending": pending, "rejected": states.count("rejected"), "with_manager": states.count("with_manager"), "agreed": states.count("agreed"),
-              "manager": boss.name if boss else None, "can_submit": bool(boss) and pending > 0 and "rejected" not in states}
+    submit = {"pending": pending, "rejected": states.count("rejected"), "with_manager": states.count("with_manager"), "agreed": states.count("agreed"), "changed": states.count("changed"),
+              "manager": boss.name if boss else None, "can_submit": bool(boss) and pending > 0}  # a rejected goal does not block sending the others
     return {"id": plan.id, "title": plan.title, "source": plan.source, "role": plan.role, "updated_at": plan.updated_at.isoformat(), "types": out_types, "submit": submit,
             "total": round(sum(t["weightage"] for t in out_types), 1), "limit": LIMIT}
 
@@ -192,9 +193,16 @@ def sheet_types(db: Session, user_id: int) -> list[dict] | None:
     return [{"key": re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_"), "label": n, "hint": ""} for n in names] or None
 
 
+def _locked(db: Session, user_id: int) -> bool:
+    """The self-appraisal is submitted: the goal sheet is read-only."""
+    from . import cycles
+    from .services import appraisal_submitted
+    return appraisal_submitted(db, user_id, cycles.active_cycle(db, user_id).id)
+
+
 def get_plan(db: Session, caller: Caller) -> dict:
     plan = _active(db, caller.id)
-    return {"plan": _out(db, plan) if plan else None, "role": _role_info(db, caller, plan), "default_types": ai.DEFAULT_TYPES}
+    return {"locked": _locked(db, caller.id), "plan": _out(db, plan) if plan else None, "role": _role_info(db, caller, plan), "default_types": ai.DEFAULT_TYPES}
 
 
 MAX_GOALS = LIMIT // ai.STEP  # at 5 each, 16 goals use the whole 80
@@ -263,6 +271,10 @@ def _store(db: Session, plan: GoalPlan, types: list[dict]) -> None:
 
 
 def save_plan(db: Session, caller: Caller, types_in: list, title: str | None = None, source: str | None = None) -> dict:
+    if _locked(db, caller.id):
+        from .services import require_unlocked
+        from . import cycles
+        require_unlocked(db, caller.id, cycles.active_cycle(db, caller.id).id)
     types = _validate(types_in)
     plan = _active(db, caller.id)
     if plan is None:
@@ -459,6 +471,8 @@ def apply_template(db: Session, hr: Caller, person_id: int, provider_factory) ->
     if u is None or not u.is_active:
         raise HTTPException(404, "Person not found")
     caller = build_caller(db, u)
+    if _locked(db, u.id):
+        raise HTTPException(409, f"{u.name} has submitted their self-appraisal, so their goals are read-only")
     role = _role_info(db, caller)["role"]
     old = _active(db, caller.id)
     if old:
@@ -492,7 +506,7 @@ def apply_template_to_all(db: Session, hr: Caller, replace_existing: bool, provi
     people = db.scalars(select(User).where(User.is_active.is_(True), User.is_executive.is_(False)).order_by(User.id)).all()
     kept, groups = 0, {}
     for u in people:
-        if _active(db, u.id) is not None and not replace_existing:
+        if _locked(db, u.id) or (_active(db, u.id) is not None and not replace_existing):  # a submitted self-appraisal keeps its goals read-only
             kept += 1
             continue
         groups.setdefault(role_of(db, u)["role"], []).append(u)
@@ -602,6 +616,9 @@ def submit_plan(db: Session, caller: Caller) -> dict:
     from . import cycles
     if _active(db, caller.id) is None:
         raise HTTPException(409, "There is no goal sheet to submit yet")
+    if _locked(db, caller.id):
+        from .services import require_unlocked
+        require_unlocked(db, caller.id, cycles.active_cycle(db, caller.id).id)
     ensure_goals(db, caller)
     cycle = cycles.active_cycle(db, caller.id)
     goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id == cycle.id, Goal.status != "closed").order_by(Goal.id)).all()
@@ -610,9 +627,7 @@ def submit_plan(db: Session, caller: Caller) -> dict:
     cycles.require_open(cycle)
     if not caller.user.manager_id:
         raise HTTPException(409, "You have no manager, so your goals are agreed automatically")
-    for g in goals:
-        if g.status == "rejected":
-            raise HTTPException(409, f"Your manager rejected “{g.title}” ({g.manager_reason or 'no reason given'}). Change it or remove it, save, then submit.")
+    goals = [g for g in goals if g.status != "rejected"]  # a rejected goal is decided: it stays as it is until the employee changes or removes it
     if sum(g.weight for g in goals) > LIMIT:
         raise HTTPException(422, f"The total weightage can be at most {LIMIT}")
     if any(g.weight < ai.STEP for g in goals):
