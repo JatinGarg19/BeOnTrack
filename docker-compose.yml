@@ -8,6 +8,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - dbdata:/var/lib/postgresql/data
+      # Schema, master data and sample data (db/init/*.sql) run once, when the dbdata volume is first created.
+      # To load them again: docker compose down -v (deletes the demo data), then docker compose up.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U beontrack -d beontrack"]
       interval: 3s

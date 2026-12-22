@@ -1,3 +1,5 @@
+import os
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -16,6 +18,13 @@ def engine():
     global _engine, _Session
     if _engine is None:
         url = settings().database_url
+        if not url:
+            raise RuntimeError("DATABASE_URL is not set. BeOnTrack uses PostgreSQL: run it with Docker (docker compose up), or set "
+                               "DATABASE_URL=postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack in .env (see README).")
+        # SQLite is kept only for the automated tests and SQL generation (app.dbscripts), which use a temporary file.
+        if url.startswith("sqlite") and os.environ.get("BEONTRACK_ALLOW_SQLITE") != "1":
+            raise RuntimeError("DATABASE_URL points at SQLite, which BeOnTrack no longer uses. Use PostgreSQL: run it with Docker "
+                               "(docker compose up), or set DATABASE_URL=postgresql+psycopg://... in .env (see README).")
         kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
         _engine = create_engine(url, future=True, **kwargs)
         _Session = sessionmaker(bind=_engine, expire_on_commit=False)

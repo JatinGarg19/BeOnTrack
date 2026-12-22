@@ -60,11 +60,12 @@ if errorlevel 1 (
     goto :fail
 )
 
-rem --- 5. Wait for the app, then open the browser ----------------------------
+rem --- 5. Wait for the app ---------------------------------------------------
 echo  Waiting for the app to answer...
 set /a tries=0
 :waitapp
 rem 401 means the backend is up and asking for sign-in, which is what we want
+set code=
 for /f %%c in ('curl.exe -s -o nul -w "%%{http_code}" http://localhost:8080/api/cycles/current') do set code=%%c
 if "!code!"=="401" goto :appready
 if "!code!"=="200" goto :appready
@@ -78,6 +79,22 @@ ping -n 3 127.0.0.1 >nul
 goto :waitapp
 
 :appready
+rem --- 6. Check the demo people are there -------------------------------------
+rem A new Docker database gets them from db\init\*.sql. A database created by an older version may not have them.
+set orgok=
+for /f %%r in ('docker compose exec -T backend python -c "from app.db import session; from app.models import User; print('yes' if session().query(User).filter(User.username=='anshul.demo').first() else 'no')"') do set orgok=%%r
+if not "!orgok!"=="no" goto :ready
+echo.
+echo  Note: this Docker database was created by an older version and does not have the demo people
+echo  (Amit, Harpreet, Anshul, Prerna, Kaval), so signing in will fail. To start over with fresh demo data,
+echo  run these two commands in this folder (this DELETES the data in the Docker database):
+echo      docker compose down -v
+echo      docker compose up -d
+echo.
+pause
+
+:ready
+rem --- 7. Open the browser ---------------------------------------------------
 echo.
 echo  BeOnTrack is running at http://localhost:8080
 echo  To stop it, double-click "Stop BeOnTrack.bat".

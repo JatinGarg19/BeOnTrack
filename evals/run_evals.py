@@ -590,7 +590,7 @@ def write_state(flow_dir):
 
 def parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--provider", choices=["fake", "null", "bad", "replay", "claude", "ollama"], help="default: MODEL_PROVIDER from the environment/.env")
+    ap.add_argument("--provider", choices=["fake", "null", "bad", "replay", "claude", "ollama"], help="default: MODEL_PROVIDER from the environment/.env, but live providers (claude, ollama) must be passed explicitly")
     ap.add_argument("--only", help="comma-separated case ids")
     ap.add_argument("--flows", help="comma-separated flows: self_appraisal,coach,guard,stub,pytest")
     ap.add_argument("--reps", type=int, default=1)
@@ -613,6 +613,10 @@ def main(argv=None):
         os.environ["MODEL_PROVIDER"] = args.provider
     from app.config import reset_settings, settings
     reset_settings()
+    if not args.provider and settings().model_provider in ("claude", "ollama"):
+        # The app now defaults to Claude; a live eval run costs money, so it must be asked for by name.
+        sys.exit(f"MODEL_PROVIDER is '{settings().model_provider}'. Live eval runs must be explicit: "
+                 "pass --provider claude or --provider ollama (or --provider fake / replay for a free run).")
     args.provider = args.provider or settings().model_provider
     live = args.provider in ("claude", "ollama")
     args.judge_on = args.judge == "on" or (args.judge == "auto" and live)

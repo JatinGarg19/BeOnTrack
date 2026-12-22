@@ -13,16 +13,14 @@
 - Mock Jira data (CONN and HR projects) is not in the database; it comes from `backend/data/mock_jira/conn_issues.json`.
 
 ## Use it
-From the repository root, with the backend stopped:
+The app runs on PostgreSQL only (22 December 2026), so this file is no longer opened directly. It is the **source** of the
+database scripts in `db/init` (`python -m app.dbscripts generate`), and those scripts load it into Postgres:
 
-```powershell
-Copy-Item backend\demo-data\beontrack-demo.db backend\beontrack.db
-```
+- **Docker:** a new database gets this data automatically on first start (`docker compose up --build`). To reload it,
+  `docker compose down -v` (deletes the Docker database) and start again.
+- **Local Postgres:** into an empty database, run `python -m app.dbscripts load` from `backend`.
 
-Then make sure `.env` has `DATABASE_URL=sqlite:///E:/BeOnTrack/backend/beontrack.db` (use your own path), and start the backend.
-New columns are added automatically on start (`db.ensure_schema()`), so the snapshot keeps working after code updates.
-
-Your own `backend/beontrack.db` is never committed (`*.db` is git-ignored); copy over it only if you want the shared data.
+New columns are added on the way (`db.ensure_schema()`), so the snapshot keeps working after code updates.
 
 ## Refresh the snapshot
 Take a consistent copy while the backend runs, then drop the reorganisation backup tables (`bak_*`):
@@ -31,4 +29,4 @@ Take a consistent copy while the backend runs, then drop the reorganisation back
 backend\.venv\Scripts\python.exe -c "import sqlite3; s=sqlite3.connect('backend/beontrack.db'); d=sqlite3.connect('backend/demo-data/beontrack-demo.db'); s.backup(d); [d.execute(f'drop table \"{t}\"') for (t,) in d.execute(\"select name from sqlite_master where type='table' and name like 'bak!_%' escape '!'\").fetchall()]; d.commit(); d.execute('vacuum')"
 ```
 
-Check it holds no secrets before committing.
+Check it holds no secrets, then run `python -m app.dbscripts generate` (from `backend`) and commit the snapshot and `db/init/*.sql` together.
