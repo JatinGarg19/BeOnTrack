@@ -39,7 +39,8 @@ sys.path.insert(0, HERE)
 os.environ.setdefault("SESSION_SECRET", "eval-only-" + "x" * 40)  # not used for signing anything real
 os.environ.setdefault("AI_TRACE", "off")  # the eval keeps its own full traces; don't mix synthetic calls into the app log
 
-MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary")
+MODEL_FLOWS = ("self_appraisal", "coach", "guide_plan", "guide_answer", "guide_quiz", "reminder_draft", "reminder_rank", "reminder_summary", "work_summary",
+               "agent", "hr_docs_answer", "hr_docs_search", "goal_suggest", "goal_assign", "goal_plan", "goal_details")
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}  # $/MTok in, out
 
 
@@ -325,13 +326,42 @@ def prepare(case):
     if f == "work_summary":
         from app.ai import work_summary
         return inp, lambda p: work_summary.describe(p, inp["items"])
+    if f == "agent":  # the self-appraisal agent: same records as the single-call draft; the output is the drafts it saves
+        from app.ai import appraisal_agent
+        ctx = sa_context(inp)
+        return ctx, lambda p: appraisal_agent.run(p, ctx, inp.get("appraisal"))[0]
+    if f == "hr_docs_answer":  # sections found in code, as the HR documents screen does, then the cited answer
+        from app import hr_library
+        from app.ai import hr_docs
+        hits, _ = hr_library.retrieve(inp["question"], 5)
+        ps = [{"id": s.id, "title": s.title, "section": s.section, "text": s.text} for s, _ in hits]
+        return {"question": inp["question"], "passages": ps}, lambda p: hr_docs.answer(p, inp["question"], ps)
+    if f == "hr_docs_search":  # AI search keywords for a question the plain search finds too little for
+        from app.ai import hr_docs
+        return {"question": inp["question"]}, lambda p: hr_docs.expand_query(p, inp["question"])
+    if f == "goal_suggest":
+        from app.ai import goal_suggest
+        return inp, lambda p: goal_suggest.suggest(p, inp["issue"], inp["goals"])
+    if f == "goal_assign":  # automatic Jira linking; the output is listed per issue so the checks can read it
+        from app.ai import goal_suggest
+        return inp, lambda p: [{"issue_key": k, **v} for k, v in goal_suggest.assign(p, inp["issues"], inp["goals"]).items()]
+    if f == "goal_plan":
+        from app.ai import goal_plan_ai
+        rec = {"role": inp["role"], "designation": inp.get("designation"), "department": inp.get("department"), "types": inp["types"], "limit": goal_plan_ai.LIMIT}
+        return rec, lambda p: goal_plan_ai.recommend_plan(p, rec)
+    if f == "goal_details":
+        from app.ai import goal_plan_ai
+        rec = {"role": inp["role"], "designation": inp.get("designation"), "department": inp.get("department"), "goals": inp["goals"], "limit": goal_plan_ai.LIMIT}
+        return rec, lambda p: [{"id": k, **v} for k, v in goal_plan_ai.recommend_details(p, rec).items()]
     raise KeyError(f)
 
 
 def _fail_types():
+    from app.ai import appraisal_agent, hr_docs, self_appraisal, work_summary
     from app.ai import coach as coach_ai
-    from app.ai import guide, nudge, self_appraisal, work_summary
-    return (self_appraisal.DraftFailed, coach_ai.CoachFailed, guide.GuideFailed, nudge.NudgeFailed, work_summary.SummaryFailed)
+    from app.ai import guide, nudge
+    return (self_appraisal.DraftFailed, coach_ai.CoachFailed, guide.GuideFailed, nudge.NudgeFailed, work_summary.SummaryFailed,
+            appraisal_agent.AgentFailed, hr_docs.HrDocsFailed)
 
 
 def run_model_case(case, provider, expected_model):
@@ -489,9 +519,12 @@ def cost(model, usage):
 
 
 def _extra_prompt_versions(pv):
-    from app.ai import guide, nudge, work_summary
+    from app.ai import appraisal_agent, goal_plan_ai, goal_suggest, guide, hr_docs, nudge, work_summary
     return {"work_summary": pv(work_summary.SYSTEM_PROMPT), "guide_plan": pv(guide.PLAN_PROMPT), "guide_answer": pv(guide.ANSWER_PROMPT), "guide_quiz": pv(guide.QUIZ_PROMPT),
-            "reminder_draft": pv(nudge.DRAFT_PROMPT), "reminder_rank": pv(nudge.RANK_PROMPT), "reminder_summary": pv(nudge.SUMMARY_PROMPT)}
+            "reminder_draft": pv(nudge.DRAFT_PROMPT), "reminder_rank": pv(nudge.RANK_PROMPT), "reminder_summary": pv(nudge.SUMMARY_PROMPT),
+            "agent": pv(appraisal_agent.PROMPT), "hr_docs_answer": pv(hr_docs.PROMPT), "hr_docs_search": pv(hr_docs.EXPAND_PROMPT),
+            "goal_suggest": pv(goal_suggest.PROMPT), "goal_assign": pv(goal_suggest.ASSIGN_PROMPT), "goal_plan": pv(goal_plan_ai.PLAN_PROMPT),
+            "goal_details": pv(goal_plan_ai.DETAILS_PROMPT)}
 
 
 def summarise(rows, errors, cases, args, model_name, out_dir, started_at):

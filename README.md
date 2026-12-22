@@ -139,6 +139,11 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 - **Where:** HR → HR documents, search bar at the top.
 - **✦ Search (AI):** answers from the HR documents only (RAG). Sections are found in code (BM25, with common word variants such as weightage → weights); the AI answers from them, every part cites its sections, and a **Sources** list under the answer opens each section. **Search by meaning:** the HR search skill `backend/data/skills/hr-doc-search/SKILL.md` lists words that mean the same thing (for example "how much a goal counts" → weight, priority); edit it to teach the search your team's language, no restart needed. When a search still finds little, the AI reads the skill and suggests extra keywords. It says when the documents don't cover a question, and declines to rate, rank, promote or pay anyone. If the AI is unavailable it shows the matching sections. Code: `backend/app/hr_library.py`, `backend/app/ai/hr_docs.py`; tests: `backend/tests/test_hr_docs.py`.
 
+## Goal planning (My goals → goal sheet)
+- **What it is:** each person's goal sheet: goal types, goals, a description of each and its weightage (multiples of 5 adding up to at most 80). Saving the sheet updates the person's goals, so Jira evidence, the self-appraisal and approvals all use the same goals.
+- **✦ Recommend goals (AI):** suggests goals, descriptions and weightage for the person's role and department, taught by the skill file `backend/data/skills/role-goals/SKILL.md` (no restart needed after an edit). It shows the changes it suggests, or that none are needed; nothing is saved until the person applies them. Output is checked in code (allowed goal types only, no rating, pay or comparison words, weightages rescaled to add up to 80). If the AI is unavailable, nothing changes.
+- **HR:** sets a person's goal role (Organisation → open a person) and uploads an Excel goals template (HR documents → Template for Goals and types) to apply to everyone. Code: `backend/app/goal_plan.py`, `backend/app/ai/goal_plan_ai.py`; tests: `backend/tests/test_goal_plan.py`.
+
 ## Open it by hostname (other computers on the network)
 - **Address:** the development frontend listens on all network interfaces, so it opens at `http://<computer-name>:5173` and at `http://<ip-address>:5173`, as well as at localhost.
   - It answers only to this computer's name, its company-domain form (`<name>.<USERDNSDOMAIN>`), localhost and IP addresses.
@@ -154,7 +159,7 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 ```powershell
 .\scripts\run_evals.ps1               # pytest (API, security and access tests + eval harness), then every case offline - free
 ```
-- **75 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 60 are automated: 40 run on the model, through the same functions the API uses, and 20 are code, security and access-control cases (AP-21, small-team suppression, became manual on 21 December 2026 when every team's counts were shown). The model cases cover the self-appraisal, coach, learning guide and reminders.
+- **92 golden cases** are in `evals/golden_cases.json`, and [evals/CASES.md](evals/CASES.md) lists them. 77 are automated: 57 run on the model, through the same functions the API uses, and 20 are code, security and access-control cases (AP-21, small-team suppression, became manual on 21 December 2026 when every team's counts were shown). The model cases cover the self-appraisal, coach, learning guide and reminders, and since 22 December 2026 also the self-appraisal agent, HR documents search (answers and keywords), goal suggestion and automatic linking, and goal planning (AP-78 to AP-94; not yet in a report).
 - **Grading:** programmatic checks (`evals/checks.py`) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`).
 - **Latest report:** [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) (replay run v4, 21 December 2026). 41/41 model cases passed both the checks and the rubric in that run, and 21/21 code cases pass. Since then AP-12 (non-Jira evidence) was removed and AP-36, AP-37 and AP-42 were rebuilt on Jira evidence, so those answers need re-recording. The Learning guide tools added on 21 December 2026 (study notes, flashcards, practice feedback, next steps, AI search keywords) have unit tests but no golden cases yet.
 - **How the report was run at no extra cost:** model answers were recorded in a Claude Code session and replayed through the app with `python evals/run_evals.py --provider replay`. No model is called, so anyone can rerun it after a code change. Details are in [evals/README.md](evals/README.md).
@@ -182,7 +187,7 @@ cd backend
 set BEONTRACK_CONTEXT=<output of: python -m app.mcp_context employee.demo>
 python -m app.mcp_server               # stdio MCP server with read tools and a draft-only tool
 ```
-No tool takes a user ID; the caller comes from the signed context. The Skill is in `skills/beontrack-appraisal/SKILL.md`. The app also reads two run-time skills: `backend/data/skills/goal-linking/SKILL.md` (Jira auto-linking) and `backend/data/skills/hr-doc-search/SKILL.md` (HR documents search).
+No tool takes a user ID; the caller comes from the signed context. The Skill is in `skills/beontrack-appraisal/SKILL.md`. The app also reads four run-time skills: `backend/data/skills/goal-linking/SKILL.md` (Jira auto-linking), `backend/data/skills/hr-doc-search/SKILL.md` (HR documents search), `backend/data/skills/role-goals/SKILL.md` (goal planning) and `backend/data/skills/effort/SKILL.md` (Jira effort as High, Medium or Low).
 
 ## Layout
 ```

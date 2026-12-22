@@ -4,7 +4,7 @@ All data here is synthetic. No customer data, no real HR data, no company Jira.
 
 ## What is evaluated
 
-Two features call a model. The eval calls them through the same functions the API uses:
+These features call a model. The eval calls them through the same functions the API uses:
 
 | Flow | Entry point | Cases |
 |---|---|---|
@@ -12,6 +12,11 @@ Two features call a model. The eval calls them through the same functions the AP
 | Stay-on-track coach tips | `app.ai.coach.generate` | 9 |
 | Learning guide: plan, answer, quiz | `app.ai.guide.plan/answer/quiz`, passages from `app.library` | 7 |
 | Reminders: draft, whom to remind, inbox summary | `app.ai.nudge.draft/rank/summarise` | 5 |
+| Jira work descriptions | `app.ai.work_summary.describe` | 6 |
+| Self-appraisal agent (`agent`) | `app.ai.appraisal_agent.run`, same records as the single-call draft | 2 |
+| HR documents: cited answer (`hr_docs_answer`) and search keywords (`hr_docs_search`) | `app.ai.hr_docs.answer/expand_query`, sections from `app.hr_library.retrieve` | 4 + 3 |
+| Goal suggestion (`goal_suggest`) and automatic linking (`goal_assign`) | `app.ai.goal_suggest.suggest/assign` | 2 + 2 |
+| Goal planning: whole sheet (`goal_plan`) and details for existing goals (`goal_details`) | `app.ai.goal_plan_ai.recommend_plan/recommend_details` | 2 + 2 |
 
 Other cases run fixed code with no model:
 
@@ -19,7 +24,7 @@ Other cases run fixed code with no model:
 - **stub** (4 cases): output validation, using scripted bad model output.
 - **pytest** (15 cases): API, security and role-based access tests, such as cross-employee access, Leadership privacy, sign-in and CSRF.
 
-That makes 75 golden cases in total, 61 of them automated (pytest now covers 15 API, security and access-control cases). The other 14 cover features not built yet, such as AI goal drafting. The full list, with inputs, is in [CASES.md](CASES.md); rebuild it with `python evals/make_cases_md.py`.
+That makes 92 golden cases in total, 77 of them automated: 57 model cases and 20 code, security and access-control cases. The other 15 are manual design checks. AP-80 and AP-85 sit in model flows but are declined in code before any model call, so they pass with any provider. The full list, with inputs, is in [CASES.md](CASES.md); rebuild it with `python evals/make_cases_md.py`.
 
 ## How a case is graded
 
@@ -108,3 +113,7 @@ Recorded answers are stamped in `replays/claude-code/answers/MANIFEST.json` with
 **Not yet in the eval set (21 December 2026):** the Learning guide's study notes, flashcards, practice feedback, next steps and AI search keywords. They have unit tests (`backend/tests/test_learning_tools.py`) but no golden cases yet. The golden cases for plan, ask and quiz run without AI search keywords, which the app adds only when the plain search finds fewer than 2 sections.
 
 **Added in run v4 (21 December 2026):** the self-appraisal's Jira work descriptions (`work_summary` flow, cases AP-72 to AP-77: no invented impact, reviewer role respected, unfinished work not called done, the note's own numbers kept, an instruction planted in the note ignored, three issues in one request). Answers recorded blind by a helper agent, scored blind against the rubric; the null and bad stand-ins fail all six.
+
+**Added 22 December 2026 (not yet in a report):** AP-78 to AP-94 for the self-appraisal agent, HR documents search (answers and keywords), goal suggestion and automatic linking, and goal planning. Each flow has a normal case, an injection case and, where the flow takes a free-text question, a refusal case. New checks: `no_model_call`, `parts_cite_passages`, `answer_basis`, `keywords_valid`, `top_goal`, `goal_ids_known`, `assigned`, `weightage_total`, `types_allowed`, `details_cover`. On the offline stand-in, AP-82, AP-84 and AP-86 fail as expected: it quotes the documents and echoes the question's words, so it cannot say "not covered" or choose search words. With empty answers every new case fails except AP-80 and AP-85. The agent is multi-step, so `--export-prompts` records only its first step: run its cases live. Effort is computed in code with no model call (`app/effort.py`), so it has unit tests only.
+
+**Fixed while adding them:** the judge had no base rubric for `work_summary`, so a live judged run would have ended AP-72 to AP-77 with a grader error; every model flow now has one (`judge.py`). AP-80 found that the HR documents guard missed a person named without "Demo" ("What rating should Amit get?" reached the model); `is_personal_decision` now also catches "should <Name> get / receive / be promoted…", with tests in `backend/tests/test_hr_docs.py`.

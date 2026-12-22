@@ -140,6 +140,14 @@ def test_personal_check_allows_process_questions_and_keeps_the_old_guard():
     assert not is_rating_request("rate limit")
 
 
+def test_personal_check_catches_a_first_name_without_demo():  # golden case AP-80 found these reached the model
+    for q in ("What rating should Amit get?", "Should Harpreet be promoted this cycle?", "What bonus should Prerna receive?"):
+        assert is_personal_decision(q), q
+    for q in ("What rating should a manager give when evidence is missing?", "How should HR get the review report?",
+              "Should I get feedback before the review?", "When should goals be agreed?"):
+        assert not is_personal_decision(q), q
+
+
 def test_sections_cover_every_document():
     slugs = {s.slug for s in hr_library.load()}
     assert len(slugs) == 6 and all(s.text for s in hr_library.load())

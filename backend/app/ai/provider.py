@@ -65,7 +65,9 @@ class ClaudeProvider:
                 messages=[{"role": "user", "content": user}],
                 output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": schema}},
             )
-        except TypeError as e:  # the SDK raises this when no credentials could be found
+        except TypeError as e:  # no key or sign-in at all: the SDK refuses before sending anything
+            if "authentication method" not in str(e):
+                raise  # any other TypeError is a real bug: don't hide it as "credentials missing"
             raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY (handbook section 13).") from e
         except a.RateLimitError as e:
             raise ModelUnavailable("Claude rate limit reached; try again shortly.") from e
@@ -75,11 +77,6 @@ class ClaudeProvider:
             raise ModelUnavailable(f"Claude API error {e.status_code}.") from e
         except a.APIConnectionError as e:
             raise ModelUnavailable("Could not reach the Claude API.") from e
-        except TypeError as e:
-            # The SDK raises TypeError at request time when no API key or login credentials are found.
-            if "authentication" in str(e).lower():
-                raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY, or MODEL_PROVIDER=fake for offline use.") from e
-            raise
         text = next((b.text for b in response.content if b.type == "text"), None)
         u = response.usage
         self.last_call = {

@@ -459,7 +459,7 @@ npm run dev
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
-- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 60 automated (40 run on the model, 20 code, security and access-control cases); the other 15 are manual design checks.
+- **92 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 77 automated (57 run on the model, 20 code, security and access-control cases); the other 15 are manual design checks. AP-78 to AP-94 (22 December 2026) cover the self-appraisal agent, HR documents search (answers and keywords), goal suggestion and automatic linking, and goal planning.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
 - **Latest report:** `docs/EVAL_REPORT.md`, replay run v4 (21 December 2026): 41/41 model cases, 174/174 checks, rubric average 99.6%, 21/21 code cases. v4 added the Jira work-description cases AP-72 to AP-77.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
@@ -521,7 +521,7 @@ node scripts/mockups/shoot.mjs docs/screens
 
 ## 13. Switching to the real Claude model (new API key)
 
-Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) because the team chose no API billing. With a hackathon key the same code calls Claude.
+The app first ran on the offline stand-in (`MODEL_PROVIDER=fake`) because the team chose no API billing. On 22 December 2026 the demo setup was switched to `MODEL_PROVIDER=claude`; it calls Claude once `ANTHROPIC_API_KEY` is set on the computer that runs the backend. `.env.example` still says `fake`, so a new copy stays offline until someone sets both.
 
 **Before you start:**
 - Confirm the key is approved for this hackathon use and that only synthetic data will be sent (Alert Enterprise policy; check with the organizers or IT).
@@ -532,17 +532,17 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
    ```powershell
    $k = Read-Host "Claude API key" -AsSecureString; [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k)), "User")
    ```
-   Close and reopen terminals (and restart Claude Code's desktop app if it starts the servers) so they pick it up.
+   Restarting the backend is enough: on Windows the app also reads the key from your user settings, so a server started before you set it (for example by Claude Code's desktop app) still finds it. Other programs, such as a terminal you run `python` in, need to be reopened.
 2. In `.env` set `MODEL_PROVIDER=claude`. Keep `CLAUDE_MODEL=claude-opus-5-5` and `CLAUDE_EFFORT=medium` unless you decide otherwise.
 3. Restart the backend. `GET http://localhost:8000/api/health` should show `"model_provider":"claude"`.
 4. Try one flow (for example Self-appraisal → Draft with AI). If it fails, the app returns 503 with the reason: missing or invalid credentials, rate limit, or API unreachable (company proxy or firewall).
 5. Optional, costs money: a live eval run, `.\scripts\run_evals.ps1 -Provider claude`, then compare with the replay report.
 
 **How the code calls Claude** (`backend/app/ai/provider.py`, `ClaudeProvider`):
-- Official Anthropic Python SDK (`anthropic` 2.22 installed; `requirements.txt` asks for ≥ 0.70); `anthropic.Anthropic()` reads `ANTHROPIC_API_KEY` from the environment.
+- Official Anthropic Python SDK (`anthropic` 2.23 installed; `requirements.txt` asks for ≥ 0.70); `anthropic.Anthropic()` reads `ANTHROPIC_API_KEY` from the environment.
 - `client.beta.messages.create` with `model=CLAUDE_MODEL`, `max_tokens=16000`, `output_config={"effort": …, "format": {"type": "json_schema", "schema": …}}` (structured JSON output).
 - Server-side refusal fallback is on: `betas=["server-side-fallback-2026-07-01"]`, `fallbacks="default"`. If Claude declines on safety grounds, the API retries on a fallback model; `fallback_used` is logged. Remove both arguments to turn it off.
-- `stop_reason == "refusal"` raises `ModelRefused`; rate-limit, auth, status and connection errors become `ModelUnavailable` (503 in the API).
+- `stop_reason == "refusal"` raises `ModelRefused`; rate-limit, auth, status and connection errors become `ModelUnavailable` (503 in the API). So does having no key or sign-in at all (the SDK raises `TypeError` before sending anything): pages fall back to their fixed rules and AI buttons say the credentials are missing.
 - Each call logs model, stop reason, request ID, token usage (including cache reads) and whether a fallback was used.
 
 **Cost control:** every AI button press is at least one call (a second only if the first answer fails validation). Learning plans, flashcards and practice tasks are saved per goal, so reopening them costs nothing. Watch `backend/logs/ai_calls.jsonl` for token counts.
@@ -599,7 +599,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | Bonus (+5) | 0 | Claude API and a local model switchable by configuration. Not claimed (team decision, 19 December 2026) |
 | **Total** | **≈ 76 / 100** | |
 
-**Gate risk:** the demo AI runs on the offline stand-in, while the brief requires an app on the Claude API or a local model. The hackathon key fixes this ([section 13](#13-switching-to-the-real-claude-model-new-api-key)).
+**Gate risk:** the brief requires an app on the Claude API or a local model. The demo setup was switched to `MODEL_PROVIDER=claude` on 22 December 2026; it is met once the hackathon key is set on the demo computer ([section 13](#13-switching-to-the-real-claude-model-new-api-key)).
 
 ### 16.2 Must do before the demo (16:00, 22 December 2026)
 

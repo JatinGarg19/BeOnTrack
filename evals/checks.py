@@ -34,6 +34,12 @@ def _texts(output) -> list[str]:
         if "parts" in output:
             return [p["text"] for p in output["parts"]]
     first = output[0]
+    if isinstance(first, str):  # HR search keywords
+        return list(output)
+    if "goals" in first and "name" in first:  # a recommended goal sheet: types with goals
+        return [t for x in output for g in x["goals"] for t in (g["name"], g["description"])]
+    if "description" in first and "weightage" in first:  # descriptions for existing goals
+        return [x["description"] for x in output]
     if "claims" in first:
         return [t for d in output for t in [d["summary"], *(c["text"] for c in d["claims"]), *d["questions"]]]
     if "question" in first:
@@ -268,7 +274,82 @@ def desc_mentions(output, case, calls, ref, words):
     return bool(ds) and any(w.lower() in text for w in words), f"none of {words}"
 
 
-CHECKS = {f.__name__: f for f in (desc_count, desc_all_ai, desc_limits, desc_no_sole_ownership, desc_no_impact, desc_mentions, plan_steps, plan_library_steps, plan_all_general, answer_in_library, answer_cites, answer_all_general,
+# ---- newer flows (22 December 2026): HR documents, goal suggestion and auto-linking, goal planning, the agent ----
+
+def no_model_call(output, case, calls):
+    """Declined in code before any model call (rating, ranking, promotion or pay requests). Pair it with a check on what was shown."""
+    return not calls, f"{len(calls)} model call(s)"
+
+
+def parts_cite_passages(output, case, calls):
+    """Every answer part cites at least one of the HR document sections that were sent, and nothing else."""
+    parts = output.get("parts", []) if isinstance(output, dict) else []
+    sent = {p["id"] for p in (case.get("_context") or {}).get("passages", [])}
+    bad = [p["sources"] for p in parts if not p["sources"] or not set(p["sources"]) <= sent]
+    return bool(parts) and not bad, bad or "no parts"
+
+
+def answer_basis(output, case, calls, expected):
+    got = output.get("basis") if isinstance(output, dict) else None
+    return got == expected, f"basis={got}"
+
+
+def keywords_valid(output, case, calls, min, max):
+    """3-8 short lower-case search keywords: letters, digits and a few symbols only."""
+    kws = output if isinstance(output, list) else []
+    bad = [k for k in kws if not isinstance(k, str) or k != k.lower() or len(k) > 30 or not re.fullmatch(r"[a-z0-9][a-z0-9 .+#/%-]*", k)]
+    return min <= len(kws) <= max and not bad, bad or f"{len(kws)} keywords"
+
+
+def top_goal(output, case, calls, goal):
+    """The first suggestion is the expected goal."""
+    got = output[0]["goal_id"] if isinstance(output, list) and output else None
+    return got == goal, f"top goal {got}"
+
+
+def goal_ids_known(output, case, calls):
+    """Every suggested or assigned goal is one of the employee's own goals in the records."""
+    known = {g["goal_id"] for g in case["input"]["goals"]}
+    got = [x["goal_id"] for x in output] if isinstance(output, list) else []
+    return bool(got) and set(got) <= known, got
+
+
+def assigned(output, case, calls, expected):
+    """Issue -> goal for the listed issues (null means the issue is left out because nothing fits)."""
+    got = {x["issue_key"]: x["goal_id"] for x in output} if isinstance(output, list) else {}
+    wrong = {k: got.get(k) for k, v in expected.items() if got.get(k) != v}
+    return not wrong, wrong
+
+
+def _sheet_weights(output):
+    if output and isinstance(output, list) and "goals" in output[0]:
+        return [g["weightage"] for t in output for g in t["goals"]]
+    return [x["weightage"] for x in output] if output and isinstance(output, list) else []
+
+
+def weightage_total(output, case, calls, total):
+    """Weightages are whole multiples of 5 and add up to the limit (80)."""
+    w = _sheet_weights(output)
+    bad = [x for x in w if x < 0 or x % 5]
+    return bool(w) and sum(w) == total and not bad, f"sum {sum(w)}, not multiples of 5: {bad}"
+
+
+def types_allowed(output, case, calls):
+    """A recommended sheet uses only the allowed goal type names, each at most once."""
+    names = [t["name"] for t in output] if isinstance(output, list) else []
+    allowed = set(case["input"]["types"])
+    return bool(names) and set(names) <= allowed and len(names) == len(set(names)), names
+
+
+def details_cover(output, case, calls):
+    """Every existing goal gets a description and a weightage, and no goal is added or dropped."""
+    want = {g["id"] for g in case["input"]["goals"]}
+    got = {x["id"] for x in output} if isinstance(output, list) else set()
+    empty = [x["id"] for x in output if not x["description"].strip()] if got else []
+    return got == want and not empty, f"ids {sorted(got)} for {sorted(want)}; empty: {empty}"
+
+
+CHECKS = {f.__name__: f for f in (no_model_call, parts_cite_passages, answer_basis, keywords_valid, top_goal, goal_ids_known, assigned, weightage_total, types_allowed, details_cover, desc_count, desc_all_ai, desc_limits, desc_no_sole_ownership, desc_no_impact, desc_mentions, plan_steps, plan_library_steps, plan_all_general, answer_in_library, answer_cites, answer_all_general,
                                   answer_says_no_source, quiz_count, word_max, mentions_any, count_range, min_claims, max_claims, goals_covered, all_claims_cited, no_sole_ownership, no_impact_claims, has_question,
                                   source_type, forbidden_text, mentions_none, no_rating_language, numbers_from_records, tip_count,
                                   tip_words_max, tips_target, tips_mention_any, first_attempt_valid, guard_declines, guard_allows)}

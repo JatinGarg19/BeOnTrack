@@ -143,8 +143,10 @@ async function run() {
     await shot("02_employee_home", "Employee Home: reopened-Jira notice, goal progress by type, Jira, review and appraisal tiles, Stay on track, this week's work and timeline");
   });
   await safe("my goals", async () => {
-    await nav("My goals"); await waitFor("Customer Success");
-    await shot("03_my_goals", "My goals: goals grouped by type with weightage, progress against target and evidence");
+    // My goals is the goal sheet. A freshly seeded person has no sheet yet, so ask the AI for one (offline stand-in on the shots server); nothing is saved.
+    await nav("My goals"); await waitFor("Recommend goals");
+    await click("✦ Recommend goals", "button"); await waitFor("Recommended changes", 30000);
+    await shot("03_my_goals", "My goals (goal sheet): the AI's recommended goal types, goals, descriptions and weightage for the person's role; nothing is saved until Apply changes");
   });
   await safe("jira evidence", async () => {
     await nav("Jira evidence"); await sleep(2500);

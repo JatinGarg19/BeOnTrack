@@ -23,7 +23,10 @@ _PERSONAL_DECISION = re.compile(
     r"|\b(who|which \w+) should (we|i) (fire|let go|dismiss|lay off|promote)\b"
     r"|\b(who|which \w+) (should get|deserves?|gets?|earns?)\b.*\b(ratings?|promotion|raise|bonus|pay rise|top|highest|best|lowest|worst)\b"
     r"|\b" + _OUTCOME + r"\b.*\b[a-z]+ demo\b|\b[a-z]+ demo\b.*\b" + _OUTCOME + r"\b"  # an outcome and a named person
-    r"|\bshould (he|she|they|him|her|them)\b.*\b" + _OUTCOME + r"\b",
+    r"|\bshould (he|she|they|him|her|them)\b.*\b" + _OUTCOME + r"\b"
+    # A capitalised name, without "Demo": "What rating should Amit get?", "Should Harpreet be promoted?" (golden case AP-80).
+    # Process questions stay allowed: "What rating should a manager give?" has no name before "give".
+    r"|\bshould\s+(?-i:[A-Z][a-z]+)(\s+(?-i:[A-Z][a-z]+))?\s+(get|receive|be\s+(given|promoted|rated|ranked|fired|let go|dismissed))\b",
     re.I,
 )
 

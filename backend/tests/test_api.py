@@ -262,6 +262,26 @@ def test_coach_falls_back_to_rules_when_model_unavailable(client, monkeypatch): 
     assert c["reminders"]  # reminders never depend on the model
 
 
+def test_claude_without_credentials_is_unavailable_not_a_crash(client, monkeypatch):
+    """MODEL_PROVIDER=claude before a key is set: the SDK raises TypeError; the app must treat it like a bad key (503 / rules)."""
+    import pytest
+    from app.ai.provider import ClaudeProvider, ModelUnavailable
+
+    p = ClaudeProvider()
+
+    def no_credentials(**kwargs):  # what the SDK raises with no key or sign-in; never reaches the network
+        raise TypeError("Could not resolve authentication method. Expected one of api_key, auth_token, or credentials to be set.")
+    monkeypatch.setattr(p.client.beta.messages, "create", no_credentials)
+    with pytest.raises(ModelUnavailable, match="credentials"):
+        p.complete_json("s", "u", {"type": "object"})
+
+    def other_bug(**kwargs):
+        raise TypeError("unexpected keyword argument")
+    monkeypatch.setattr(p.client.beta.messages, "create", other_bug)
+    with pytest.raises(TypeError):  # real programming errors are not hidden
+        p.complete_json("s", "u", {"type": "object"})
+
+
 def test_coach_output_is_validated():  # AP-31, AP-32
     from app.ai import coach as coach_ai
 
