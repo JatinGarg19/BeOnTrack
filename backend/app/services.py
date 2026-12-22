@@ -785,12 +785,12 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
         target = own_goal(db, caller, goal_id)
         if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == target.id, GoalJiraLink.snapshot_id == link.snapshot_id)):
             raise HTTPException(409, "This issue is already linked to that goal")
-    before = (link.goal_id, tuple(link_roles(link)))
+    before = (link.goal_id, tuple(link_roles(link)), link.contribution_role)
     link.goal_id, link.contribution_role, link.contribution_roles, link.contribution_note = target.id, role, roles, (note or "")[:2000]
     link.auto_linked = False  # the employee has reviewed it
-    if (link.goal_id, tuple(roles)) != before:  # goal or role changed: the manager looks again
+    if (link.goal_id, tuple(roles), role) != before:  # goal or role changed: the manager looks again
         link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "not_sent", None, None, None  # to be sent again
-    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1])
+    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[2])
     db.commit()
     return {"link_id": link.id, "goal_id": link.goal_id}
 
