@@ -12,18 +12,20 @@ from . import audit, cycles
 from .ai import work_summary
 from .ai.guards import check_input
 from .ai.provider import ModelRefused, ModelUnavailable, Provider
-from .goal_types import NOT_AGREED
+from .goal_types import NOT_AGREED, link_roles
 from .models import Goal, GoalJiraLink, JiraIssueSnapshot, SelfAppraisal
 from .security import Caller
 
 
 def _rows(db: Session, caller: Caller):
-    from .services import current_cycle
+    from .services import _ensure_goals, current_cycle
+    _ensure_goals(db, caller)
     cycle = current_cycle(db, caller)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot, Goal)
                       .join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, GoalJiraLink.goal_id == Goal.id)
-                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
+                      .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED),
+                            GoalJiraLink.approval_status != "rejected")  # a rejected link is not evidence
                       .order_by(Goal.id, JiraIssueSnapshot.issue_key)).all()
     return cycle, rows
 
@@ -37,15 +39,15 @@ def _item_out(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:
     f = snap.fields
     return {"link_id": link.id, "goal_id": goal.id, "goal": goal.title, "category": goal.category, "key": snap.issue_key,
             "summary": f.get("summary", ""), "issue_type": f.get("issue_type"), "status": f.get("status"), "resolved": f.get("resolved"),
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
+            "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note or "",
             "description": link.work_summary, "source": link.work_summary_source, "flagged": bool(snap.flagged_reason),
             "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment}
 
 
 def list_items(db: Session, caller: Caller) -> dict:
-    from .services import effort_scores
+    from .services import effort_levels
     cycle, rows = _rows(db, caller)
-    scores = effort_scores(db, caller.user, cycles.goal_cycle_ids(db, cycle))
+    scores = effort_levels(db, caller.user, cycles.goal_cycle_ids(db, cycle))
     return {"locked": _locked(db, caller, cycle), "items": [{**_item_out(link, snap, goal), **scores.get(link.id, {})} for link, snap, goal in rows]}
 
 
@@ -54,7 +56,7 @@ def _model_input(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dic
     f = snap.fields
     return {"ref": f"jira:{snap.issue_key}", "key": snap.issue_key, "summary": f.get("summary", ""), "issue_type": f.get("issue_type"),
             "status": f.get("status"), "resolved": f.get("resolved"), "goal": goal.title,
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
+            "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note or "",
             "comments": [{"author": c.get("author", ""), "text": c.get("text", "")} for c in (f.get("comments") or [])[-3:]]}
 
 

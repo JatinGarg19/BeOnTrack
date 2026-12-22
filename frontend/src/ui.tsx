@@ -1,5 +1,5 @@
 // Shared UI pieces: logo, data loading, page header and date formatting.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 
 /**
@@ -22,11 +22,25 @@ export function Logo({ variant = "sidebar", size }: { variant?: "sidebar" | "hor
 export function useLoad<T>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);  // only the newest request may set the data: a slow older answer must not overwrite a newer one
   const reload = () => {
     if (!path) return;
-    api.get<T>(path).then((d) => { setData(d); setError(null); }).catch((e: Error) => setError(e.message));
+    const mine = ++seq.current;
+    api.get<T>(path).then((d) => { if (mine === seq.current) { setData(d); setError(null); } }).catch((e: Error) => { if (mine === seq.current) setError(e.message); });
   };
   useEffect(reload, [path, ...deps]);
+  // No path (for example after signing out): drop what was loaded, so the next person never sees it.
+  useEffect(() => { if (!path) { seq.current++; setData(null); setError(null); } }, [path]);
+  // When the shell sees that something changed for this person (a manager's decision, a request from the other side), every open
+  // loader reloads in place. Local form state is untouched.
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    if (!path) return;
+    const h = () => latest.current();
+    window.addEventListener("bot:changed", h);
+    return () => window.removeEventListener("bot:changed", h);
+  }, [path]);
   return { data, error, reload, setData };
 }
 

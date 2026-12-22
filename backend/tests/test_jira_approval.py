@@ -2,11 +2,14 @@
 from .conftest import login, make_room
 
 
-def _link(client, key="CONN-129"):
+def _link(client, key="CONN-129", send=True):
     gid = next(g["id"] for g in client.get("/api/goals").json() if g["status"] in ("active", "at_risk"))
     r = client.post(f"/api/goals/{gid}/jira-links", json={"issue_key": key, "contribution_role": "implementer"})
     assert r.status_code == 200, r.text
-    return r.json()["link_id"]
+    lid = r.json()["link_id"]
+    if send:  # linking only prepares the link; the employee sends it to the manager on purpose
+        assert client.post("/api/goal-jira-links/submit", json={"link_ids": [lid]}).json()["sent"] == 1
+    return lid
 
 
 def _mine(client, key):
@@ -16,12 +19,12 @@ def _mine(client, key):
 def test_new_links_start_pending_and_the_manager_sees_them(client):
     login(client, "employee.demo")
     lid = _link(client)
-    assert _mine(client, "CONN-129")["approval_status"] == "pending"
+    assert _mine(client, "CONN-129")["approval_status"] == "pending"          # after the employee sent it
     login(client, "manager.demo")
     data = client.get("/api/manager/jira-links").json()
     me = next(p for p in data["people"] if p["name"] == "Employee Demo")
     assert any(l["link_id"] == lid and l["approval_status"] == "pending" for l in me["links"])
-    assert data["pending"] >= 1 and all(l["score"] is not None and l["hours"] >= 0.5 for l in me["links"])
+    assert data["pending"] >= 1 and all(l["effort"] in ("low", "medium", "high") for l in me["links"])
 
 
 def test_approving_reaches_the_employee(client):
@@ -30,7 +33,7 @@ def test_approving_reaches_the_employee(client):
     login(client, "manager.demo")
     r = client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved"})
     assert r.status_code == 200, r.text
-    assert r.json()["approval_status"] == "approved" and r.json()["score"] is not None and "weightage" not in r.json()
+    assert r.json()["approval_status"] == "approved" and r.json()["effort"] in ("low", "medium", "high") and "score" not in r.json()
     login(client, "employee.demo")
     mine = _mine(client, "CONN-129")
     assert mine["approval_status"] == "approved"
@@ -61,7 +64,7 @@ def test_employee_edit_sends_it_back_to_pending(client):
     same = client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "implementer", "contribution_note": "note only"})
     assert same.status_code == 200 and _mine(client, "CONN-129")["approval_status"] == "approved"  # a note-only edit keeps the approval
     client.patch(f"/api/goal-jira-links/{lid}", json={"contribution_role": "owner"})
-    assert _mine(client, "CONN-129")["approval_status"] == "pending"
+    assert _mine(client, "CONN-129")["approval_status"] == "not_sent"           # changed: it has to be sent to the manager again
 
 
 def test_only_the_direct_manager_can_review(client):
@@ -90,7 +93,7 @@ def test_review_reminder_points_at_the_submitted_appraisal(client):
 def test_manager_sees_who_proposed_goals(client):
     make_room(client, by=30)
     login(client, "employee.demo")
-    client.post("/api/goals", json={"title": "Reduce flaky tests in the connector suite", "category": "Company Goals", "weight": 5})
+    client.post("/api/goals", json={"title": "Reduce flaky tests in the connector suite", "category": "Organization Goals", "weight": 5})
     login(client, "manager.demo")
     rows = client.get("/api/manager/reviewees").json()
     emp = next(r for r in rows if r["name"] == "Employee Demo")
@@ -121,7 +124,7 @@ def test_manager_modifies_a_goal_weightage_with_a_reason(client):
 def test_modify_on_a_proposed_goal_sends_it_back_and_the_employee_resubmits(client):
     make_room(client, by=30)
     login(client, "employee.demo")
-    gid = client.post("/api/goals", json={"title": "Document the retry rules for support", "category": "Company Goals", "weight": 10}).json()["id"]
+    gid = client.post("/api/goals", json={"title": "Document the retry rules for support", "category": "Organization Goals", "weight": 10}).json()["id"]
     login(client, "manager.demo")
     emp = next(r for r in client.get("/api/manager/reviewees").json() if r["name"] == "Employee Demo")
     before = emp["goals_to_agree"]
@@ -176,7 +179,7 @@ def test_employee_sees_the_managers_change_until_they_acknowledge_it(client):
 def test_total_goal_weightage_is_capped_at_80_for_everyone(client):
     login(client, "employee.demo")
     msg = lambda r: r.json()["detail"]
-    new = {"title": "Improve the release checklist", "category": "Company Goals", "weight": 5}
+    new = {"title": "Improve the release checklist", "category": "Organization Goals", "weight": 5}
     r = client.post("/api/goals", json=new)                                   # the seeded person already has 100 in total
     assert r.status_code == 422 and "at most 80" in msg(r) and "already used" in msg(r)
     make_room(client, by=30)                                                  # lowering is always allowed: 70 used, 10 left
@@ -190,3 +193,88 @@ def test_total_goal_weightage_is_capped_at_80_for_everyone(client):
     login(client, "employee.demo")                                             # the employee's resubmission is checked as well
     assert client.post(f"/api/goals/{gid}/resubmit", json={"weight": 11}).status_code == 422
     assert client.post(f"/api/goals/{gid}/resubmit", json={"weight": 6}).status_code == 200
+
+
+def test_the_change_stamp_moves_when_the_other_side_acts(client):
+    login(client, "employee.demo")
+    lid = _link(client)
+    s1 = client.get("/api/updates/stamp").json()["stamp"]
+    assert client.get("/api/updates/stamp").json()["stamp"] == s1          # nothing happened: the same fingerprint, so screens do not reload
+    login(client, "manager.demo")
+    m1 = client.get("/api/updates/stamp").json()["stamp"]
+    client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "changes_requested", "comment": "Please add a note"})
+    assert client.get("/api/updates/stamp").json()["stamp"] != m1          # the manager's own screen moves
+    login(client, "employee.demo")
+    assert client.get("/api/updates/stamp").json()["stamp"] != s1          # and so does the employee's, which triggers their reload
+
+
+def test_nothing_reaches_the_manager_until_the_employee_sends_it(client):
+    login(client, "employee.demo")
+    lid = _link(client, send=False)
+    assert _mine(client, "CONN-129")["approval_status"] == "not_sent"
+    login(client, "manager.demo")
+    before = client.get("/api/manager/jira-links").json()
+    assert all(l["link_id"] != lid for p in before["people"] for l in p["links"])        # not listed
+    assert client.post(f"/api/manager/jira-links/{lid}/review", json={"decision": "approved"}).status_code == 409   # and cannot be approved
+    login(client, "employee.demo")
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": [lid]}).json() == {"sent": 1, "skipped": 0}
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": [lid]}).json() == {"sent": 0, "skipped": 1}  # already sent
+    login(client, "manager.demo")
+    assert any(l["link_id"] == lid and l["approval_status"] == "pending" for p in client.get("/api/manager/jira-links").json()["people"] for l in p["links"])
+
+
+def test_auto_linked_issues_wait_for_the_employee_to_send_them(client, monkeypatch):
+    from app import config
+    monkeypatch.setenv("AUTO_LINK", "true")
+    config.reset_settings()
+    login(client, "employee.demo")
+    issues = client.post("/api/jira/issues/search", json={}).json()["issues"]
+    auto = [i for i in issues if i["auto_linked"]]
+    assert auto and all(i["approval_status"] == "not_sent" for i in auto)
+    login(client, "manager.demo")
+    assert not any(l["auto_linked"] and l["approval_status"] == "not_sent" for p in client.get("/api/manager/jira-links").json()["people"] for l in p["links"])
+    login(client, "employee.demo")
+    ids = [i["link_id"] for i in auto[:2]]
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": ids}).json()["sent"] == 2           # only the ticked ones
+    now = {i["key"]: i for i in client.post("/api/jira/issues/search", json={}).json()["issues"]}
+    assert sum(1 for i in now.values() if i["auto_linked"] and i["approval_status"] == "not_sent") == len(auto) - 2
+
+
+def test_send_all_and_resend_after_changes_were_requested(client):
+    login(client, "employee.demo")
+    a, b = _link(client, "CONN-129", send=False), _link(client, "CONN-130", send=False)
+    assert client.post("/api/goal-jira-links/submit", json={}).json()["sent"] >= 2                   # no list: everything that is waiting
+    login(client, "manager.demo")
+    client.post(f"/api/manager/jira-links/{a}/review", json={"decision": "changes_requested", "comment": "Add a note please"})
+    login(client, "employee.demo")
+    assert _mine(client, "CONN-129")["approval_status"] == "changes_requested"
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": [a]}).json()["sent"] == 1  # sent again
+    assert _mine(client, "CONN-129")["approval_status"] == "pending" and _mine(client, "CONN-129")["manager_comment"] is None
+    login(client, "priya.demo")                                                                       # someone else's link
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": [b]}).status_code == 404
+
+
+def test_manager_can_reject_a_jira_link(client):
+    login(client, "employee.demo")
+    lid = _link(client)
+    login(client, "manager.demo")
+    url = f"/api/manager/jira-links/{lid}/review"
+    assert client.post(url, json={"decision": "rejected"}).status_code == 422                       # a reason is required
+    before = client.get("/api/manager/jira-links").json()["pending"]
+    ok = client.post(url, json={"decision": "rejected", "comment": "This work belongs to another goal"})
+    assert ok.status_code == 200 and ok.json()["approval_status"] == "rejected"
+    assert client.get("/api/manager/jira-links").json()["pending"] == before - 1                    # no longer waiting
+
+    login(client, "employee.demo")
+    mine = _mine(client, "CONN-129")
+    assert mine["approval_status"] == "rejected" and mine["manager_comment"] == "This work belongs to another goal"
+    assert mine["linked_goal_id"] is not None                                                        # still linked until the employee moves or removes it
+    assert any("rejected" in r["text"] and "Jira" in r["text"] for r in client.get("/api/coach").json()["reminders"])
+    assert client.post("/api/goal-jira-links/submit", json={"link_ids": [lid]}).json() == {"sent": 0, "skipped": 1}  # cannot be sent as it is
+    assert lid not in [i["link_id"] for i in client.get("/api/appraisals/work-items").json()["items"]]  # and it is not evidence for the appraisal
+    ap = client.post("/api/appraisals/draft").json()
+    assert not any(f"jira:CONN-129" in c["evidence_refs"] for g in ap["goals"] for c in g["claims"])
+
+    other = next(g for g in client.get("/api/goals").json() if g["status"] == "active" and g["id"] != mine["linked_goal_id"])
+    assert client.patch(f"/api/goal-jira-links/{lid}", json={"goal_id": other["id"], "contribution_role": "implementer"}).status_code == 200
+    assert _mine(client, "CONN-129")["approval_status"] == "not_sent"                                # moved to another goal: ready to be sent again

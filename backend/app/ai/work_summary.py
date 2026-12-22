@@ -55,7 +55,9 @@ MAX_SENTENCES = 3
 _SENTENCE_END = re.compile(r"[.!?](\s|$)")
 
 _VERB = {"owner": "led", "implementer": "worked on", "reviewer": "reviewed", "investigator": "investigated",
-         "coordinator": "coordinated", "mentor": "guided the work on"}
+         "coordinator": "coordinated", "mentor": "guided the work on", "development": "developed", "qa_validation": "validated",
+         "implementation": "implemented", "db_changes": "made the database changes for", "design_impl": "implemented the design for",
+         "pr_review": "reviewed the pull request for", "pr_merge": "merged the pull request for", "others": "worked on"}
 _DONE = {"done", "closed", "resolved"}
 _NOT_STARTED = {"to do", "open", "backlog", "new", ""}
 

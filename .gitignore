@@ -19,3 +19,5 @@ evals/results/fake/*/traces/
 evals/results/*/report.html
 evals/results/*/trajectory/
 *.log
+# The shared demo database snapshot (synthetic data only) is tracked on purpose
+!backend/demo-data/*.db

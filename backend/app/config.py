@@ -24,6 +24,7 @@ class Settings:
     mock_jira_file: str
     cookie_secure: bool
     auto_link: bool  # link Jira issues to goals automatically on refresh (the employee can edit or remove each link)
+    appraisal_agent: bool  # draft the self-appraisal with the tool-calling agent (falls back to the single-call draft)
 
 
 def _load_dotenv() -> None:
@@ -61,6 +62,7 @@ def load_settings() -> Settings:
         mock_jira_file=os.environ.get("MOCK_JIRA_FILE", os.path.join(here, "..", "data", "mock_jira", "conn_issues.json")),
         cookie_secure=_bool("COOKIE_SECURE", False),
         auto_link=_bool("AUTO_LINK", True),
+        appraisal_agent=_bool("APPRAISAL_AGENT", True),
     )
 
 

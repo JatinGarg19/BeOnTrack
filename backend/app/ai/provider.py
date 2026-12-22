@@ -1,5 +1,7 @@
 """Model providers, switched by MODEL_PROVIDER (claude | ollama | fake). Every provider returns schema-shaped JSON."""
 import json
+import sys
+import os
 from typing import Protocol
 
 from ..config import settings
@@ -19,6 +21,19 @@ class Provider(Protocol):
     def complete_json(self, system: str, user: str, schema: dict, context: dict | None = None) -> dict: ...
 
 
+def _user_env(name: str) -> str | None:
+    """On Windows, the user-level environment variable, for a process that started before it was set (the value is read, never logged)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            value, _ = winreg.QueryValueEx(k, name)
+            return value or None
+    except OSError:
+        return None
+
+
 class ClaudeProvider:
     """Claude via the official Anthropic SDK. Credentials come from the environment (ANTHROPIC_API_KEY or `ant auth login`)."""
 
@@ -29,7 +44,8 @@ class ClaudeProvider:
         import anthropic
 
         self._anthropic = anthropic
-        self.client = anthropic.Anthropic()
+        key = os.environ.get("ANTHROPIC_API_KEY") or _user_env("ANTHROPIC_API_KEY")
+        self.client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
         self.model = settings().claude_model
         self.effort = settings().claude_effort
 
@@ -46,6 +62,8 @@ class ClaudeProvider:
                 messages=[{"role": "user", "content": user}],
                 output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": schema}},
             )
+        except TypeError as e:  # the SDK raises this when no credentials could be found
+            raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY (handbook section 13).") from e
         except a.RateLimitError as e:
             raise ModelUnavailable("Claude rate limit reached; try again shortly.") from e
         except a.AuthenticationError as e:
@@ -111,8 +129,9 @@ class FakeProvider:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
-                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
-                        ("descriptions", _fake_descriptions)):
+                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("plan_types", _fake_plan_types), ("plan_weights", _fake_plan_weights), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
+                        ("descriptions", _fake_descriptions), ("answer_parts", _fake_hr_docs), ("search_terms", _fake_hr_terms),
+                        ("action", _fake_agent)):
             if key in props:
                 return fn(context or {})
         if "tips" in props:  # coach tips: one per goal that needs attention
@@ -200,6 +219,17 @@ def _fake_rank(ctx: dict) -> dict:
 def _fake_goal_suggest(ctx: dict) -> dict:
     from .goal_suggest import rule_based  # lazy: goal_suggest imports this module
     return {"suggestions": rule_based(ctx.get("issue", {}), ctx.get("goals", []))}
+
+
+def _fake_plan_types(ctx: dict) -> dict:
+    from .goal_plan_ai import rule_based_plan  # lazy: goal_plan_ai imports this module
+    return {"plan_types": rule_based_plan(ctx.get("role", "Other"), ctx.get("types", []))}
+
+
+def _fake_plan_weights(ctx: dict) -> dict:
+    from .goal_plan_ai import rule_based_details
+    d = rule_based_details(ctx.get("role", "Other"), ctx.get("goals", []))
+    return {"plan_weights": [{"id": i, "description": v["description"], "weightage": v["weightage"]} for i, v in d.items()]}
 
 
 def _fake_goal_assign(ctx: dict) -> dict:
@@ -307,3 +337,62 @@ def _fake_descriptions(ctx: dict) -> dict:
     from .work_summary import fallback
     return {"descriptions": [{"ref": i["ref"], "text": fallback(i).replace("; delivered.", ", which was delivered.")}
                              for i in ctx.get("items", [])]}
+
+
+def _fake_hr_docs(ctx: dict) -> dict:
+    """HR documents answer (offline stand-in): from each of the two best sections, the line that mentions the question's
+    words (table rows read as "Step: value"), citing that section."""
+    from ..hr_library import highlight_words
+    words = highlight_words(ctx.get("question", ""))
+    parts = []
+    for p in ctx.get("passages", [])[:2]:
+        rows, header_seen = [], False
+        for line in p["text"].splitlines():
+            line = line.strip()
+            if not line or line.startswith("| -") or line.startswith("|-") or line.startswith("| ---"):
+                continue
+            if line.startswith("|"):
+                if not header_seen:  # a table's first row is its header
+                    header_seen = True
+                    continue
+                cells = [c.strip() for c in line.strip("|").split("|")]
+                line = f"{cells[0]}: {', '.join(cells[1:])}" if len(cells) > 1 else cells[0]
+            rows.append(line.lstrip("-0123456789. ").removeprefix("[ ] ").replace("**", "").strip())
+        hit = max(rows, key=lambda r: sum(w in r.lower() for w in words), default="")  # the line matching most words
+        if hit:
+            parts.append({"text": hit if hit.endswith(".") else hit + ".", "sources": [p["id"]]})
+    return {"in_documents": bool(parts), "answer_parts": parts or [{"text": "The HR documents do not cover this question.", "sources": []}]}
+
+
+def _fake_hr_terms(ctx: dict) -> dict:
+    """HR search keywords (offline stand-in): the question's longer words. The skill's meaning groups already widen
+    every search in code, so the stand-in adds no knowledge of its own; the real model reads the whole skill."""
+    import re as _re
+    words = [w for w in _re.findall(r"[a-z0-9]+", ctx.get("question", "").lower()) if len(w) > 3]
+    return {"search_terms": list(dict.fromkeys(words))[:8]}
+
+
+def _fake_agent(ctx: dict) -> dict:
+    """Self-appraisal agent (offline stand-in): plans, lists the goals, reads each goal's evidence, then finishes with a
+    draft built from what it read, the way the single-call stand-in drafts. It follows the same steps a model would."""
+    obs = ctx.get("observations", [])
+    step = lambda action, tool="", goal_id=None, plan=(), draft=(): {  # noqa: E731
+        "plan": list(plan), "action": action, "tool": tool, "args": {"goal_id": goal_id}, "draft": list(draft)}
+    if not obs:
+        return step("call_tool", "get_my_goals", plan=["List my agreed goals", "Read the Jira evidence linked to each goal",
+                                                        "Draft one cited claim per piece of work", "Save the draft for me to review"])
+    goals = next((o["result"]["goals"] for o in obs if o.get("tool") == "get_my_goals" and "result" in o), [])
+    read = {o["result"]["goal_id"]: o["result"] for o in obs if o.get("tool") == "get_goal_evidence" and "result" in o}
+    tried = {o["args"]["goal_id"] for o in obs if o.get("tool") == "get_goal_evidence"}
+    todo = next((g for g in goals if g["evidence_items"] and g["goal_id"] not in tried), None)
+    if todo:
+        return step("call_tool", "get_goal_evidence", goal_id=todo["goal_id"])
+    draft = []
+    for g in goals:
+        ev = read.get(g["goal_id"], {}).get("evidence", [])
+        claims = [{"text": e.get("work_description") or f"As {e.get('contribution_role') or 'contributor'}, I worked on {e['key']}: {e['summary']}.",
+                   "evidence_refs": [e["ref"]]} for e in ev]
+        question = (f"What impact did the work on '{g['title']}' have? Add a source if you can." if ev
+                    else f"No evidence is linked to '{g['title']}'. What did you complete, and can you add a source?")
+        draft.append({"goal_id": g["goal_id"], "summary": f"Progress on {g['title']}.", "claims": claims, "questions": [question]})
+    return step("finish", draft=draft)

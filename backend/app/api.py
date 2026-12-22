@@ -1,7 +1,7 @@
 """REST API (blueprint v2.2 section 9). All routes live under /api; identity comes from the session cookie."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import audit, cycles, learning, org_sync, profile, progress, reminders, reopened, services, work_items
 from .ai.provider import get_provider
-from . import jira_approval
+from . import goal_plan, jira_approval
 from .config import settings
 from .db import get_db
 from .models import User
@@ -127,8 +127,13 @@ class GoalIn(BaseModel):
 
 
 @router.get("/goal-types")
-def goal_types(db: Session = Depends(get_db)):
-    return services.goal_types(db)
+def goal_types(request: Request, db: Session = Depends(get_db)):
+    """The goal types to show: the ones on the signed-in person's own goal sheet, else the company list (also for someone not signed in)."""
+    try:
+        caller = current_caller(request, db)
+    except HTTPException:
+        return services.goal_types(db)
+    return goal_plan.sheet_types(db, caller.id) or services.goal_types(db)
 
 
 @router.get("/goals")
@@ -185,6 +190,42 @@ def modify_weightage(goal_id: int, body: WeightageIn, caller: Caller = Depends(c
     return services.modify_weightage(db, caller, goal_id, body.weight, body.reason)
 
 
+class GoalEditIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    success_criteria: str | None = Field(default=None, max_length=500)
+    weight: int | None = Field(default=None, ge=0, le=100)
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class ChangeDecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/goals/{goal_id}")
+def goal_edit(goal_id: int, body: GoalEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.edit_goal(db, caller, goal_id, body.title, body.success_criteria, body.weight, body.reason)
+
+
+@router.post("/goals/{goal_id}/change-decision")
+def goal_change_decision(goal_id: int, body: ChangeDecisionIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.decide_goal_change(db, caller, goal_id, body.approve, body.comment)
+
+
+@router.post("/goals/{goal_id}/change-withdraw")
+def goal_change_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.withdraw_goal_change(db, caller, goal_id)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/goals/{goal_id}/reject")
+def goal_reject(goal_id: int, body: RejectIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.reject_goal(db, caller, goal_id, body.reason)
+
+
 class DeleteAskIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
@@ -207,6 +248,100 @@ def goal_delete_decision(goal_id: int, body: DeleteDecisionIn, caller: Caller = 
 @router.post("/goals/{goal_id}/delete-withdraw")
 def goal_delete_withdraw(goal_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.withdraw_goal_deletion(db, caller, goal_id)
+
+
+# ---------------- the new goal sheet (goal types, goals, weightage; imported or recommended by role) ----------------
+
+class PlanGoalIn(BaseModel):
+    goal_id: int | None = None
+    name: str = Field(max_length=160)
+    description: str = Field(default="", max_length=2000)
+    weightage: float = Field(default=0, ge=0, le=80)
+
+
+class PlanTypeIn(BaseModel):
+    name: str = Field(max_length=80)
+    goals: list[PlanGoalIn] = Field(default_factory=list, max_length=25)
+
+
+class PlanSaveIn(BaseModel):
+    types: list[PlanTypeIn] = Field(max_length=12)
+    title: str | None = Field(default=None, max_length=120)
+    role: str | None = Field(default=None, max_length=40)
+    source: str | None = Field(default=None, max_length=200)
+
+
+class GoalRoleIn(BaseModel):
+    role: str | None = Field(default=None, max_length=40)  # empty = back to the role taken from the department
+
+
+class PlanImportIn(BaseModel):
+    filename: str = Field(max_length=200)
+    content_base64: str = Field(max_length=3_000_000)
+
+
+@router.get("/goal-plan")
+def plan_get(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return goal_plan.get_plan(db, caller)
+
+
+@router.put("/goal-plan")
+def plan_save(body: PlanSaveIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return goal_plan.save_plan(db, caller, [t.model_dump() for t in body.types], body.title, body.source)
+
+
+@router.get("/hr/goal-template")
+def hr_goal_template(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return goal_plan.get_template(db, caller)
+
+
+@router.post("/hr/goal-template")
+def hr_goal_template_upload(body: PlanImportIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """HR only: upload the template for Goals and goal types (an Excel file)."""
+    return goal_plan.save_template(db, caller, body.filename, body.content_base64)
+
+
+class ApplyAllIn(BaseModel):
+    replace_existing: bool = False  # also replace people who already have a goal sheet
+
+
+@router.post("/hr/goal-template/apply-all")
+def hr_goal_template_apply_all(body: ApplyAllIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """HR only: give everyone the template's goal types and goals as their goal sheet."""
+    return goal_plan.apply_template_to_all(db, caller, body.replace_existing, get_provider)
+
+
+@router.post("/hr/people/{person_id}/goal-plan/apply-template")
+def hr_goal_template_apply(person_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """HR only: give a person the template's goal types and goals as their goal sheet."""
+    return goal_plan.apply_template(db, caller, person_id, get_provider)
+
+
+@router.post("/goal-plan/submit")
+def plan_submit(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """Sends the saved sheet to the manager for agreement."""
+    return goal_plan.submit_plan(db, caller)
+
+
+@router.post("/goal-plan/recommend")
+def plan_recommend(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    """Runs the AI in the backend on the sheet on file and returns what it would change (or that nothing needs to change). Nothing is saved."""
+    return goal_plan.recommend(db, caller, get_provider)
+
+
+@router.get("/hr/people/{person_id}/goal-role")
+def hr_goal_role_get(person_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return goal_plan.person_role(db, caller, person_id)
+
+
+@router.put("/hr/people/{person_id}/goal-role")
+def hr_goal_role_set(person_id: int, body: GoalRoleIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return goal_plan.set_person_role(db, caller, person_id, body.role)
+
+
+@router.get("/updates/stamp")
+def updates_stamp(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return {"stamp": services.change_stamp(db, caller)}
 
 
 @router.post("/goals/{goal_id}/change-seen")
@@ -256,13 +391,14 @@ def jira_suggest_goal(issue_key: str = Path(pattern=r"^[A-Z][A-Z0-9]+-\d+$", max
 
 class LinkIn(BaseModel):
     issue_key: str = Field(max_length=40, pattern=r"^[A-Z][A-Z0-9]+-\d+$")
-    contribution_role: str
+    contribution_role: str | None = None            # the older single role, still accepted
+    contribution_roles: list[str] | None = Field(default=None, max_length=8)  # what you did: development, qa_validation, implementation, db_changes, design_impl, pr_review, pr_merge, others
     contribution_note: str = Field(default="", max_length=2000)
 
 
 @router.post("/goals/{goal_id}/jira-links")
 def jira_link(goal_id: int, body: LinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note)
+    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note, body.contribution_roles)
 
 
 class ReviewLinkIn(BaseModel):
@@ -281,15 +417,25 @@ def manager_review_link(link_id: int, body: ReviewLinkIn, caller: Caller = Depen
 
 
 
+class SubmitLinksIn(BaseModel):
+    link_ids: list[int] | None = Field(default=None, max_length=500)  # none: every link that is waiting to be sent
+
+
+@router.post("/goal-jira-links/submit")
+def submit_links(body: SubmitLinksIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.submit_links_for_approval(db, caller, body.link_ids)
+
+
 class LinkEditIn(BaseModel):
     goal_id: int | None = None
-    contribution_role: str
+    contribution_role: str | None = None
+    contribution_roles: list[str] | None = Field(default=None, max_length=8)
     contribution_note: str = Field(default="", max_length=2000)
 
 
 @router.patch("/goal-jira-links/{link_id}")
 def jira_link_edit(link_id: int, body: LinkEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note)
+    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note, body.contribution_roles)
 
 
 @router.delete("/goal-jira-links/{link_id}")
@@ -392,6 +538,11 @@ def hr(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_dashboard(db, caller)
 
 
+@router.get("/hr/cycle-dashboard/teams/{department_id}")
+def hr_team_progress(department_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_team_progress(db, caller, department_id)
+
+
 @router.get("/hr/cycle-options")
 def hr_cycle_options(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     """The quarterly and yearly cycles HR can switch to, and which one is in effect for the caller and for everyone."""
@@ -454,6 +605,20 @@ def hr_documents(caller: Caller = Depends(current_caller), db: Session = Depends
     return services.hr_documents(db, caller)
 
 
+@router.get("/hr/documents/search")  # before /hr/documents/{slug}, which would otherwise match "search"
+def hr_documents_search(q: str = Query(max_length=2000), caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_documents_search(db, caller, q)
+
+
+class HrAskIn(BaseModel):
+    question: str = Field(max_length=2000)
+
+
+@router.post("/hr/documents/ask")
+def hr_documents_ask(body: HrAskIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.hr_documents_ask(db, caller, body.question, get_provider())
+
+
 @router.get("/hr/documents/{slug}")
 def hr_document(slug: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.hr_document(db, caller, slug)
@@ -464,6 +629,16 @@ def hr_document(slug: str, caller: Caller = Depends(current_caller), db: Session
 @router.get("/exec/overview")
 def exec_overview(caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
     return services.exec_overview(db, caller)
+
+
+@router.get("/exec/steps/{step}/managers")
+def exec_step_managers(step: str, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.exec_step_managers(db, caller, step)
+
+
+@router.get("/exec/teams/{department_id}/managers")
+def exec_team_managers(department_id: int, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
+    return services.exec_team_managers(db, caller, department_id)
 
 
 # ---------------- learning guide ----------------

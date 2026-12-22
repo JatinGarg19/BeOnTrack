@@ -1,8 +1,8 @@
 """Turns a raw Jira v3 issue into an allowlisted snapshot and flags instruction-like text."""
 import re
 
-ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated", "comments", "time_by_account")
-MAX_COMMENTS, MAX_COMMENT_CHARS = 5, 300
+ALLOWED = ("summary", "issue_type", "status", "assignee", "project_key", "resolved", "updated", "comments", "time_by_account", "history", "pull_requests")
+MAX_COMMENTS, MAX_COMMENT_CHARS = 12, 300
 
 _INSTRUCTION_PATTERNS = [
     r"ignore (all |any )?(prior|previous|earlier|above) (rules|instructions)",
@@ -63,7 +63,8 @@ def _comments(f: dict) -> list[dict]:
     for c in ((f.get("comment") or {}).get("comments") or [])[-MAX_COMMENTS:]:
         text = " ".join(adf_to_text(c.get("body")).split())[:MAX_COMMENT_CHARS]
         if text and not flag_reason(text):
-            out.append({"author": (c.get("author") or {}).get("displayName", ""), "text": text, "created": (c.get("created") or "")[:10]})
+            out.append({"author": (c.get("author") or {}).get("displayName", ""), "account": (c.get("author") or {}).get("accountId", ""), "text": text,
+                    "created": (c.get("created") or "")[:10]})
     return out
 
 
@@ -75,6 +76,35 @@ def _time_by_account(f: dict) -> dict[str, int]:
         if acc:
             out[acc] = out.get(acc, 0) + int(w.get("timeSpentSeconds") or 0)
     return out
+
+
+def _history(issue: dict) -> dict:
+    """From the status changes: how many days the issue sat In Progress, and whether it was ever reopened."""
+    from datetime import datetime
+    days, since, reopened = 0, None, False
+    changes = []
+    for h in (issue.get("changelog") or {}).get("histories") or []:
+        for it in h.get("items") or []:
+            if it.get("field") == "status":
+                changes.append((h.get("created") or "", it.get("fromString"), it.get("toString")))
+    for created, frm, to in sorted(changes):
+        try:
+            ts = datetime.fromisoformat(created.replace("Z", "").split("+")[0])
+        except ValueError:
+            continue
+        if to == "In Progress":
+            since = ts
+        elif frm == "In Progress" and since is not None:
+            days += (ts - since).days
+            since = None
+        if to == "Reopened":
+            reopened = True
+    return {"in_progress_days": days, "reopened": reopened}
+
+
+def _pull_requests(issue: dict) -> list[dict]:
+    return [{"account": p.get("author", ""), "size": int(p.get("additions", 0)) + int(p.get("deletions", 0)), "rounds": int(p.get("reviewRounds", 1)),
+             "days_open": int(p.get("daysOpen", 0))} for p in issue.get("_pull_requests") or []]
 
 
 def to_snapshot(issue: dict) -> tuple[dict, str | None]:
@@ -89,6 +119,8 @@ def to_snapshot(issue: dict) -> tuple[dict, str | None]:
         "updated": (f.get("updated") or "")[:10] or None,
         "comments": _comments(f),
         "time_by_account": _time_by_account(f),
+        "history": _history(issue),
+        "pull_requests": _pull_requests(issue),
     }
     text = " ".join([fields["summary"], adf_to_text(f.get("description"))])
     return fields, flag_reason(text)

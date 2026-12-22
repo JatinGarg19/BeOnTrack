@@ -2,6 +2,8 @@
 
 An employee asks to change their own name, job title, location, work phone or photo. Nothing changes until HR approves,
 changes and approves, or rejects the request. Every step is audit-logged.
+HR people update their own profile directly (status "applied", decided 21 December 2026): the change is still recorded
+as a request, with before and after values, and audit-logged as profile.self_applied.
 """
 import base64
 import re
@@ -93,6 +95,19 @@ def submit_request(db: Session, caller: Caller, values: dict) -> dict:
     if not wanted:
         raise HTTPException(422, "Nothing to change: the values match your profile")
     pending = db.scalar(select(ProfileRequest).where(ProfileRequest.user_id == u.id, ProfileRequest.status == "pending"))
+    if u.is_hr:  # HR updates their own profile directly: no approval step, but the same record and audit trail
+        r = pending or ProfileRequest(user_id=u.id)
+        if not pending:
+            db.add(r)
+        r.status, r.requested, r.previous, r.applied = "applied", wanted, {k: now[k] for k in wanted}, wanted
+        r.decided_by, r.decided_at, r.created_at = u.id, clock.now(), clock.now()
+        r.decision_note = "Applied directly: HR updates their own profile."
+        for k, v in wanted.items():
+            setattr(u, k, v or None)
+        db.flush()
+        audit.record(db, caller.id, "profile.self_applied", "profile_request", r.id, fields=sorted(wanted))
+        db.commit()
+        return _out(r, db)
     if pending:
         pending.requested, pending.previous, pending.created_at = wanted, {k: now[k] for k in wanted}, clock.now()
         r = pending
@@ -134,8 +149,6 @@ def hr_decide(db: Session, caller: Caller, request_id: int, action: str, note: s
         raise HTTPException(404, "Not found")
     if r.status != "pending":
         raise HTTPException(409, "This request has already been decided")
-    if r.user_id == caller.id:
-        raise HTTPException(403, "Another HR person must decide on your own request")
     u = db.get(User, r.user_id)
     if action == "reject":
         if not (note or "").strip():

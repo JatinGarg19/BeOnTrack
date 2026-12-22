@@ -1,7 +1,7 @@
 [
  {
   "file": "01_sign_in.png",
-  "caption": "Sign in: four demo roles, no password in demo mode"
+  "caption": "Sign in: the demo people, no password in demo mode"
  },
  {
   "file": "02_employee_home.png",
@@ -9,43 +9,15 @@
  },
  {
   "file": "03_my_goals.png",
-  "caption": "My goals: goals grouped by type with points, progress against target and evidence"
+  "caption": "My goals: goals grouped by type with weightage, progress against target and evidence"
  },
  {
   "file": "04_jira_evidence.png",
-  "caption": "Jira evidence: issues the employee worked on, suggested goal, contribution role, link pane"
+  "caption": "Jira evidence: issues the employee worked on, linked automatically to a goal (editable), contribution role and approval"
  },
  {
   "file": "05_self_appraisal.png",
-  "caption": "Self-appraisal: 1 · describe each linked Jira issue in 1-2 lines (AI draft, your edits), 2 · draft the cited appraisal"
- },
- {
-  "file": "06_learning_plan.png",
-  "caption": "Learning guide, Plan: weekly steps citing library sections; Sources panel shows what the search found and what was cited"
- },
- {
-  "file": "07_learning_study_notes.png",
-  "caption": "Learning guide, Study notes: key points, worked example, common mistakes, self-check questions, each cited"
- },
- {
-  "file": "08_learning_flashcards.png",
-  "caption": "Learning guide, Flashcards: flip a card, then mark 'knew it' or 'review again'"
- },
- {
-  "file": "09_learning_quiz.png",
-  "caption": "Learning guide, Quiz: questions from the library, marked by the app (not the AI), each answer with its source"
- },
- {
-  "file": "10_learning_practice.png",
-  "caption": "Learning guide, Practice: hands-on task and AI learning feedback per criterion (no score); attempts with secrets are refused"
- },
- {
-  "file": "11_learning_weak_areas.png",
-  "caption": "Learning guide, Weak areas: sections missed in quizzes or marked 'review again', with AI next steps"
- },
- {
-  "file": "12_learning_ask_sources.png",
-  "caption": "Learning guide, Ask the guide: answer from the library; smarter search added AI keywords; Sources panel with match scores"
+  "caption": "Self-appraisal: drafted by the agent (plan, read-only tool calls, draft only), each Jira issue described in 1-2 lines, every claim cited"
  },
  {
   "file": "13_employee_reminders.png",
@@ -53,7 +25,7 @@
  },
  {
   "file": "14_profile_request.png",
-  "caption": "Profile: changes to name, title, location, phone or photo go to HR for approval"
+  "caption": "Profile: changes to name, title, location, phone or photo go to HR for approval (HR people's own changes apply directly)"
  },
  {
   "file": "15_manager_team_reviews.png",
@@ -61,7 +33,11 @@
  },
  {
   "file": "16_manager_report_goals.png",
-  "caption": "Manager, report goals: progress against target, agree draft goals, set or change targets"
+  "caption": "Manager, report goals: progress against target, agree draft goals, modify weightage"
+ },
+ {
+  "file": "15b_manager_jira_approvals.png",
+  "caption": "Manager, Jira approvals: approve each Jira issue a report linked to a goal, or ask for changes"
  },
  {
   "file": "17_manager_home.png",
@@ -73,15 +49,19 @@
  },
  {
   "file": "19_hr_cycle_dashboard.png",
-  "caption": "HR, Cycle dashboard: workflow counts by team; teams under 5 people hidden"
+  "caption": "HR, Cycle dashboard: self-appraisals submitted and manager reviews done for every team; click a team for its progress tree"
+ },
+ {
+  "file": "19b_hr_team_progress.png",
+  "caption": "HR, team progress tree: each person's goals, self-appraisal and review, and what is waiting on each manager"
  },
  {
   "file": "20_hr_organisation_web.png",
-  "caption": "HR, Organisation (web view): reporting lines, cycle stage, add, move and remove people"
+  "caption": "HR, Organisation (web view): reporting lines, cycle stage, search, add, move and remove people"
  },
  {
   "file": "21_hr_organisation_chart.png",
-  "caption": "HR, Organisation (chart view): departments, heads and teams"
+  "caption": "HR, Organisation (chart view): a top-down reporting tree with connector lines, one per person at the top"
  },
  {
   "file": "22_hr_org_import_preview.png",
@@ -96,12 +76,28 @@
   "caption": "HR, HR documents: cycle guide, goal-setting guidance, review checklist and more"
  },
  {
+  "file": "24b_hr_documents_search.png",
+  "caption": "HR, HR documents search: an AI answer from the documents only, every part cited, the search guide's extra words, and the sources"
+ },
+ {
   "file": "25_hr_history.png",
   "caption": "HR, History: the audit trail of actions"
  },
  {
   "file": "26_exec_company_view.png",
-  "caption": "Executive, Company view: company-level aggregates only; no individual is ranked"
+  "caption": "Executive, Company view: company-level counts, cycle progress and teams; no employee is named or ranked"
+ },
+ {
+  "file": "26b_exec_step_managers.png",
+  "caption": "Executive, managers behind on a cycle step: managers only, with their reports' status"
+ },
+ {
+  "file": "26c_exec_team_managers.png",
+  "caption": "Executive, a team's managers as a tree, each with counts over their direct reports"
+ },
+ {
+  "file": "26d_exec_organisation.png",
+  "caption": "Executive, Organisation (view only): structure only, no appraisal status, only HR can change it"
  },
  {
   "file": "27_exec_home.png",
@@ -114,10 +110,6 @@
  {
   "file": "29_mobile_home.png",
   "caption": "Employee Home on a phone: top bar, menu scrolls sideways, cards stack"
- },
- {
-  "file": "30_mobile_learning.png",
-  "caption": "Learning guide on a phone"
  },
  {
   "file": "31_mobile_hr_cycle.png",

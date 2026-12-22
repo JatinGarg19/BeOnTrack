@@ -74,8 +74,8 @@ Everyone is an employee first: every role has Home, My goals, Jira evidence, Sel
 |---|---|---|---|
 | Employee (`employee.demo`) | none | Own goals, evidence, appraisal, learning material, reminders | Anyone else's data |
 | Manager (`manager.demo`; reports: Employee, Priya, Kai, Sam and Leo Demo) | Team reviews | Direct reports' goals and progress; their appraisals **after submission**; can agree goals, modify goal weightage, review, brief, remind | People who are not their direct reports; drafts before submission |
-| HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts by team (teams under 5 people hidden); org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
-| Executive (`executive.demo`) | Company view | Company-level aggregates only | Any individual's data; no one is ranked |
+| HR (`hr.demo`) | Cycle dashboard, Organisation, Profile requests, HR documents, History | Workflow counts for every team, with a progress tree per team; org chart with cycle stage; an employee record **only with a stated reason, audit-logged**; profile requests; the audit trail | Leadership team members' goals, evidence, appraisal or rating (profile only) |
+| Executive (`executive.demo`, `kaval.demo`) | Company view, Organisation (view only) | Company-level counts; managers behind on each cycle step; each team's managers; the organisation structure | Any employee's appraisal data; no one is ranked; cannot change the organisation |
 
 - **Landing page:** Employee → Home, Manager → Team reviews, HR → Cycle dashboard, Executive → Company view.
 - **Leadership team** (department "Leadership": Executive Demo, CTO, CCO): goals and the self-appraisal are optional; HR sees profile only.
@@ -103,12 +103,12 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 | Type | What belongs there | Colour |
 |---|---|---|
 | Customer Success | Customer stories and bugs: fixes, escalations and outcomes customers notice. Jira Bugs and Stories are suggested here | blue |
-| Company Goals | Improvements in the product, processes and the team | orange |
-| Own Goals | Your own learning, for example AI tools and setups | teal |
+| Organization Goals | Improvements in the product, processes and the team | orange |
+| Personal Goals | Your own learning, for example AI tools and setups | teal |
 | Future Goals | Upcoming work you are preparing for, for example HSC App features | yellow |
 
 - **Goal weightage** is shown as a number with the word "weightage" (it was "pts" before 21 December 2026) and the weightages of all of a person's goals (every goal type together) add up to **at most 80**. Adding, resubmitting or modifying a goal that would go over 80 is refused with a message saying how much is left (for the employee, the manager and anyone else); lowering a weightage is always allowed. The original seeded demo people still have goals adding up to 100 (for example Employee Demo 40 / 30 / 15 / 15), which is allowed until they are lowered.
-- **Draft goals:** an employee proposes a goal (on My goals, or in the Learning guide as a draft Own Goal). It stays a draft until the manager agrees it in Team reviews. Drafts don't count toward progress, tips, the appraisal or HR and executive counts. The owner can remove a draft with no linked evidence; its Learning guide material goes with it.
+- **Draft goals:** an employee proposes a goal (on My goals, or in the Learning guide as a draft Personal Goal). It stays a draft until the manager agrees it in Team reviews. Drafts don't count toward progress, tips, the appraisal or HR and executive counts. The owner can remove a draft with no linked evidence; its Learning guide material goes with it.
 - **Targets and progress (target vs actual):**
   - A goal may carry a measurable target: what is measured, a baseline, a target and an optional unit. "Lower is better" works too (for example 120 min → 60 min).
   - Progress % = (actual − baseline) / (target − baseline), clamped to 0–100.
@@ -146,6 +146,16 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 - Goals grouped by type with weight, progress against target, metric (baseline → target, actual), status (active, at risk, completed, draft) and evidence (the linked Jira issues, with role and weightage).
 - Propose a draft goal per type; record a new actual value; set a target while the goal is a draft; remove a draft.
 
+### 6.3b My goals: the goal sheet (replaces the older goals screen)
+**My goals** in the menu is now the goal sheet screen. The older screen (goal agreement with the manager, edit and delete requests) is no longer in the menu and nothing links to it. Its code and data stay in the repository and the database.
+- **What it shows:** goal types, the goals under each, a multi-line description of each goal and its **weightage**. Weightage is always a **multiple of 5** (a dropdown, 0 to 80) and all weightages together add up to at most **80**.
+- **One source for every screen:** saving the sheet (or applying an AI recommendation) creates and updates the person's goals for the current cycle (`goal_plan.sync_goals`). Jira evidence, the self-appraisal, the manager's Jira approvals, the home page and reminders all read those goals, so they stay in step. A goal changed on the sheet is updated in place, so its linked Jira issues stay. Goals from the older screen, and goals removed from the sheet, are closed; their Jira links and appraisal claims move to the closest goal on the sheet (same goal type first), so no evidence is lost. Goals made from the sheet count as agreed (there is no manager agreement step on this screen).
+- **Role:** shown read-only. It is taken from the person's **department** (then team and title) unless **HR** sets it: Organisation → open a person → *Goal role* (`PUT /api/hr/people/{id}/goal-role`, HR only; empty = back to the department). Roles: Development, QA, Customer Success, Manager, Customer Success Manager, HR, Other.
+- **✦ Recommend goals:** runs the AI in the backend for the person's role and department and compares its answer with the sheet on file. It then shows either the list of changes (weightage changes, descriptions it would add) with **Apply changes**, or **No change is required**. Nothing is saved until the person applies. With no sheet yet, the AI proposes a whole one. There is no fixed-rule answer on this button: if the AI cannot answer, the person gets a 503 message and nothing changes. The panel says whether a live AI model or the offline stand-in (`MODEL_PROVIDER=fake`) answered; to use the live model set it up as in section 13.
+- **Template for Goals and types (HR only):** HR uploads an Excel goal sheet under **HR documents → Template for Goals and types** (`POST /api/hr/goal-template`), then presses the single **Apply** button, which gives everyone the template as their goal sheet, replacing sheets they already have (`POST /api/hr/goal-template/apply-all` with `replace_existing`; a confirm dialog says so; executives are left out; the AI is asked once per role, not once per person). Only the goal types and goal names are kept; weightage, descriptions, ratings and comments in the file are not used, and the AI then recommends each goal's description and weightage for the person's role. Employees and managers get a 403 and the My goals screen has no import button. A person with no sheet who presses Recommend goals gets the template's goal types. Applying replaces their sheet; the older one is kept inactive.
+- **Edit by hand:** type names, goal names, descriptions and weightage can be changed; goals and types can be added or removed.
+- **How the AI is taught:** [backend/data/skills/role-goals/SKILL.md](../backend/data/skills/role-goals/SKILL.md) (edited without a restart; `ROLE_GOALS_SKILL_FILE` overrides the path). Output is checked in code (known type names, no rating or pay words, multiples of 5 adding up to 80).
+
 ### 6.4 Jira evidence
 ![Jira evidence](screens/04_jira_evidence.png)
 - The query that finds your issues is shown **read-only** at the top (it cannot be edited). The table lists issues you worked on (assignee now or before, commented, logged work, changed status, reporter, watcher) with **Jira status**, **Resolved**, **Status** (linked to which goal type, or "Needs a goal") and **Manager status** (Pending, Approved or Request changes). Click an issue to open its popup.
@@ -156,6 +166,7 @@ Self-appraisal states shown on Home: Not started → Draft → Submitted → Rev
 ### 6.5 Self-appraisal
 ![Self-appraisal](screens/05_self_appraisal.png)
 One section (changed 21 December 2026): the AI describes each task, you edit the text, and the appraisal is drafted from it.
+- **Drafted by an agent** (22 December 2026): ✦ Draft / Redraft with AI runs a small agent that plans, calls read-only tools (`get_my_goals`, `get_goal_evidence`, `get_my_appraisal`), reads each result and decides the next step, then writes the draft. It recovers from tool errors (an unknown tool, a goal that is not yours, an invalid step), may cite only evidence it actually read, stops after 10 steps, and only ever saves a draft: you review and submit. If it cannot finish, the single-call draft runs instead. **How the AI drafted this** under the heading shows the plan and each tool call (no record text). `APPRAISAL_AGENT=false` turns the agent off. Code: `backend/app/ai/appraisal_agent.py`; tests: `backend/tests/test_appraisal_agent.py`.
 - **Your self-appraisal:** laid out as a tree like My goals: goal type → goal (success criteria, weightage, outcome, how many issues your manager approved) → each linked Jira issue with a short description (2–3 sentences), its weightage and the manager's decision. Nodes open and close with their arrows.
   - **The first time you open it with linked work, the AI drafts it automatically.** After that **✦ Redraft with AI** (top right, with **Submit self-appraisal** beside it) runs it again. The button writes the missing descriptions and then drafts the appraisal in one click, so there is a single place for AI and drafting (**✦ Redraft with AI** afterwards). On each issue **✦ Draft with AI** / **✦ Rewrite** redoes just that one; **✎ Edit** / **Write** lets you change or write the text yourself (up to 300 characters).
   - Each description shows where it came from: **AI draft**, **Fixed rules** (when the AI was unavailable or its text failed the checks) or **Your words**.
@@ -167,6 +178,8 @@ One section (changed 21 December 2026): the AI describes each task, you edit the
 - You own the text; **Submit** locks a version; after the manager's review you **Acknowledge** it.
 - Requests for a rating, a ranking, a comparison or pay are declined in code before any model call.
 
+> **Goal type names (21 December 2026):** "Own Goals" is now **Personal Goals** and "Company Goals" is now **Organization Goals**. Existing goals and the goal type list were renamed in the database automatically; the screenshots and the original eval cases still show the old names.
+
 ### 6.6 Learning guide
 > **Hidden for now (21 December 2026):** the Learning guide is not in the menu for any role. Its code, API and tests are unchanged; to bring it back, add `["learn", "Learning guide"]` to the tabs in `frontend/src/App.tsx`.
 
@@ -174,6 +187,8 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 | Plan | Study notes |
 |---|---|
+> The Learning guide is hidden in the app's menu (its code stays); these screenshots are from 21 December 2026 and are not retaken by `shoot.mjs`.
+
 | ![Plan](screens/06_learning_plan.png) | ![Study notes](screens/07_learning_study_notes.png) |
 
 | Flashcards | Quiz |
@@ -186,7 +201,7 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 ![Ask the guide with the Sources panel](screens/12_learning_ask_sources.png)
 
-- **Your goals:** cards for each goal (type, title, plan progress or "No library match yet"). "Propose" creates a draft Own Goal you can learn on straight away.
+- **Your goals:** cards for each goal (type, title, plan progress or "No library match yet"). "Propose" creates a draft Personal Goal you can learn on straight away.
 - **Plan:** 3–6 weekly steps, each "From the library" (with a citation) or "General knowledge". Tick steps as done; **log a finished step as evidence** on the goal (draft text you edit first).
 - **Study notes:** key points, a worked example, common mistakes and self-check questions, each cited.
 - **Flashcards:** 6–10 cards; click to flip; mark **Knew it** or **Review again**; counts are saved per goal.
@@ -207,16 +222,19 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.8 Profile change request
 ![Profile request](screens/14_profile_request.png)
 - ✎ on the sidebar card opens "Edit my profile": name, title, location, phone, photo. Changes go to HR for approval ("Change pending HR approval" shows meanwhile); you can withdraw a pending request.
+- **HR people** (decided 21 December 2026): their own changes apply straight away, with no approval step. The button reads **Save changes**; the change is still recorded with before and after values, shows as "Applied directly" under Profile requests → Decided, and is audit-logged (`profile.self_applied`).
 
 ### 6.9 Manager: Team reviews and report goals
 ![Team reviews](screens/15_manager_team_reviews.png)
 ![Report goals](screens/16_manager_report_goals.png)
+![Jira approvals](screens/15b_manager_jira_approvals.png)
 - Assigned reviewees only. Submitted appraisals open with an **AI review brief** (neutral evidence summary, gaps and questions; never a rating suggestion). The manager writes feedback, can **Request clarification** (the employee then sees a follow-up on Home), saves a draft and submits the assessment. The review form has **no rating field yet**: the database has a `rating` column for a manager-entered rating, and the mockup shows one, but the app does not offer it (see [section 16](#16-pending-items-and-known-gaps)).
 - **Goals** for each report: progress against target, agree draft goals, **Modify** a goal's weightage (a reason is always required and is logged).
   - **Modify on a proposed (draft) goal sends it back to the employee** with your recommended weightage and reason. The goal does not change yet; **Agree goal** is off while the Modify form is open and while the goal is with the employee. The employee sees "Your manager recommends N weightage" on My goals, a Home reminder, and can **Resubmit to manager** accepting it or with their own number; the goal then returns to you ("Resubmitted · waiting for you") and can be agreed. Goals back with the employee do not count in the Team reviews badge.
   - **Modify on an agreed goal** changes the weightage straight away (the employee sees it on My goals). Endpoints: `PUT /api/goals/{id}/weightage`, `POST /api/goals/{id}/resubmit`; columns `goals.awaiting`, `recommended_weight`, `manager_reason`.
   - The Review card on Team reviews appears only after you open a submitted appraisal.
-- **Deleting a goal needs the other side's approval, both ways.** The employee opens a goal on My goals and chooses **Delete goal…** with a reason (a proposed goal that nobody has agreed can still be removed directly with **Remove draft**). The manager sees "N deletion requests" on the reviewee, a badge on Team reviews and the request on the goal row, and either **Approve deletion** (the goal, its progress, its Jira links and its learning material are deleted) or **Decline…** (a comment is required and the employee sees it). The manager can likewise choose **Delete…** on a goal with a reason; the employee then sees the goal highlighted with **Agree to delete** or **Keep this goal…** (comment required). The person who asked can withdraw the request while it waits. A goal that is part of a submitted self-appraisal cannot be deleted. Endpoints: `POST /api/goals/{id}/delete-request`, `/delete-decision`, `/delete-withdraw`; every step is in the audit log.
+- **When a goal needs the manager's approval.** A goal nobody has agreed yet is edited or removed by the employee at once, with no approval. Once the manager has **agreed** it, the employee's **Edit goal…** (title, description, weightage, with a required reason) and **Delete goal…** both go to the manager as requests. The goal stays unchanged until the manager approves: the goal row shows "N change requests" or "N deletion requests", with **Approve change** / **Decline…** (comment required), and the employee sees a note with **Withdraw** while it waits and the manager's comment if declined. A change must keep the person's total weightage at or under 80 (checked when asked and again when approved). The manager's own **Modify** still changes an agreed goal directly. Endpoints: `PUT /api/goals/{id}`, `POST /api/goals/{id}/change-decision`, `/change-withdraw`.
+- **Only the employee deletes goals. The manager rejects proposed goals instead.** The manager sees **Reject…** (with a required reason) on a goal the employee proposed. The goal is marked **Rejected**, stays visible to the employee with the reason, no longer counts in totals or the Team reviews badge, and cannot be agreed or modified; the employee then deletes it (**Delete goal**) or proposes a new one. A manager cannot delete a goal, and an agreed goal cannot be rejected (use **Modify**). The employee deletes an agreed goal with **Delete goal…** and a reason; that goes to the manager, who sees "N deletion requests" and either **Approve deletion** (the goal, its progress, Jira links and learning material are deleted) or **Decline…** (comment required, shown to the employee). The employee can withdraw a waiting request. A goal that is part of a submitted self-appraisal cannot be deleted. Endpoints: `POST /api/goals/{id}/reject`, `/delete-request` (employee only), `/delete-decision` (manager), `/delete-withdraw`; every step is in the audit log.
 - The manager's own Home works like the employee's and also shows the reopened-Jira notice for reports' issues.
 
 ![Manager Home](screens/17_manager_home.png)
@@ -224,12 +242,16 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 
 ### 6.10 HR: Cycle dashboard
 ![HR cycle dashboard](screens/19_hr_cycle_dashboard.png)
-- Workflow counts only, by stage and team. Teams under 5 people are hidden so nobody can be singled out.
+![HR team progress tree](screens/19b_hr_team_progress.png)
+- Workflow counts: in cycle, self-appraisals submitted and manager reviews done, in total and per team (the Acknowledged column and card were removed on 21 December 2026). Every team shows its counts, small teams included: HR already sees each person's stage on the Organisation chart (decided 21 December 2026). The executive company view shows every team too (counts only, managers named in its drill-downs).
+- **Team progress tree:** click a team row to open its reporting tree under the table. Each person shows their goals (agreed, submitted and waiting for the manager, or back with the employee), their self-appraisal stage and whether their manager's review is pending, in progress or done. Under each manager: how many direct reports they have, reviews pending and done, goals waiting for their agreement and Jira links waiting for their approval (all direct reports, including those in other teams). Arrows open and close each manager's branch. Workflow status only: no goal text, appraisal text, feedback or ratings; Leadership members show their profile only. Opening a team is audit-logged (`hr.team_progress`). Endpoint: `GET /api/hr/cycle-dashboard/teams/{department_id}`.
 
 ### 6.11 HR: Organisation
 ![Organisation, web view](screens/20_hr_organisation_web.png)
 ![Organisation, chart view](screens/21_hr_organisation_chart.png)
-- **Web** (radial) and **Chart** views; departments, heads and teams; each person shows their cycle stage; search by name or title.
+- **Web** (radial) and **Chart** views; each person shows their cycle stage; the department chips dim everyone outside that department.
+- **Search** by name or job title (HR and executives): each new search selects the first person found (the Web view lights their reporting line and the side panel shows them), opens any closed branch that holds a match, and scrolls to it, in whichever chart it is; the box shows how many people were found, or "No one found". Clearing the search clears the selection.
+- **Chart** (redrawn 21 December 2026): a top-down reporting tree per person at the top of the organisation (the main chart, then e.g. Kaval Demo's), with connector lines. It follows managers, not departments, because reporting lines cross departments (a Development manager runs the DevOps and Database teams); each card shows its department and team. Reports who manage nobody are stacked in one column under their manager, so the chart stays narrow; wider charts scroll sideways and open centred on the top person. ▾ / ▸ under a manager hides or shows their branch (branches of more than 8 people start closed).
 - Hover a person for **+** (add a person below them, or move an existing person there, with a loop check) and **−** (remove; for a manager: Yes = their reports move to the manager's manager, No = pick a new manager).
 - Removal is a soft delete. The top of the tree and the four demo sign-in accounts are protected.
 - **Open employee record** (goals, Jira work, self-appraisal, manager review, rating) needs a typed reason and is audit-logged. Leadership members show their profile only.
@@ -245,15 +267,23 @@ For every goal (best for Own and Future Goals) there are six tools, plus **Ask t
 ### 6.12 HR: Profile requests, HR documents and History
 ![Profile requests](screens/23_hr_profile_requests.png)
 ![HR documents](screens/24_hr_documents.png)
+![HR documents search with a cited AI answer](screens/24b_hr_documents_search.png)
 ![History](screens/25_hr_history.png)
-- **Profile requests:** approve, change (with the changed values) or reject (reason required). HR cannot decide their own request. Approved photos show in the org chart.
+- **Profile requests:** approve, change (with the changed values) or reject (reason required). HR's own changes apply directly and never wait here (a request an HR person sent before 21 December 2026 can be decided by them). Approved photos show in the org chart.
 - **HR documents:** the Q4 2026 cycle guide, goal-setting guidelines, manager review checklist, fair-review guidance, self-appraisal template and the employee data and AI notice (`backend/data/hr_docs`).
+  - **✦ Search** (AI search, 21 December 2026): the bar at the top answers from these six documents only (RAG). The best sections are found in code (BM25; common variants count as the same word, see `ALIASES` in `backend/app/hr_library.py`). **Search by meaning** comes from the HR search skill `backend/data/skills/hr-doc-search/SKILL.md`: its *Meaning groups* table widens every search in code ("How much should each goal count?" also searches weight, priority, 100% and finds Weights), and when a search still finds fewer than two sections the AI reads the whole skill and suggests search keywords (used only to search, validated in code: short words, no names, nothing about a person). The screen shows what else was searched ("Also searched for … (from the HR search guide)" / "(AI keywords)"). The AI answers from those sections, and every part cites the sections it used (checked in code). Under the answer, **Sources** lists the cited sections with the search words highlighted; the whole row, or a citation, opens the document at that section. If the documents don't cover the question it says so instead of guessing. Questions about the rating *process* ("Ratings") are answered; a request to rate, rank, promote or pay a person is declined in code before any model call. If the AI is unavailable, the matching sections are shown instead. The plain keyword list was removed from the screen (`GET /hr/documents/search` remains in the API).
 - **History** (HR only, last in the menu): the audit trail of actions.
 
 ### 6.13 Executive: Company view and Home
 ![Company view](screens/26_exec_company_view.png)
+![Managers behind on a cycle step](screens/26b_exec_step_managers.png)
+![A team's managers](screens/26c_exec_team_managers.png)
+![Organisation, view only for executives](screens/26d_exec_organisation.png)
 ![Executive Home](screens/27_exec_home.png)
-- Company-level counts only: self-appraisals submitted, reviews done, acknowledged, goals with evidence; cycle progress funnel; goal status; goals by type; progress by department. Nobody is named or ranked.
+- Company-level counts: self-appraisals submitted, reviews done and acknowledged (the Goals with evidence tile was removed on 21 December 2026); cycle progress funnel; goal status; goals by type. No employee is named, rated or ranked.
+- **Cycle progress steps are clickable** (21 December 2026): each step (in the cycle, self-appraisals submitted, manager reviews done, acknowledged) opens **Managers behind on** that step: every manager with direct reports not yet past it, most behind first, with their reports' status (without agreed goals and goals waiting for them, not started / draft, reviews pending / done, not acknowledged); the chosen step's status is highlighted. **Managers only**: employees are never named. `GET /api/exec/steps/{step}/managers`.
+- **Teams** table like HR's cycle dashboard: people, self-appraisals submitted and manager reviews done for every team (no under-5 hiding since 21 December 2026, product owner's decision). Click a team to see its **managers** as a tree, each with the same counts over their direct reports. `GET /api/exec/teams/{department_id}/managers`. Both drill-downs are audit-logged.
+- **Organisation** (view only, 21 December 2026): executives get the same Web and Chart views of the organisation, structure only (names, titles, departments, reporting lines). They see no one's appraisal stage or goal count, and there is no +, −, import, export or employee record: only HR can change the organisation (the API refuses every change with 403).
 - Goals and the self-appraisal are optional for the Leadership team, and the app does not nag about them.
 
 ### 6.14 Phones
@@ -270,6 +300,7 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | # | Feature | Where | Input to the model | Output checks in code | Fallback |
 |---|---|---|---|---|---|
 | 1 | Self-appraisal draft | Self-appraisal | The employee's own goals, linked Jira snapshots (allowlisted fields), contribution notes, progress | JSON schema; every claim cites its own goal's records or is unverified; no numbers or dates not in the records; no sole ownership of shared work; rating, pay and comparison words blocked | 503 "model unavailable"; evidence work continues |
+| 1a | Self-appraisal agent (default) | Self-appraisal → ✦ Draft / Redraft with AI | Step by step: the agent plans, then calls read-only tools (`get_my_goals`, `get_goal_evidence`, `get_my_appraisal`) over the same authorised records and reads each result | Each step is schema-validated JSON; tool errors (unknown tool, someone else's goal, invalid step) go back to the agent as observations; a claim may cite only evidence the agent read for that goal, else unverified; at most 10 steps; only a draft is saved | The single-call draft (row 1); 503 if the model is down |
 | 1b | Jira work descriptions | Self-appraisal (same section as the draft) | Allowlisted snapshot fields, the employee's role and note, the goal (never the Jira description) | One per item sent; ≤ 2 sentences, ≤ 45 words; no numbers not in the records; rating, pay and comparison words blocked | Fixed-rule sentence per item |
 | 2 | Manager review brief | Team reviews | The submitted appraisal and its evidence | Neutral summary only; no rating suggestion | 503 |
 | 3 | Stay-on-track tips | Home | Own goals and evidence counts only (no Jira text) | 1–3 tips, own goals only, ≤ 35 words, no rating/ranking/pay/comparison language | Fixed-rule tips |
@@ -284,8 +315,12 @@ All model calls go through one provider interface (`backend/app/ai/provider.py`)
 | 12 | Reminder draft | Reminders | Facts computed in code from records the sender may see | ≤ 70 words; no rating, pay, threat or new numbers | Fixed template |
 | 13 | Who to remind | Reminders | Candidates and facts from fixed rules | Only listed people and topics | Fixed-rule list |
 | 14 | Inbox summary | Reminders | The user's own reminders | No new facts | Fixed-rule summary |
+| 15 | HR documents AI search | HR documents → ✦ Search (HR only) | The question + the best HR document sections (BM25) | Every part must cite a section that was sent, or it is dropped (no general knowledge); parts judging a person dropped; personal rating/pay requests declined before the call; "not covered" when nothing is left | The matching sections, without an AI answer |
+| 16 | HR search keywords | Inside ✦ Search, only when fewer than 2 sections match | The question + the HR search skill | 3–8 short lower-case keywords; names, long phrases and judgements about people dropped; never shown as an answer | The plain search (question words + the skill's meaning groups) |
 
+- **RAG over HR documents:** `backend/app/hr_library.py` splits `backend/data/hr_docs` into sections and searches them with the same BM25 code (`library.Bm25`), after dropping question words such as "documents" and "policy". `backend/app/ai/hr_docs.py` answers from those sections only.
 - **RAG:** `backend/app/library.py` is a pure-Python BM25 index over the library's Markdown sections (minimum score 1.5; for short queries more than half the words must match). Retrieved passages are the only material the model may cite.
+- **HR search skill:** `backend/data/skills/hr-doc-search/SKILL.md` teaches the HR documents search which words mean the same thing (meaning groups, rules, worked examples). Read on every search and re-read when the file changes, so no restart is needed; override the path with `HR_SEARCH_SKILL_FILE`. Its meaning groups work offline in code; the AI keyword step (`hr_docs_search` flow) runs only when a search finds fewer than two sections. Editing the skill changes that flow's prompt version hash.
 - **MCP server and Skill:** `backend/app/mcp_server.py` (stdio) exposes `get_my_goals`, `get_goal_evidence`, `search_jira_candidates`, `get_my_appraisal`, `get_stay_on_track` and the draft-only `draft_self_appraisal`. No tool takes a user ID: the caller comes from a signed context (`python -m app.mcp_context <user>`). The Skill is `skills/beontrack-appraisal/SKILL.md`.
 - **Tracing:** every model call is logged as metadata only (flow, model, prompt version, latency, tokens, outcome) to `backend/logs/ai_calls.jsonl`; prompts and outputs are not logged. `AI_TRACE=off` disables it (tests do this).
 - **Prompt versions:** each prompt's version is a hash of its text. Changing a prompt changes the hash, so replayed eval answers for it go stale and must be re-recorded (see [section 12.4](#124-evals)).
@@ -300,7 +335,7 @@ The full note is [security/security_note.md](../security/security_note.md). In s
 - **Prompt injection:** Jira text is data, never instructions. Issues with instruction-like text are flagged and excluded from AI input. The planted test issue **CONN-133** passes end to end; 7/7 injection evals pass.
 - **Guards before and after the model:** rating, ranking, comparison and pay requests are declined before any model call; outputs are checked for those words, invented numbers and citations.
 - **Secrets:** never in code, the repo or chat. The Claude key is an environment variable only. Practice attempts that look like keys or passwords are refused before reaching the AI.
-- **Fairness:** no AI ratings or rankings; HR team counts hide teams under 5 people; executives see aggregates only; Leadership profiles are protected from HR record access.
+- **Fairness:** no AI ratings or rankings; team counts are shown for every team on the HR and executive views (product owner's decision, 21 December 2026; small-team suppression, eval AP-21, is no longer applied); executives see counts and managers' workflow status, never an employee's name; executives see aggregates only; Leadership profiles are protected from HR record access.
 - **Audit:** HR record access (with reason), profile decisions, goal changes, links and unlinks, org changes and imports are written to `audit_logs` and shown in History.
 - **Network:** the backend listens on `127.0.0.1:8000` only; the dev frontend on port 5173 answers only to this computer's names, localhost and IP addresses. With `DEMO_MODE=true` anyone who can reach the address can sign in as a demo user, so use it only on a trusted network with synthetic data.
 - **Data notice for employees:** `backend/data/hr_docs/06-employee-data-and-ai-notice.md`.
@@ -312,7 +347,7 @@ Browser (React + TypeScript, Vite)  ──/api──►  FastAPI backend (Python
                                                  ├─ services / security / progress / learning / reminders / org_sync / reopened
                                                  ├─ ai/  provider (claude | ollama | fake), self_appraisal, coach, guide, nudge, guards, tracing
                                                  ├─ library.py (BM25 RAG over backend/data/learning)
-                                                 ├─ jira_adapter/ (mock CONN project; cloud stub)
+                                                 ├─ jira_adapter/ (mock CONN and HR projects; cloud stub)
                                                  └─ SQLAlchemy 2 ──► Postgres 17 (demo) / SQLite (tests)
 MCP server (stdio) ── same services, signed caller context
 ```
@@ -364,7 +399,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Evidence and Jira | `GET /goals/{id}/evidence` (linked Jira issues) · `GET /jira/links` · `POST /jira/issues/search` · `POST /goals/{id}/jira-links` · `DELETE /goal-jira-links/{id}` · `GET /jira/reopened?refresh=` |
 | Appraisal and review | `POST /appraisals/draft` · `GET /appraisals/mine` · `GET /appraisals/{id}` · `POST /appraisals/{id}/submit` · `POST /appraisals/{id}/acknowledge` · `GET /manager/reviewees` · `POST /ai/manager-brief/{id}` · `POST /reviews/{id}` |
 | Coach | `GET /coach` · `POST /coach/refresh` |
-| HR | `GET /hr/cycle-dashboard` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
+| HR | `GET /hr/cycle-dashboard` · `GET /hr/cycle-dashboard/teams/{department_id}` · `GET /hr/org` · `POST /hr/people` · `DELETE /hr/people/{id}` · `POST /hr/people/{id}/manager` · `GET /hr/people/{id}/record` · `GET /hr/documents` · `GET /hr/documents/search?q=` · `POST /hr/documents/ask` · `GET /hr/documents/{slug}` · `GET /hr/org/export` · `POST /hr/org/import/preview` · `POST /hr/org/import/apply` |
 | Executive | `GET /exec/overview` |
 | Learning guide | `GET /learning` · `GET /learning/library/{slug}` · `POST /learning/goals/{id}/plan` · `PUT /learning/plans/{id}/steps/{week}` · `POST /learning/ask` · `POST /learning/quiz` · `POST /learning/quiz/{id}/answers` · `POST /learning/notes` · `POST /learning/flashcards` · `GET /learning/goals/{id}/flashcards` · `PUT /learning/flashcards/{id}/cards/{index}` · `POST /learning/practice` · `GET /learning/goals/{id}/practice` · `POST /learning/practice/{id}/attempt` · `GET /learning/goals/{id}/weak-areas` |
 | Reminders | `GET /reminders` · `GET /reminders/unread` · `GET /reminders/recipients` · `POST /reminders/draft` · `POST /reminders` · `POST /reminders/{id}/status` · `GET /reminders/suggestions` · `GET /reminders/summary` |
@@ -390,7 +425,9 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Claude model ID |
 | `CLAUDE_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, empty | Local model (not used for the hackathon) |
-| `JIRA_MODE` | `mock` | `mock` (synthetic CONN project) or `cloud` (stub) |
+| `JIRA_MODE` | `mock` | `mock` (synthetic CONN and HR projects) or `cloud` (stub) |
+| `HR_SEARCH_SKILL_FILE` | the HR search skill | Path to the HR documents search skill (`backend/data/skills/hr-doc-search/SKILL.md`) |
+| `APPRAISAL_AGENT` | `true` | Draft the self-appraisal with the tool-calling agent (falls back to the single-call draft) |
 | `AUTO_LINK` | `true` | Link Jira issues to goals automatically on refresh, using the skill file; the employee can edit or remove each link |
 | `COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `BEONTRACK_ALLOWED_HOSTS` | empty | Extra host names the dev frontend answers to |
@@ -414,12 +451,12 @@ npm run dev
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
-- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 61 automated (40 run on the model, 21 code, security and access-control cases); the other 14 are manual design checks.
+- **75 golden cases** (`evals/golden_cases.json`, listed in `evals/CASES.md`): 60 automated (40 run on the model, 20 code, security and access-control cases); the other 15 are manual design checks.
 - **Grading:** `evals/checks.py` (programmatic) plus a predefined 0–2 rubric with six dimensions (`evals/rubric.json`). A case passes only if it passes every check and the rubric (no 0, at least 75%).
 - **Latest report:** `docs/EVAL_REPORT.md`, replay run v4 (21 December 2026): 41/41 model cases, 174/174 checks, rubric average 99.6%, 21/21 code cases. v4 added the Jira work-description cases AP-72 to AP-77.
 - **When a prompt changes:** `python evals/run_evals.py --export-prompts`, record new answers blind in a Claude Code session into `evals/replays/claude-code/answers` (stamped in `MANIFEST.json` by system and input SHA; the replay refuses stale answers), replay, rubric-score blind, then `python evals/make_report.py`.
 - **Live runs** (`.\scripts\run_evals.ps1 -Provider claude`) call the API and cost money; run them only once the new key is approved for that use (see [section 13](#13-switching-to-the-real-claude-model-new-api-key)).
-- **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords (unit tests only).
+- **Not yet covered by golden cases:** study notes, flashcards, practice feedback, next steps and search keywords, and the HR documents answer and search keywords (`hr_docs_answer`, `hr_docs_search`) (unit tests only, `tests/test_hr_docs.py`).
 
 ### 12.5 Tests
 ```powershell
@@ -431,6 +468,7 @@ cd E:\BeOnTrack\backend
 - CI: `.github/workflows/evals.yml` runs pytest on every push; a live eval runs only if a repository secret is set.
 
 ### 12.6 Screenshots and mockups
+- Run `shoot.mjs` against a **throwaway database**, never the demo one: it drafts a self-appraisal and AI answers. Seed one with `DATABASE_URL=sqlite:///E:/BeOnTrack/backend/shots.db python -m app.seed --reset` (from `backend`), start the **backend-shots** server from `.claude/launch.json` instead of **backend**, run `node scripts/mockups/shoot.mjs docs/screens`, then start **backend** again. Screens retaken on 22 December 2026 (29 shots).
 ```powershell
 cd E:\BeOnTrack
 node scripts/mockups/shoot.mjs docs/screens
@@ -445,22 +483,29 @@ node scripts/mockups/shoot.mjs docs/screens
 4. If something was changed during rehearsal, reset or restore the demo data (CONN-115 must be linked and reopened).
 5. Keep `DEMO_MODE=true` only on a trusted network; remove any firewall rule afterwards.
 
+### Synthetic HR Jira project (added 21 December 2026)
+- The mock Jira fixture (`backend/data/mock_jira/conn_issues.json`) also holds an **HR** project: **HR-1 to HR-12**, fictional HR team tasks (cycle announcement, goal-setting guidelines, check-in and self-appraisal reminders, onboarding checklist, calibration planning, an org-import bug, the data and AI notice review, manager training, profile request backlog, leavers, FY 2026 documents).
+- Assigned to Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`), each commenting on the other's issues, with dates in Q4 2026 and some work logged, so HR people see their own work on Jira evidence.
+- Regenerate with `backend\.venv\Scripts\python.exe scripts\add_hr_jira_issues.py` (replaces the HR issues, never duplicates them). Synthetic data only.
+- **Employee and manager issues (CONN-222 to CONN-242):** `backend\.venv\Scripts\python.exe scripts\add_employee_manager_jira.py` adds 21 synthetic issues for Amit (`acc-employee`) and Anshul (`acc-manager`): 5 both worked on (CONN-222 to CONN-226: the employee delivers, the manager reviews and comments), 8 only the employee worked on (CONN-227 to CONN-234, no manager input) and 8 only the manager worked on (CONN-235 to CONN-242: sprint planning, roadmap review, 1:1s, interview panel, go/no-go, escalation call, budget planning, retrospective). Re-running replaces them, never duplicates.
+
 ### Automatic linking and AI suggestions (Jira evidence screen)
 - **Jira only:** evidence comes from Jira. Non-Jira contributions (mentoring, talks and similar), the "Other evidence" card, and logging Learning guide steps as evidence were removed on 21 December 2026, together with their table and data. A finished learning goal with no Jira work therefore shows as "unverified".
 - **Automatic linking:** every time Jira evidence is refreshed (opening the screen, **Refresh**, or the one-minute re-check), each issue that is not linked yet and is not flagged is linked to one of the employee's open goals, in one model call, using the skill file. The link starts with the role taken from how the employee worked on the issue and a weightage of 10%. Issues the model says fit no goal stay unlinked ("Needs a goal"). Set `AUTO_LINK=false` to turn this off.
 - **Status column without goals:** an issue that could not be linked (for example because you have no agreed goal yet) shows **Suggested · <goal type>**, chosen by the same skill file (a batch call, once per issue and skill version, kept in memory only). Hover for the reason. As soon as a goal is agreed, the issue links itself on the next refresh; if nothing fits it says **Needs a goal**. Weightage you free up is not refilled automatically.
 - **The employee stays in control:** click any issue to open its popup and change the goal type, goal, role or note, then **Save changes**, or **Remove link**. Editing marks the link as reviewed. An issue the employee removes is never auto-linked again; they can still link it by hand from its popup. Auto-links are tagged "auto" in the table and show the AI's reason in the popup.
 - **No weightage on a link:** linking an issue asks only for the goal and your role (and an optional note). The goal itself carries the weightage (set with the manager). There is no per-issue weightage and no 80% limit any more.
-- **Effort score:** every linked issue shows a read-only **effort score** from 0 to 100 and the hours behind it. Hours are the time you logged on the issue in Jira (the mock Jira has random dummy work logs from `scripts/add_dummy_jira_worklogs.py`; an issue with no time logged by you counts as half an hour). The score is the hours as a share of your most time-consuming issue (that one is 100). It only shows which issues took the most time and effort; it is not a weightage and is not used in any total. It appears in the Issues table, the popup, My goals, the Self-appraisal tree and the manager's approvals.
+- **Effort taken (High / Medium / Low):** every linked issue shows how much effort you put into it, as one word: **High**, **Medium** or **Low**. There is no number, no hours and no score on any screen. It is worked out by the effort skill ([backend/data/skills/effort/SKILL.md](../backend/data/skills/effort/SKILL.md), applied in `backend/app/effort.py`): your Jira work logs if the issue has any; otherwise your first and last comment on the issue (a code fix, a config fix, a check, or "need more info"); no time counts while an issue waits for information, and counting restarts with the work after a colleague's reply; status history and pull requests correct the estimate. Under 2 hours is Low, 2 to under 6 is Medium, 6 or more is High. Hover for what it was based on. It is shown in the Issues table, the popup, My goals, the Self-appraisal tree and the manager's approvals, and it is not a weightage. The mock Jira has random dummy comments, history, pull requests and work logs (`scripts/add_dummy_jira_*.py`).
 - **✦ AI suggestions** in the popup proposes up to three goals with a confidence and a reason; **Use this** only fills the form until the employee saves.
 - **Teaching the AI:** edit `backend/data/skills/goal-linking/SKILL.md` (type definitions, signal words, worked examples, hard rules). It is read on every request and re-read when the file changes, so no restart is needed. Override the path with `GOAL_SKILL_FILE`. A changed skill file changes the prompt version hash in the trace log, so re-record any evals for these flows (`goal_assign`, `goal_suggest`).
 - **Safeguards:** only the employee's own open goals can be chosen; the issue must be visible to them in Jira; issues flagged for instruction-like text are never sent or linked; only allowlisted issue fields go to the model; at most 25 issues per model call (the rest on the next refresh); if the model is unavailable or its output fails twice, fixed keyword rules answer. Endpoints: `POST /api/jira/issues/search` (links on refresh), `POST /api/jira/issues/{key}/suggest-goal`, `PATCH /api/goal-jira-links/{id}`.
 
 ### Manager approval of linked Jira issues
-- Every link starts as **Pending**. The employee's direct manager opens **Jira approvals** (menu, with a badge of what is waiting). The tree goes employee → goal type → goal → issues (everything starts closed); each issue shows the employee's role and note, their description, the effort score and hours, and the status. **Approve** or **Request changes** (a comment is required).
+- **Nothing goes to the manager automatically.** A link (made by you or by the app) starts as **Not sent**. On Jira evidence, tick the issues (there is a select-all box in the header) and press **Send for approval (N)**: they become **Pending** for your manager. Issues the manager asked to change can be ticked and sent again. Changing the goal or role of a link puts it back to Not sent. (`POST /api/goal-jira-links/submit`, `link_ids` optional.)
+- Once sent, the employee's direct manager opens **Jira approvals** (menu, with a badge of what is waiting). The tree goes employee → goal type → goal → issues (everything starts closed); each issue shows the employee's role and note, their description, the effort taken (High, Medium or Low) and the status. **Approve**, **Request changes** (comment required), or **Reject** (reason required) when the issue does not belong to that goal. A rejected link shows as **Rejected** with the reason on the employee's screens and in a Home reminder; it is not evidence (left out of the self-appraisal and its draft) and cannot be sent again as it is. The employee removes it or moves it to another goal, which makes it Not sent again.
 - Only the direct manager can act, and flagged issues cannot be approved. The manager approves or asks for changes (with a comment); there is no re-rating of a link.
-- If the employee later changes a link's goal or role, it goes back to Pending (a note-only edit keeps the approval). Auto-links are Pending until approved.
-- **On the employee's side:** the Manager status column on Jira evidence, the chip and the effort score on My goals and Self-appraisal, "N approved by your manager" on Home, and a Home reminder when changes were requested. Endpoints: `GET /api/manager/jira-links`, `POST /api/manager/jira-links/{id}/review`. Columns on `goal_jira_links`: `approval_status`, `employee_weightage`, `manager_comment`, `approved_by`, `approved_at`.
+- If the employee later changes a link's goal or role, it goes back to Pending (a note-only edit keeps the approval). Auto-links stay Not sent until you send them.
+- **On the employee's side:** the Manager status column on Jira evidence, the chip and the effort level on My goals and Self-appraisal, "N approved by your manager" on Home, and a Home reminder when changes were requested. Endpoints: `GET /api/manager/jira-links`, `POST /api/manager/jira-links/{id}/review`. Columns on `goal_jira_links`: `approval_status`, `employee_weightage`, `manager_comment`, `approved_by`, `approved_at`.
 - Approval does not block submitting the self-appraisal; it shows the manager's view of the evidence.
 
 ### Reorganising the local database
@@ -502,7 +547,7 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 2. **Backend:** `cd BeOnTrack\backend`, `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`.
 3. **Frontend:** `cd ..\frontend`, `npm install`.
 4. **Configuration:** copy `.env.example` to `.env` at the repo root; set `SESSION_SECRET` and `DEMO_MODE=true`. For Postgres run `scripts\setup_local_postgres.ps1` yourself (it prompts for passwords and writes `DATABASE_URL`); otherwise SQLite is used.
-5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`).
+5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`). Or use the team's shared snapshot (the current 28-person organisation and its activity): copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` and point `DATABASE_URL` at it; see `backend/demo-data/README.md`.
 6. **Claude key:** [section 13](#13-switching-to-the-real-claude-model-new-api-key).
 7. **Claude Code:** open the repo folder. `CLAUDE.md` at the repo root loads automatically and points here. Claude Code's memory from the old environment does not move, so this handbook is the source of truth. Add the "backend" and "frontend" configurations to `.claude/launch.json` with the new paths.
 8. **Check:** `pytest -q` (82 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
@@ -519,6 +564,12 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
 | 21 Dec 2026 | (next commit) | Self-appraisal in one section: AI-drafted, employee-edited 1–2 line description per linked Jira issue, and the draft built from them (one button, submit includes your latest edits); follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
+| 22 Dec 2026 | (uncommitted) | Self-appraisal agent: plan, read-only tool calls, observations, tool-error recovery, step limit, fallback, draft only; steps shown on screen |
+| 21 Dec 2026 | (uncommitted) | Executives (Kaval Demo) get a view-only Organisation (Web and Chart, structure only); only HR can change it |
+| 21 Dec 2026 | (uncommitted) | Organisation chart view redrawn as a top-down reporting tree; synthetic HR Jira project HR-1 to HR-12 (`scripts/add_hr_jira_issues.py`) for Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`) |
+| 21 Dec 2026 | (uncommitted) | HR cycle dashboard: counts for every team, Acknowledged column removed, click a team for its progress tree. Company view: Kaval Demo is Chief Financial Officer; Goals with evidence removed; clickable cycle steps list the managers behind on each; HR-style team table with a managers-only tree; small teams no longer hidden, so AP-21 became a manual case |
+| 21 Dec 2026 | (uncommitted) | HR people update their own profile directly (no approval step; still recorded and audit-logged) |
+| 21 Dec 2026 | (uncommitted) | HR documents: section search and an AI answer from the documents only, with checked citations (RAG); Kaval Demo management sign-in; larger demo organisation with a separate chart for Kaval's team; web chart rings adapt to any depth |
 | 21 Dec 2026 | `2f193b1` | Phone layout; removing a draft goal also removes its Learning guide material (it used to fail on Postgres); screenshot script and 31 screenshots; this handbook, `CLAUDE.md`, blueprint and mockups v2.4; corrected eval figures in README, AI inventory and CASES.md |
 
 ## 16. Pending items and known gaps
@@ -529,14 +580,14 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 
 | Criterion (weight) | Estimate | What is missing for a 5 ("Excellent") |
 |---|---|---|
-| Productivity impact (20) | 3 → 12 | A named user who says they would use it, and time saved **measured on real runs**. `docs/PRODUCTIVITY.md` is still blank |
+| Productivity impact (20) | 5 → 20 | `docs/PRODUCTIVITY.md` (22 December 2026): named users Adheesh Patariya and Pankaj Bharti with their statements; time saved **measured** on timed runs (about 18–22 hours a year per employee, plus 3 hours per direct report for managers). Show the before/after numbers in the demo's Problem segment |
 | Context and prompting (10) | 4 → 8 | Show it stays sharp on long inputs (for example a goal with many linked issues) |
 | Skills and MCP (15) | 4 → 12 | Both exist (Skill, MCP server, least-privilege Postgres MCP); show them working in the demo |
-| Agent design (10) | 3 → 6 | **No plan → call tool → observe loop in the app**: the self-appraisal is one structured model call. Needed: an agent that calls tools, handles tool errors and saves only drafts |
+| Agent design (10) | 5 → 10 | Self-appraisal agent (22 December 2026): plan → call read-only tools → observe, tool errors handled and recovered from, a step limit, a fallback, and it saves a draft only; the steps are shown on screen. Show it in the demo |
 | Grounding and RAG (10) | 4 → 8 | "Says it doesn't know when retrieval misses": Ask the guide labels general knowledge but never says plainly "this is not in the library" |
 | Evals and tracing (15) | 4 → 12 | An LLM-judge run (`evals/judge.py` exists, unused), a live run on the real model, golden cases for the 21 December Learning guide tools |
 | Security and guardrails (15) | 5 → 15 | Met: planted injection blocked, output filter, five entry points covered |
-| Deployment and handover (5) | 3 → 3 | Docker one-command start **never tested** (Docker is not installed on the build laptop); **owner name blank** in the AI inventory card |
+| Deployment and handover (5) | 3 → 3 | Docker one-command start tested by a teammate (21 December 2026); owner named in the AI inventory card (HR Department) |
 | Bonus (+5) | 0 | Claude API and a local model switchable by configuration. Not claimed (team decision, 19 December 2026) |
 | **Total** | **≈ 76 / 100** | |
 
@@ -547,9 +598,9 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 | # | Item | Criterion | Suggested role |
 |---|---|---|---|
 | 1 | Switch to the real Claude model with the hackathon key; smoke-test every AI flow live (the stand-in's answers are simple, so check the real output) | Gate; all AI criteria | Context and Evals |
-| 2 | Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`) | Productivity (20); demo "Problem" segment | Product and Safety |
-| 3 | Name the owner in `docs/AI_INVENTORY.md` | Deployment; demo "Next" segment | Product and Safety |
-| 4 | Test `docker compose up --build` on a laptop with Docker | Deployment | Builder |
+| 2 | ~~Named user and statement; before/after times for linking evidence, writing the self-appraisal and the manager review (`docs/PRODUCTIVITY.md`)~~ **Done with measured runs** (22 December 2026) | Productivity (20); demo "Problem" segment | Product and Safety |
+| 3 | ~~Name the owner in `docs/AI_INVENTORY.md`~~ **Done**: HR Department (22 December 2026) | Deployment; demo "Next" segment | Product and Safety |
+| 4 | ~~Test `docker compose up --build` on a laptop with Docker~~ **Done** (tested by a teammate, 21 December 2026) | Deployment | Builder |
 | 5 | Live eval with the real model and the LLM judge; golden cases for study notes, flashcards, practice feedback, next steps and search keywords | Evals (15) | Context and Evals |
 | 6 | Rehearse the demo against blueprint section 16; restore CONN-115 (linked and reopened) before the run | Demo | Everyone |
 | 7 | Confirm with the organizers: the private personal GitHub repo, evals based on answers recorded in Claude Code, the code-freeze time | Gates | Product and Safety |
@@ -558,7 +609,7 @@ Status on 21 December 2026, measured against the event brief's scoring matrix (b
 
 | Item | Criterion | Suggested role |
 |---|---|---|
-| Agent loop for the self-appraisal: plan, call the BeOnTrack tools (goals, evidence, Jira candidates), observe, handle tool errors, save a draft only | Agent design (10) | Builder |
+| ~~Agent loop for the self-appraisal~~ **Done** (22 December 2026): `appraisal_agent.py` | Agent design (10) | Builder |
 | Ask the guide: answer "this is not in the learning library" when retrieval misses, instead of only labelling general knowledge | Grounding (10) | Context and Evals |
 | Long-input check: a goal with many linked issues stays within limits and keeps citations right | Context (10) | Context and Evals |
 | Show the MCP server and Skill working in the demo ("Under the hood") | Skills and MCP (15) | Builder |

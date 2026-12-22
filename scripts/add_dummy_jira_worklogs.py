@@ -28,7 +28,7 @@ def main():
         updated = datetime.fromisoformat((f.get("updated") or "2026-12-10T10:00:00").replace("Z", "").split("+")[0])
         pool = HOURS.get(f["issuetype"]["name"], HOURS["Task"])
         logs = []
-        for acc in accounts:
+        for acc in ([] if rng.random() < 0.4 else accounts):  # about 4 in 10 issues have no work log at all: their effort comes from the comments
             for n in range(rng.randint(1, 3)):
                 logs.append({"author": {"accountId": acc, "displayName": NAMES.get(acc, acc)},
                              "timeSpentSeconds": rng.choice(pool) * 3600 // (1 if n == 0 else 2),

@@ -64,7 +64,7 @@ def test_app_trace_log_keeps_metadata_only(tmp_path, monkeypatch):
     from app.ai import coach
     from app.ai.provider import FakeProvider
     ctx = {"today": "2026-12-21", "cycle": "Q4-2026", "window_close": "2027-01-08", "days_left": 18, "appraisal_status": "not_started",
-           "open_questions": 0, "goals": [{"goal_id": 1, "number": 1, "title": "Secret project title", "category": "Company Goals",
+           "open_questions": 0, "goals": [{"goal_id": 1, "number": 1, "title": "Secret project title", "category": "Organization Goals",
                                            "success_criteria": "", "weight": 25, "status": "at_risk", "evidence_items": 1, "days_since_evidence": 20}]}
     assert coach.generate(FakeProvider(), ctx)
     rec = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])

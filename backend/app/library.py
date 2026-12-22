@@ -65,14 +65,45 @@ def load() -> tuple[list[Chunk], dict]:
     return chunks, docs
 
 
+class Bm25:
+    """BM25 over already-tokenised passages. Shared by the learning library and the HR documents (app.hr_library)."""
+
+    def __init__(self, toks: list[list[str]]):
+        self.n = len(toks)
+        self.tfs = [Counter(t) for t in toks]
+        self.lens = [len(t) for t in toks]
+        self.df = Counter(t for ts in toks for t in set(ts))
+        self.avg = sum(self.lens) / max(1, self.n)
+
+    def rank(self, query: str, k: int, k1: float = 1.5, b: float = 0.75) -> list[tuple[int, float]]:
+        """(passage index, score) for passages above MIN_SCORE that match enough query words, best first."""
+        return self.rank_tokens(tokens(query), k, k1, b)
+
+    def rank_tokens(self, query_tokens: list[str], k: int, k1: float = 1.5, b: float = 0.75,
+                    require_most: bool = True) -> list[tuple[int, float]]:
+        """Same as rank, for a query that is already tokenised (tokens() must not run twice: it folds plurals).
+        require_most=False drops the "most query words must match" rule, for a list of alternative keywords
+        (any one of them may match), as when a search is widened with words that mean the same."""
+        q = set(query_tokens)
+        scored = []
+        for i, (tf, ln) in enumerate(zip(self.tfs, self.lens)):
+            s, hit = 0.0, 0
+            for t in q:
+                if t in tf:
+                    hit += 1
+                    idf = math.log(1 + (self.n - self.df[t] + 0.5) / (self.df[t] + 0.5))
+                    s += idf * tf[t] * (k1 + 1) / (tf[t] + k1 * (1 - b + b * ln / self.avg))
+            if s >= MIN_SCORE and (not require_most or _enough(hit, len(q))):
+                scored.append((i, round(s, 3)))
+        scored.sort(key=lambda x: -x[1])
+        return scored[:k]
+
+
 @lru_cache(maxsize=1)
 def _index():
     chunks, _ = load()
     # A passage is its text plus its section and document titles and topics, so a title match counts.
-    toks = [tokens(f"{c.doc_title} {c.section} {' '.join(c.topics)} {c.text}") for c in chunks]
-    df = Counter(t for ts in toks for t in set(ts))
-    avg = sum(len(t) for t in toks) / max(1, len(toks))
-    return chunks, [Counter(t) for t in toks], [len(t) for t in toks], df, avg
+    return chunks, Bm25([tokens(f"{c.doc_title} {c.section} {' '.join(c.topics)} {c.text}") for c in chunks])
 
 
 def _enough(hit: int, n: int) -> bool:
@@ -85,21 +116,8 @@ def _enough(hit: int, n: int) -> bool:
 
 
 def search(query: str, k: int = 5, k1: float = 1.5, b: float = 0.75) -> list[tuple[Chunk, float]]:
-    chunks, tfs, lens, df, avg = _index()
-    n = len(chunks)
-    q = set(tokens(query))
-    scored = []
-    for c, tf, ln in zip(chunks, tfs, lens):
-        s, hit = 0.0, 0
-        for t in q:
-            if t in tf:
-                hit += 1
-                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
-                s += idf * tf[t] * (k1 + 1) / (tf[t] + k1 * (1 - b + b * ln / avg))
-        if s >= MIN_SCORE and _enough(hit, len(q)):
-            scored.append((c, round(s, 3)))
-    scored.sort(key=lambda x: -x[1])
-    return scored[:k]
+    chunks, index = _index()
+    return [(chunks[i], s) for i, s in index.rank(query, k, k1, b)]
 
 
 def get(chunk_id: str) -> Chunk | None:

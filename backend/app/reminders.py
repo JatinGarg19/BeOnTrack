@@ -108,7 +108,7 @@ def facts(db: Session, caller: Caller, recipient: User, topic: str) -> list[str]
         return [deadline]  # HR sees only the profile of the Leadership team
     out = []
     if topic in ("review_goals", "update_progress", "link_jira"):
-        goals = db.scalars(select(Goal).where(Goal.owner_id == recipient.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(tuple(NOT_AGREED)))).all()
+        goals = db.scalars(select(Goal).where(Goal.owner_id == recipient.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(tuple(NOT_AGREED)))).all()
         if topic == "review_goals":
             risk = sum(g.status == "at_risk" for g in goals)
             out.append(_n(len(goals), "agreed goal", "agreed goals") + (f", {risk} at risk" if risk else ""))
@@ -118,7 +118,7 @@ def facts(db: Session, caller: Caller, recipient: User, topic: str) -> list[str]
             out.append(_n(len(stale), "measured goal", "measured goals") + " without an update in the last 14 days" if stale else "measured goals are up to date")
         if topic == "link_jira":
             last = db.scalar(select(func.max(GoalJiraLink.created_at)).join(Goal, GoalJiraLink.goal_id == Goal.id)
-                             .where(Goal.owner_id == recipient.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))))
+                             .where(Goal.owner_id == recipient.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed"))
             out.append("last Jira issue linked " + _n((today - last.date()).days, "day ago", "days ago") if last else "no Jira issues linked yet")
     if topic in ("start_appraisal", "submit_appraisal"):
         ap = db.scalar(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id, SelfAppraisal.employee_id == recipient.id))

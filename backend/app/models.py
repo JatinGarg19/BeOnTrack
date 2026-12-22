@@ -32,6 +32,7 @@ class User(Base):
     start_date: Mapped[date | None] = mapped_column(Date)
     phone: Mapped[str | None] = mapped_column(String(30))       # work phone
     photo: Mapped[str | None] = mapped_column(Text)              # small data-URL image, set only through an approved request
+    goal_role: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the role the goal sheet is recommended for; only HR sets it (else it comes from the department)
     is_hr: Mapped[bool] = mapped_column(Boolean, default=False)
     is_executive: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -86,6 +87,13 @@ class Goal(Base):
     delete_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     delete_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     delete_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the other side declined, shown to the asker
+    # The employee's change to an AGREED goal waits here until the manager approves it (a goal nobody has agreed yet is edited directly).
+    change_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    change_criteria: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    change_weight: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    change_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    change_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    change_response: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why the manager declined, shown to the employee
     # Measurable target agreed with the manager. Progress % = (current - start) / (target - start), so "lower is better"
     # targets (start 120 min, target 60 min) work too. All empty = no measurable target; the goal shows evidence only.
     metric_label: Mapped[str | None] = mapped_column(String(80))      # what is measured, e.g. "Recurring incidents per month"
@@ -134,6 +142,7 @@ class GoalJiraLink(Base):
     goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
     snapshot_id: Mapped[int] = mapped_column(ForeignKey("jira_issue_snapshots.id"))
     linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    contribution_roles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # what the person did: development, qa_validation, implementation, db_changes, design_impl, pr_review, pr_merge, others (several allowed)
     contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
     contribution_note: Mapped[str] = mapped_column(Text, default="")
     auto_linked: Mapped[bool] = mapped_column(Boolean, default=False)  # created by the app from the skill file, not picked by the employee
@@ -144,7 +153,7 @@ class GoalJiraLink(Base):
     linked_as_done: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # The manager's decision on this link: pending | approved | changes_requested. On approval they may re-rate the weightage;
     # employee_weightage keeps what the employee proposed.
-    approval_status: Mapped[str] = mapped_column(String(20), default="pending")
+    approval_status: Mapped[str] = mapped_column(String(20), default="not_sent")  # not_sent | pending | approved | changes_requested
     employee_weightage: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used (see weightage above)
     manager_comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -290,3 +299,54 @@ class LearningPractice(Base):
     attempt: Mapped[str | None] = mapped_column(Text)
     feedback: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class GoalPlan(Base):
+    """A person's goal sheet: goal types with goals under them, each with a weightage. Separate from the older `goals` table and the screens
+    that use it. Made by importing a sheet, by accepting an AI recommendation for their role, or by hand; one plan per person is active."""
+    __tablename__ = "goal_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(120), default="Goal sheet")
+    source: Mapped[str] = mapped_column(String(200), default="manual")  # "sheet: <file name>" | "AI recommendation: <role>" | "manual"
+    role: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the role the recommendation was made for
+    designation: Mapped[str | None] = mapped_column(String(120), nullable=True)  # read from an imported sheet, used to guess the role
+    department: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    reviewed_sig: Mapped[str | None] = mapped_column(String(40), nullable=True)   # fingerprint of the sheet the AI last reviewed and found fine (or that came from its advice)
+    proposed_sig: Mapped[str | None] = mapped_column(String(40), nullable=True)   # fingerprint of the sheet the AI last proposed
+
+
+class GoalPlanType(Base):
+    __tablename__ = "goal_plan_types"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("goal_plans.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# (GoalPlan.reviewed_sig / proposed_sig: fingerprints of the sheet the AI last reviewed, so an unchanged sheet is not reviewed again)
+class GoalPlanItem(Base):
+    __tablename__ = "goal_plan_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("goal_plans.id"))
+    type_id: Mapped[int] = mapped_column(ForeignKey("goal_plan_types.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    weightage: Mapped[float] = mapped_column(Float, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    goal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the goal this item feeds (Jira evidence, self-appraisal), see goal_plan.sync_goals
+
+
+class GoalTemplate(Base):
+    """HR's template for Goals and goal types (from an Excel file): goal type names and goal names only. HR applies it to people; the newest active one is used."""
+    __tablename__ = "goal_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    filename: Mapped[str] = mapped_column(String(160))
+    title: Mapped[str] = mapped_column(String(160), default="")
+    types: Mapped[list] = mapped_column(JSON, default=list)  # [{name, goals:[name]}]
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)

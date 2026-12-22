@@ -5,8 +5,10 @@
 //
 // Drives the Chrome (or Edge) installed on this computer through its built-in DevTools protocol: no packages to install.
 // Chrome runs headless with a throwaway profile, so your own browser data is never touched.
-// Creates a temporary learning goal for the Learning guide shots and removes it (and its plans, cards, quizzes and
-// practice) at the end through the app's own API. Everything is synthetic demo data.
+// It drafts a self-appraisal and AI answers, so run it against a throwaway database, not the demo one: seed one with
+//   DATABASE_URL=sqlite:///E:/BeOnTrack/backend/shots.db python -m app.seed --reset
+// and start the "backend-shots" server in .claude/launch.json instead of "backend". The Learning guide is hidden in the app,
+// so its screenshots (06-12, 30) are not retaken. Everything is synthetic demo data.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,6 +114,16 @@ async function shot(name, caption, { full = true, maxHeight = 2600 } = {}) {
   console.log(`  ${name}.png  ${w}x${h}`);
 }
 
+// One failed screen logs a warning and the run carries on, so a UI change never costs every other screenshot.
+async function safe(label, fn) {
+  try { await fn(); } catch (e) { console.warn(`  warning: ${label} skipped: ${e.message}`); }
+}
+async function typeInto(selector, value) {
+  await js(`const t = document.querySelector(${JSON.stringify(selector)}); const proto = t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(t, ${JSON.stringify(value)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+  await sleep(300);
+}
+
 async function run() {
   await connect();
   await send("Page.enable");
@@ -122,112 +134,128 @@ async function run() {
   await open("/");
   await js("await fetch('/api/auth/logout', { method: 'POST', headers: { 'x-csrf-token': __csrf() } }); return true;");
   await open("/");
-  await shot("01_sign_in", "Sign in: four demo roles, no password in demo mode", { full: false });
+  await shot("01_sign_in", "Sign in: the demo people, no password in demo mode", { full: false });
 
   // ---- Employee ----
   await signIn("employee.demo");
-  await waitFor("Goal progress"); await waitReopened();
-  await shot("02_employee_home", "Employee Home: reopened-Jira notice, goal progress by type, Jira, review and appraisal tiles, Stay on track, this week's work and timeline");
-  await nav("My goals"); await waitFor("Customer Success");
-  await shot("03_my_goals", "My goals: goals grouped by type with points, progress against target and evidence");
-  await nav("Jira evidence"); await sleep(2500);
-  await shot("04_jira_evidence", "Jira evidence: issues the employee worked on, suggested goal, contribution role, link pane");
-  // Self-appraisal: draft the missing Jira descriptions for the picture, then clear only the ones this script created.
-  const undescribed = await js("return (await __api('GET', '/appraisals/work-items')).items.filter(i => !i.description && !i.flagged).map(i => i.link_id);");
-  try {
-    await nav("Self-appraisal"); await waitFor("Describe your work");
-    if (undescribed.length) { await click("with AI", "button.ai"); await waitFor(" Jira issues described"); }
-    await shot("05_self_appraisal", "Self-appraisal: 1 · describe each linked Jira issue in 1-2 lines (AI draft, your edits), 2 · draft the cited appraisal");
-  } finally {
-    await js(`for (const id of ${JSON.stringify(undescribed)}) await __api('PUT', '/appraisals/work-items/' + id, { description: '' }); return true;`).catch(() => undefined);
-  }
-
-  // Learning guide: a temporary learning goal, removed at the end
-  const goal = await js(`return (await __api('POST', '/goals', { title: 'Learn to write automation scripts in Python', category: 'Own Goals', weight: 0 })).id;`);
-  try {
-    await nav("Learning guide"); await waitFor("Your goals");
-    await click("Learn to write automation scripts in Python", "button.lg-goal");
-    await click("Make a learning plan"); await waitFor("Week 1");
-    await click("Sources:", "button");
-    await shot("06_learning_plan", "Learning guide, Plan: weekly steps citing library sections; Sources panel shows what the search found and what was cited");
-    await click("Study notes", "[role=tab]"); await click("Make study notes"); await waitFor("Worked example");
-    await click("Sources:", "button");
-    await shot("07_learning_study_notes", "Learning guide, Study notes: key points, worked example, common mistakes, self-check questions, each cited");
-    await click("Flashcards", "[role=tab]"); await click("Make flashcards"); await waitFor("Click to show the answer");
-    await js("document.querySelector('.lg-card').click(); return true;"); await sleep(500);
-    await shot("08_learning_flashcards", "Learning guide, Flashcards: flip a card, then mark 'knew it' or 'review again'");
-    await click("Review again"); await sleep(400);
-    await click("Quiz", "[role=tab]"); await click("Quiz me"); await waitFor("Check my answers");
-    await js("document.querySelectorAll('.lg-q').forEach((f, i) => { const r = f.querySelectorAll('input'); r[(i + 1) % r.length].click(); }); return true;");
-    await click("Check my answers"); await waitFor("correct");
-    await shot("09_learning_quiz", "Learning guide, Quiz: questions from the library, marked by the app (not the AI), each answer with its source");
-    await click("Practice", "[role=tab]"); await click("Give me a practice task"); await waitFor("Your attempt");
-    await js(`const t = document.querySelector('.lg-attempt'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      set.call(t, 'I wrote rename.py with argparse (--input, --dry-run), logging at INFO and a main() guard. It skips files already renamed, so it is safe to run twice.');
-      t.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
-    await click("Get feedback"); await waitFor("Learning feedback only");
-    await shot("10_learning_practice", "Learning guide, Practice: hands-on task and AI learning feedback per criterion (no score); attempts with secrets are refused");
-    await click("Weak areas", "[role=tab]"); await waitFor("Next steps");
-    await shot("11_learning_weak_areas", "Learning guide, Weak areas: sections missed in quizzes or marked 'review again', with AI next steps");
-    await js(`const t = document.querySelector('.lg-ask textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      set.call(t, 'What should I do about exceptions?'); t.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
-    await click("Ask", ".lg-ask button"); await sleep(1500);
-    await js("const b = [...document.querySelectorAll('.lg-ask button')].find(e => e.textContent.includes('Sources:')); b && b.click(); return true;");
-    await shot("12_learning_ask_sources", "Learning guide, Ask the guide: answer from the library; smarter search added AI keywords; Sources panel with match scores");
-  } finally {
-    await js(`await __api('DELETE', '/goals/${goal}'); return true;`).catch(() => undefined);
-  }
-  await nav("Reminders"); await waitFor("New reminder");
-  await shot("13_employee_reminders", "Reminders: inbox with AI 'What to do first', sent list, new reminder form with AI draft, who to remind");
-  await top(); await nav("Home"); await sleep(1200);
-  await js("document.querySelector('[aria-label=\"Edit my profile\"]').click(); return true;"); await sleep(900);
-  await shot("14_profile_request", "Profile: changes to name, title, location, phone or photo go to HR for approval", { full: false });
+  await safe("employee home", async () => {
+    await waitFor("Goal progress"); await waitReopened();
+    await shot("02_employee_home", "Employee Home: reopened-Jira notice, goal progress by type, Jira, review and appraisal tiles, Stay on track, this week's work and timeline");
+  });
+  await safe("my goals", async () => {
+    await nav("My goals"); await waitFor("Customer Success");
+    await shot("03_my_goals", "My goals: goals grouped by type with weightage, progress against target and evidence");
+  });
+  await safe("jira evidence", async () => {
+    await nav("Jira evidence"); await sleep(2500);
+    await shot("04_jira_evidence", "Jira evidence: issues the employee worked on, linked automatically to a goal (editable), contribution role and approval");
+  });
+  await safe("self-appraisal (agent)", async () => {
+    await nav("Self-appraisal"); await waitFor("Your self-appraisal");
+    // The first visit drafts automatically (the button is busy meanwhile); otherwise press Draft / Redraft with AI.
+    await sleep(4000);
+    const shown = await js("return document.body.innerText.includes('How the AI drafted this');");
+    if (!shown) { await waitFor("with AI", 60000); await click("with AI", "button.ai"); }
+    await waitFor("How the AI drafted this", 60000);
+    await click("How the AI drafted this", "button");
+    await shot("05_self_appraisal", "Self-appraisal: drafted by the agent (plan, read-only tool calls, draft only), each Jira issue described in 1-2 lines, every claim cited");
+  });
+  await safe("reminders", async () => {
+    await nav("Reminders"); await waitFor("New reminder");
+    await shot("13_employee_reminders", "Reminders: inbox with AI 'What to do first', sent list, new reminder form with AI draft, who to remind");
+  });
+  await safe("profile", async () => {
+    await top(); await nav("Home"); await sleep(1200);
+    await js("document.querySelector('[aria-label=\"Edit my profile\"]').click(); return true;"); await sleep(900);
+    await shot("14_profile_request", "Profile: changes to name, title, location, phone or photo go to HR for approval (HR people's own changes apply directly)", { full: false });
+  });
 
   // ---- Manager ----
   await signIn("manager.demo");
-  await waitFor("Team reviews"); await sleep(1500);
-  await shot("15_manager_team_reviews", "Manager, Team reviews: reports' appraisals, AI review brief, feedback, clarification and submit");
-  await click("Goals", "main button"); await sleep(1500);
-  await shot("16_manager_report_goals", "Manager, report goals: progress against target, agree draft goals, set or change targets");
-  await nav("Home"); await waitFor("Goal progress"); await waitReopened();
-  await shot("17_manager_home", "Manager Home: own goals, plus the reopened-Jira notice for a report's issue");
-  await nav("Reminders"); await waitFor("New reminder");
-  await click("Suggest"); await sleep(1500);
-  await js(`const sel = document.querySelectorAll('.rm-form select'); const pick = (s, text) => { const o = [...s.options].find(o => o.textContent.includes(text));
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); };
-      pick(sel[0], 'Employee Demo'); await new Promise(r => setTimeout(r, 300)); pick(document.querySelectorAll('.rm-form select')[1], 'Start your self-appraisal'); return true;`);
-  await click("Draft with AI"); await waitFor("Based on");
-  await shot("18_manager_reminders", "Manager, Reminders: AI draft from pending facts (edited before sending) and AI 'Who to remind'");
+  await safe("team reviews", async () => {
+    await waitFor("Team reviews"); await sleep(1500);
+    await shot("15_manager_team_reviews", "Manager, Team reviews: reports' appraisals, AI review brief, feedback, clarification and submit");
+    await click("Goals", "main button"); await sleep(1500);
+    await shot("16_manager_report_goals", "Manager, report goals: progress against target, agree draft goals, modify weightage");
+  });
+  await safe("jira approvals", async () => {
+    await nav("Jira approvals"); await sleep(2000);
+    await shot("15b_manager_jira_approvals", "Manager, Jira approvals: approve each Jira issue a report linked to a goal, or ask for changes");
+  });
+  await safe("manager home", async () => {
+    await nav("Home"); await waitFor("Goal progress"); await waitReopened();
+    await shot("17_manager_home", "Manager Home: own goals, plus the reopened-Jira notice for a report's issue");
+  });
+  await safe("manager reminders", async () => {
+    await nav("Reminders"); await waitFor("New reminder");
+    await click("Suggest"); await sleep(1500);
+    await js(`const sel = document.querySelectorAll('.rm-form select'); const pick = (s, text) => { const o = [...s.options].find(o => o.textContent.includes(text));
+        const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); };
+        pick(sel[0], 'Employee Demo'); await new Promise(r => setTimeout(r, 300)); pick(document.querySelectorAll('.rm-form select')[1], 'Start your self-appraisal'); return true;`);
+    await click("Draft with AI"); await waitFor("Based on");
+    await shot("18_manager_reminders", "Manager, Reminders: AI draft from pending facts (edited before sending) and AI 'Who to remind'");
+  });
 
   // ---- HR ----
   await signIn("hr.demo");
-  await waitFor("appraisal cycle");
-  await shot("19_hr_cycle_dashboard", "HR, Cycle dashboard: workflow counts by team; teams under 5 people hidden");
-  await nav("Organisation"); await waitFor("people in");
-  await shot("20_hr_organisation_web", "HR, Organisation (web view): reporting lines, cycle stage, add, move and remove people", { full: false });
-  await click("Chart", "button"); await sleep(1200);
-  await shot("21_hr_organisation_chart", "HR, Organisation (chart view): departments, heads and teams");
-  const csv = JSON.stringify(readFileSync(SAMPLE_CSV, "utf8").replace(/^\uFEFF/, ""));
-  await click("Import CSV"); await sleep(600);
-  await js(`const input = document.querySelector('.os-file input'); const dt = new DataTransfer();
-      dt.items.add(new File([${csv}], 'organisation_import_sample.csv', { type: 'text/csv' })); input.files = dt.files;
-      input.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
-  await waitFor("rows");
-  await shot("22_hr_org_import_preview", "HR, Organisation import: preview of every change (manager moves, updates, new, returning, leavers) before applying", { full: false });
-  await click("Close"); await sleep(400);
-  await nav("Profile requests"); await sleep(1200);
-  await shot("23_hr_profile_requests", "HR, Profile requests: approve, change or reject employees' profile changes");
-  await nav("HR documents"); await sleep(1200);
-  await shot("24_hr_documents", "HR, HR documents: cycle guide, goal-setting guidance, review checklist and more");
-  await nav("History"); await sleep(1500);
-  await shot("25_hr_history", "HR, History: the audit trail of actions");
+  await safe("hr cycle dashboard", async () => {
+    await nav("Cycle dashboard"); await waitFor("appraisal cycle");
+    await shot("19_hr_cycle_dashboard", "HR, Cycle dashboard: self-appraisals submitted and manager reviews done for every team; click a team for its progress tree");
+    await js("[...document.querySelectorAll('tr.teamrow')].find(r => r.textContent.startsWith('Development')).click(); return true;");
+    await waitFor("Workflow status only");
+    await shot("19b_hr_team_progress", "HR, team progress tree: each person's goals, self-appraisal and review, and what is waiting on each manager");
+  });
+  await safe("hr organisation", async () => {
+    await nav("Organisation"); await waitFor("people in");
+    await shot("20_hr_organisation_web", "HR, Organisation (web view): reporting lines, cycle stage, search, add, move and remove people", { full: false });
+    await click("Chart", "button"); await sleep(1500);
+    await shot("21_hr_organisation_chart", "HR, Organisation (chart view): a top-down reporting tree with connector lines, one per person at the top");
+    const csv = JSON.stringify(readFileSync(SAMPLE_CSV, "utf8").replace(/^\uFEFF/, ""));
+    await top(); await click("Import CSV"); await sleep(600);
+    await js(`const input = document.querySelector('.os-file input'); const dt = new DataTransfer();
+        dt.items.add(new File([${csv}], 'organisation_import_sample.csv', { type: 'text/csv' })); input.files = dt.files;
+        input.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
+    await waitFor("rows");
+    await shot("22_hr_org_import_preview", "HR, Organisation import: preview of every change (manager moves, updates, new, returning, leavers) before applying", { full: false });
+    await click("Close"); await sleep(400);
+  });
+  await safe("hr profile requests", async () => {
+    await nav("Profile requests"); await sleep(1200);
+    await shot("23_hr_profile_requests", "HR, Profile requests: approve, change or reject employees' profile changes");
+  });
+  await safe("hr documents", async () => {
+    await nav("HR documents"); await sleep(1200);
+    await shot("24_hr_documents", "HR, HR documents: cycle guide, goal-setting guidance, review checklist and more");
+    await typeInto(".hd-bar input", "How much should each goal count?");
+    await js("document.querySelector('.hd-bar').requestSubmit(); return true;"); await waitFor("Sources");
+    await top();
+    await shot("24b_hr_documents_search", "HR, HR documents search: an AI answer from the documents only, every part cited, the search guide's extra words, and the sources");
+  });
+  await safe("hr history", async () => {
+    await nav("History"); await sleep(1500);
+    await shot("25_hr_history", "HR, History: the audit trail of actions");
+  });
 
   // ---- Executive ----
   await signIn("executive.demo");
-  await waitFor("Company"); await sleep(1500);
-  await shot("26_exec_company_view", "Executive, Company view: company-level aggregates only; no individual is ranked");
-  await nav("Home"); await sleep(1500);
-  await shot("27_exec_home", "Executive Home: goals and the self-appraisal are optional for the Leadership team");
+  await safe("company view", async () => {
+    await waitFor("Company"); await sleep(1500);
+    await shot("26_exec_company_view", "Executive, Company view: company-level counts, cycle progress and teams; no employee is named or ranked");
+    await js("document.querySelectorAll('.frow.flink')[1].click(); return true;"); await waitFor("Managers behind on");
+    await shot("26b_exec_step_managers", "Executive, managers behind on a cycle step: managers only, with their reports' status");
+    await js("[...document.querySelectorAll('tr.teamrow')].find(r => r.textContent.startsWith('Development')).click(); return true;"); await waitFor("· managers");
+    await js("document.getElementById('step-managers')?.querySelector('button.linkbtn')?.click(); return true;"); await sleep(600);
+    await shot("26c_exec_team_managers", "Executive, a team's managers as a tree, each with counts over their direct reports");
+  });
+  await safe("exec organisation", async () => {
+    await top(); await nav("Organisation"); await waitFor("view only");
+    await click("Chart", "button"); await sleep(1500);
+    await shot("26d_exec_organisation", "Executive, Organisation (view only): structure only, no appraisal status, only HR can change it");
+  });
+  await safe("exec home", async () => {
+    await top(); await nav("Home"); await sleep(1500);
+    await shot("27_exec_home", "Executive Home: goals and the self-appraisal are optional for the Leadership team");
+  });
 
   // ---- Phone (390 px wide): the sidebar becomes a top bar with a sideways-scrolling menu ----
   await viewport(390, 844, true);
@@ -236,13 +264,15 @@ async function run() {
   await open("/");
   await shot("28_mobile_sign_in", "Sign in on a phone", { full: false });
   await signIn("employee.demo");
-  await waitFor("Goal progress");
-  await shot("29_mobile_home", "Employee Home on a phone: top bar, menu scrolls sideways, cards stack", { maxHeight: 3200 });
-  await nav("Learning guide"); await waitFor("Your goals");
-  await shot("30_mobile_learning", "Learning guide on a phone", { full: false });
+  await safe("mobile home", async () => {
+    await waitFor("Goal progress");
+    await shot("29_mobile_home", "Employee Home on a phone: top bar, menu scrolls sideways, cards stack", { maxHeight: 3200 });
+  });
   await signIn("hr.demo");
-  await waitFor("appraisal cycle");
-  await shot("31_mobile_hr_cycle", "HR Cycle dashboard on a phone", { full: false });
+  await safe("mobile hr", async () => {
+    await nav("Cycle dashboard"); await waitFor("appraisal cycle");
+    await shot("31_mobile_hr_cycle", "HR Cycle dashboard on a phone", { full: false });
+  });
   await viewport(1440, 900);
 
   writeFileSync(join(OUT, "index.json"), JSON.stringify(shots, null, 1));

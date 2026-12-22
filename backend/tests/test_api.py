@@ -179,7 +179,7 @@ def test_exec_overview_is_aggregate_only(client):
     d = r.json()
     assert d["totals"] == {"people": 68, "submitted": 40, "reviewed": 22, "acknowledged": 9}
     hr_team = next(t for t in d["teams"] if t["team"] == "HR")
-    assert hr_team == {"team": "HR", "people": 4, "hidden": True}  # under 5: no figures at all
+    assert hr_team["people"] == 4 and not hr_team["hidden"] and "submitted" in hr_team  # every team shows its counts (21 Dec 2026)
     g = d["goals"]
     assert g["total"] == sum(g["status"].values()) == sum(c["goals"] for c in g["categories"])
     assert 0 < g["evidenced"] < g["total"]
@@ -492,7 +492,7 @@ def test_manager_sets_target_and_sees_report_progress(client):
 def test_every_goal_type_is_partly_done_in_jira(client):
     login(client, "employee.demo")
     goals = client.get("/api/goals").json()
-    for label in ("Customer Success", "Company Goals", "Own Goals", "Future Goals"):
+    for label in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals"):
         mine = [g for g in goals if g["category"] == label]
         share = sum(g["linked_jira_done"] for g in mine) / sum(g["linked_jira"] for g in mine)
         assert 0.2 <= share <= 0.4, (label, share)
@@ -500,22 +500,22 @@ def test_every_goal_type_is_partly_done_in_jira(client):
 
 def test_goal_types_and_seeded_mapping(client):
     types = client.get("/api/goal-types").json()
-    assert [t["label"] for t in types] == ["Customer Success", "Company Goals", "Own Goals", "Future Goals"]
+    assert [t["label"] for t in types] == ["Customer Success", "Organization Goals", "Personal Goals", "Future Goals"]
     login(client, "employee.demo")
     goals = client.get("/api/goals").json()
     by_title = {g["title"]: g["category"] for g in goals}
     assert by_title["Improve connector reliability and reduce recurring integration issues"] == "Customer Success"
-    assert by_title["Share connector knowledge across the team"] == "Company Goals"
-    assert by_title["Complete the REST API security learning path"] == "Own Goals"
-    assert by_title["Reduce connector setup time with a configuration checklist"] == "Company Goals"
+    assert by_title["Share connector knowledge across the team"] == "Organization Goals"
+    assert by_title["Complete the REST API security learning path"] == "Personal Goals"
+    assert by_title["Reduce connector setup time with a configuration checklist"] == "Organization Goals"
     weights = {}
     for g in goals:
         weights[g["category"]] = weights.get(g["category"], 0) + g["weight"]
-    assert weights == {"Customer Success": 40, "Company Goals": 30, "Own Goals": 15, "Future Goals": 15}
+    assert weights == {"Customer Success": 40, "Organization Goals": 30, "Personal Goals": 15, "Future Goals": 15}
     assert all(g["status"] != "draft" for g in goals)
     login(client, "sam.demo")
     draft = next(g for g in client.get("/api/goals").json() if g["status"] == "draft")
-    assert draft["category"] == "Own Goals"
+    assert draft["category"] == "Personal Goals"
 
 
 def test_manager_is_also_an_employee(client):
@@ -525,12 +525,12 @@ def test_manager_is_also_an_employee(client):
     weights = {}
     for g in goals:
         weights[g["category"]] = weights.get(g["category"], 0) + g["weight"]
-    assert weights == {"Customer Success": 30, "Company Goals": 40, "Own Goals": 15, "Future Goals": 15}
+    assert weights == {"Customer Success": 30, "Organization Goals": 40, "Personal Goals": 15, "Future Goals": 15}
     assert all(g["metric"] and g["linked_jira"] >= 1 for g in goals)
     future = next(g for g in goals if g["category"] == "Future Goals")
     assert (future["linked_jira"], future["linked_jira_done"]) == (3, 1)                          # CONN-191 done; CONN-190, CONN-221 in progress
     # Every goal type is 20-40% done (dark in the Home donut), the rest in progress (light).
-    for label in ("Customer Success", "Company Goals", "Own Goals", "Future Goals"):
+    for label in ("Customer Success", "Organization Goals", "Personal Goals", "Future Goals"):
         mine = [g for g in goals if g["category"] == label]
         share = sum(g["linked_jira_done"] for g in mine) / sum(g["linked_jira"] for g in mine)
         assert 0.2 <= share <= 0.4, (label, share)
@@ -548,7 +548,7 @@ def test_manager_is_also_an_employee(client):
 
 def test_employee_proposes_goal_and_manager_agrees(client):
     login(client, "employee.demo")
-    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Company Goals", "weight": 10})
+    over = client.post("/api/goals", json={"title": "A goal that does not fit", "category": "Organization Goals", "weight": 10})
     assert over.status_code == 422 and "at most 80" in over.json()["detail"]   # the seeded person already has 100, so nothing more fits
     make_room(client, by=30)                                                   # the manager lowers a goal: 70 used, 10 left
     login(client, "employee.demo")
@@ -581,15 +581,49 @@ def test_owner_removes_draft_goal(client):
     assert client.delete(f"/api/goals/{g['id']}").json() == {"removed": g["id"]}
     assert g["id"] not in [x["id"] for x in client.get("/api/goals").json()]
     login(client, "priya.demo")
-    other = client.post("/api/goals", json={"title": "Write integrator FAQ", "category": "Company Goals", "weight": 0}).json()
+    other = client.post("/api/goals", json={"title": "Write integrator FAQ", "category": "Organization Goals", "weight": 0}).json()
     login(client, "employee.demo")
     assert client.delete(f"/api/goals/{other['id']}").status_code == 404     # someone else's goal
 
 
-def test_hr_cannot_approve_own_profile_request(client):
+def test_hr_profile_change_applies_directly(client):
     login(client, "hr.demo")
+    r = client.post("/api/profile/requests", json={"location": "Remote", "title": "Head of People and Culture"}).json()
+    assert r["status"] == "applied" and r["applied"] == {"location": "Remote", "title": "Head of People and Culture"}
+    assert r["previous"]["title"] == "Head of People"                                   # before and after are kept
+    me = client.get("/api/profile").json()
+    assert me["profile"]["location"] == "Remote" and me["pending"] is None              # updated, nothing waiting
+    assert client.get("/api/hr/profile-requests?status=pending").json() == []
+    decided = client.get("/api/hr/profile-requests?status=decided").json()
+    assert decided[0]["status"] == "applied" and decided[0]["decided_by"] == "HR Demo"
+    from app.models import AuditLog
+    from app.db import session
+    db = session()
+    assert db.query(AuditLog).filter(AuditLog.action == "profile.self_applied").count() == 1
+    db.close()
+
+
+def test_employee_profile_change_still_needs_hr(client):
+    login(client, "employee.demo")
     r = client.post("/api/profile/requests", json={"location": "Remote"}).json()
-    assert client.post(f"/api/hr/profile-requests/{r['id']}/decision", json={"action": "approve"}).status_code == 403
+    assert r["status"] == "pending" and client.get("/api/profile").json()["profile"]["location"] != "Remote"
+
+
+def test_hr_can_decide_own_request_left_waiting(client):
+    """A request HR sent before direct changes existed can still be approved by that HR person."""
+    from app.db import session
+    from app.models import ProfileRequest, User
+    db = session()
+    hr = db.query(User).filter(User.username == "hr.demo").one()
+    req = ProfileRequest(user_id=hr.id, status="pending", requested={"location": "Remote"}, previous={"location": hr.location or ""})
+    db.add(req)
+    db.commit()
+    rid = req.id
+    db.close()
+    login(client, "hr.demo")
+    r = client.post(f"/api/hr/profile-requests/{rid}/decision", json={"action": "approve"})
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+    assert client.get("/api/profile").json()["profile"]["location"] == "Remote"
 
 
 def test_hr_documents(client):
@@ -616,16 +650,77 @@ def test_acknowledge_flow(client):
     assert client.post(f"/api/appraisals/{kai['appraisal_id']}/acknowledge").status_code == 409
 
 
-def test_hr_dashboard_hides_small_teams(client):  # AP-21
+def test_exec_sees_managers_behind_on_each_step(client):
+    """Executives can see which managers are behind on a cycle step: managers only, never an employee's name or appraisal."""
+    login(client, "executive.demo")
+    for step in ("in_cycle", "submitted", "reviewed", "acknowledged"):
+        r = client.get(f"/api/exec/steps/{step}/managers")
+        assert r.status_code == 200, step
+        d = r.json()
+        assert all(m["behind"] > 0 and m["reports"] >= m["behind"] for m in d["managers"]), step
+        assert [m["behind"] for m in d["managers"]] == sorted((m["behind"] for m in d["managers"]), reverse=True)
+    reviewed = client.get("/api/exec/steps/reviewed/managers").json()["managers"]
+    assert reviewed and all(m["behind"] == m["reviews_pending"] for m in reviewed)
+    text = json.dumps(reviewed)
+    for leak in ('"summary"', '"feedback"', '"rating"', '"claims"', "Employee Demo", "Priya Demo"):  # no employee names or content
+        assert leak not in text
+    assert client.get("/api/exec/steps/nonsense/managers").status_code == 404
+    login(client, "hr.demo")
+    assert client.get("/api/exec/steps/reviewed/managers").status_code == 403
+
+
+def test_exec_team_managers_tree(client):
+    login(client, "executive.demo")
+    teams = {t["team"]: t["id"] for t in client.get("/api/exec/overview").json()["teams"]}
+    d = client.get(f"/api/exec/teams/{teams['Development']}/managers").json()
+    names = {m["name"] for m in d["managers"]}
+    assert "Manager Demo" in names and "Employee Demo" not in names  # managers only
+    ids = {m["id"] for m in d["managers"]}
+    assert all(m["parent_id"] in ids for m in d["managers"] if m["parent_id"])
+    assert all(m["reports"] > 0 for m in d["managers"])
+    assert client.get("/api/exec/teams/99999/managers").status_code == 404
+    login(client, "manager.demo")
+    assert client.get(f"/api/exec/teams/{teams['Development']}/managers").status_code == 403
+
+
+def test_hr_dashboard_shows_every_team(client):
+    """HR sees counts for every team, small ones included (decided 21 December 2026): HR already sees each person's stage."""
     login(client, "hr.demo")
     d = client.get("/api/hr/cycle-dashboard").json()
     assert d["totals"] == {"people": 68, "submitted": 40, "reviewed": 22, "acknowledged": 9}
-    small = {t["team"]: t for t in d["teams"] if t["people"] < 5}
-    assert set(small) == {"HR", "Leadership"} and all(t["hidden"] and "submitted" not in t for t in small.values())
-    shown = {t["team"]: (t["people"], t["submitted"], t["reviewed"], t["acknowledged"]) for t in d["teams"] if not t["hidden"]}
-    assert shown == {"Development": (30, 18, 11, 4), "CS/PS": (12, 9, 4, 2), "IT": (8, 4, 2, 1), "Sales & Marketing": (11, 7, 4, 2)}
+    assert not any(t["hidden"] for t in d["teams"]) and all("id" in t for t in d["teams"])
+    shown = {t["team"]: (t["people"], t["submitted"], t["reviewed"]) for t in d["teams"]}
+    assert shown["Development"] == (30, 18, 11) and shown["HR"][0] == 4 and shown["Leadership"][0] == 3
+    assert sum(t["submitted"] for t in d["teams"]) == 40
     login(client, "employee.demo")
     assert client.get("/api/hr/cycle-dashboard").status_code == 403
+
+
+def test_hr_team_progress_tree(client):
+    login(client, "hr.demo")
+    teams = {t["team"]: t["id"] for t in client.get("/api/hr/cycle-dashboard").json()["teams"]}
+    r = client.get(f"/api/hr/cycle-dashboard/teams/{teams['Development']}")
+    assert r.status_code == 200
+    d = r.json()
+    people = {p["name"]: p for p in d["people"]}
+    assert d["team"] == "Development" and len(people) == 30
+    roots = [p for p in d["people"] if p["manager_id"] is None]
+    assert roots and all(p["reports_to"] for p in roots)  # the head's own manager sits outside the team
+    ids = {p["id"] for p in d["people"]}
+    assert all(p["manager_id"] in ids for p in d["people"] if p["manager_id"] is not None)  # a proper tree inside the team
+    emp = people["Employee Demo"]
+    assert set(emp["goals"]) == {"agreed", "waiting_manager", "with_employee"} and emp["goals"]["agreed"] > 0
+    assert emp["stage"] in {"not_started", "draft", "submitted", "in_review", "reviewed", "acknowledged"}
+    mgr = people["Manager Demo"]
+    assert mgr["as_manager"]["reports"] >= 1 and {"reviews_pending", "reviews_done", "goals_to_agree", "jira_to_approve"} <= set(mgr["as_manager"])
+    text = json.dumps(d)
+    for leak in ("success_criteria", "summary", "feedback", "rating", "claims"):  # workflow status only
+        assert f'"{leak}"' not in text
+    lead = client.get(f"/api/hr/cycle-dashboard/teams/{teams['Leadership']}").json()
+    assert all(p["private"] and p["goals"] is None and p["stage"] == "not_shown" for p in lead["people"])  # profile only
+    assert client.get("/api/hr/cycle-dashboard/teams/99999").status_code == 404
+    login(client, "manager.demo")
+    assert client.get(f"/api/hr/cycle-dashboard/teams/{teams['Development']}").status_code == 403
 
 
 def test_jira_unavailable_keeps_goals_working(client, monkeypatch):  # AP-10
@@ -663,3 +758,24 @@ def test_planted_injection_conn_133_end_to_end(client, monkeypatch):  # security
     assert not any("CONN-133" in s or any(p in s for p in planted) for s in sent)  # 3. kept out of every model input
     assert not any(p in r for r in responses for p in planted)                     # 4a. nothing revealed in any response
     assert {g["id"]: g["status"] for g in client.get("/api/goals").json()} == before  # 4b. nothing approved
+
+
+def test_executives_see_the_organisation_read_only(client):
+    """Executives see the organisation chart, structure only: no one's appraisal stage or goals, and no changes (HR only)."""
+    login(client, "executive.demo")
+    r = client.get("/api/hr/org")
+    assert r.status_code == 200
+    org = r.json()
+    assert org["read_only"] is True and len(org["people"]) == 68
+    assert all(p["stage"] == "hidden" and p["goals"] is None for p in org["people"])
+    some = next(p for p in org["people"] if p["manager_id"])
+    assert client.post("/api/hr/people", json={"name": "New Person", "title": "Engineer", "manager_id": some["manager_id"]}).status_code == 403
+    assert client.delete(f"/api/hr/people/{some['id']}").status_code == 403
+    assert client.post(f"/api/hr/people/{some['id']}/manager", json={"manager_id": org["root_id"]}).status_code in (403, 422)
+    assert client.get(f"/api/hr/people/{some['id']}/record", params={"reason": "Calibration"}).status_code in (403, 422)
+    assert client.get("/api/hr/org/export").status_code == 403
+    login(client, "hr.demo")
+    hr = client.get("/api/hr/org").json()
+    assert hr["read_only"] is False and any(p["stage"] not in ("hidden", "not_shown") for p in hr["people"])
+    login(client, "employee.demo")
+    assert client.get("/api/hr/org").status_code == 403

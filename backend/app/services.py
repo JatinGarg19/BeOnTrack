@@ -1,17 +1,18 @@
 """Business logic shared by the REST API and the MCP server. Every function takes the caller and enforces scope."""
 import json
+import threading
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import audit, clock, cycles
+from . import audit, clock, cycles, effort
 from .ai import coach as coach_ai
-from .ai import goal_suggest, self_appraisal
+from .ai import appraisal_agent, goal_suggest, self_appraisal
 from .ai.nudge import NudgeFailed
 from .ai.guards import RATING_DECLINE, check_input, is_rating_request
 from .ai.provider import ModelRefused, ModelUnavailable, Provider
@@ -21,11 +22,24 @@ from .jira_adapter.mapping import involvement, to_snapshot
 from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalJiraLink, GoalProgress, GoalTypeRow, JiraAutoLinkSkip, JiraIssueSnapshot, LearningCards,
                      LearningPlan, LearningPractice, LearningQuiz, ManagerReview, ReviewCycle, SelfAppraisal, User)
 from . import progress
-from .goal_types import CUSTOMER_ISSUE_TYPES, CUSTOMER_SUCCESS, GOAL_TYPES, NOT_AGREED
+from .goal_types import CONTRIBUTION_ROLES, CUSTOMER_ISSUE_TYPES, CUSTOMER_SUCCESS, GOAL_TYPES, NOT_AGREED, link_roles, roles_of
 from .progress import metric_out
 from .security import Caller, is_leadership, own_goal, visible_appraisal, visible_goal
 
-ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"}
+ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"}  # the older single roles, still accepted
+
+
+def _pick_roles(role: str | None, roles: list[str] | None) -> tuple[str, list[str]]:
+    """(the value kept in contribution_role, the work types). Several work types can be chosen; an older single role is still accepted."""
+    if roles:
+        clean = list(dict.fromkeys(r for r in roles))
+        bad = [r for r in clean if r not in CONTRIBUTION_ROLES]
+        if bad or len(clean) > len(CONTRIBUTION_ROLES):
+            raise HTTPException(422, f"contribution_roles must be from: {', '.join(CONTRIBUTION_ROLES)}")
+        return clean[0], clean
+    if role in ROLES or role in CONTRIBUTION_ROLES:
+        return role, roles_of(None, role)
+    raise HTTPException(422, "Choose at least one kind of work you did on this issue")
 
 MIN_COHORT = 5
 
@@ -33,6 +47,33 @@ MIN_COHORT = 5
 def current_cycle(db: Session, caller: Caller | None = None) -> ReviewCycle:
     """The cycle this person works on: their own HR choice, else HR's choice for everyone, else the open quarter (cycles.py)."""
     return cycles.active_cycle(db, caller.id if caller else None)
+
+
+def change_stamp(db: Session, caller: Caller) -> str:
+    """A short fingerprint of everything on the caller's screens that the other side can change: their own goals and links, their team's
+    goals, links, deletion requests and appraisals (managers), and unread reminders. The screens ask for it every few seconds and
+    reload only when it differs, so a manager's decision shows up almost at once without reloading everything on a timer."""
+    import hashlib
+
+    def mine(owner_ids):
+        links = db.execute(select(func.count(), func.max(GoalJiraLink.approved_at), func.sum(case((GoalJiraLink.approval_status == "approved", 1), else_=0)),
+                                  func.sum(case((GoalJiraLink.approval_status == "changes_requested", 1), else_=0)), func.max(GoalJiraLink.id),
+                                  func.sum(case((GoalJiraLink.approval_status == "rejected", 1), else_=0)))
+                           .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id.in_(owner_ids))).one()
+        goals = db.execute(select(func.count(), func.sum(Goal.weight), func.max(Goal.modified_at), func.sum(case((Goal.awaiting == "employee", 1), else_=0)),
+                                  func.sum(case((Goal.delete_requested_by.is_not(None), 1), else_=0)), func.max(Goal.delete_requested_at),
+                                  func.sum(case((Goal.status.in_(NOT_AGREED), 1), else_=0)), func.sum(case((Goal.status == "rejected", 1), else_=0)), func.sum(case((Goal.change_requested_at.is_not(None), 1), else_=0)), func.max(Goal.change_response), func.sum(case((Goal.modified_ack.is_(True), 1), else_=0)),
+                                  func.max(Goal.id)).where(Goal.owner_id.in_(owner_ids))).one()
+        aps = db.execute(select(func.count(), func.sum(case((SelfAppraisal.status == "submitted", 1), else_=0)))
+                         .where(SelfAppraisal.employee_id.in_(owner_ids))).one()
+        return tuple(links), tuple(goals), tuple(aps)
+
+    parts = [mine([caller.id])]
+    if caller.report_ids:
+        parts.append(mine(list(caller.report_ids)))
+    from . import reminders as reminders_mod  # imported here: reminders imports this module
+    parts.append(reminders_mod.unread_count(db, caller))
+    return hashlib.md5(repr(parts).encode()).hexdigest()[:12]
 
 
 def me(caller: Caller, db: Session | None = None) -> dict:
@@ -45,23 +86,15 @@ def me(caller: Caller, db: Session | None = None) -> dict:
 
 # ---------------- goals and evidence ----------------
 
-# The effort score shows which Jira issues took the most time and effort. It is read-only and has nothing to do with weightage:
-# hours = the time you logged on the issue in Jira (half an hour when you logged none), score = hours as a share of your biggest issue (0-100).
-BASELINE_SECONDS = 1800
+_PRIVATE_FIELDS = {"time_by_account", "comments", "history", "pull_requests"}  # inputs to the effort level; not sent to the screens
 
-
-def _my_seconds(fields: dict | None, account: str | None) -> int:
-    secs = ((fields or {}).get("time_by_account") or {}).get(account or "", 0)
-    return secs if secs > 0 else BASELINE_SECONDS
-
-
-def effort_scores(db: Session, owner: User, cycle_ids: list[int]) -> dict[int, dict]:
-    """{link id: {"hours", "score"}} for every Jira link on the owner's goals in these cycles."""
-    rows = db.execute(select(GoalJiraLink.id, JiraIssueSnapshot.fields).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
+# How much effort the person put into each linked Jira issue, as High / Medium / Low (never hours or a score). It follows the effort skill,
+# backend/data/skills/effort/SKILL.md, and is implemented in effort.py. It has nothing to do with weightage.
+def effort_levels(db: Session, owner: User, cycle_ids: list[int]) -> dict[int, dict]:
+    """{link id: {"effort": "low|medium|high", "effort_basis": why}} for every Jira link on the owner's goals in these cycles."""
+    rows = db.execute(select(GoalJiraLink.id, JiraIssueSnapshot.fields, GoalJiraLink.contribution_role, GoalJiraLink.contribution_roles).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id == owner.id, Goal.cycle_id.in_(cycle_ids))).all()
-    secs = {lid: _my_seconds(f, owner.jira_account_id) for lid, f in rows}
-    top = max(secs.values(), default=0)
-    return {lid: {"hours": round(s / 3600, 1), "score": round(100 * s / top) if top else 0} for lid, s in secs.items()}
+    return {lid: effort.effort_level(f, owner.jira_account_id, [x for x in (rs or []) if x in CONTRIBUTION_ROLES]) for lid, f, r, rs in rows}
 
 
 def _goal_out(db: Session, goal: Goal) -> dict:
@@ -75,14 +108,22 @@ def _goal_out(db: Session, goal: Goal) -> dict:
             "success_criteria": goal.success_criteria, "linked_jira": jira, "linked_jira_done": done, "linked_jira_approved": approved,
             "coverage": coverage, "metric": metric_out(goal), "weightage_limit": MAX_TOTAL_WEIGHTAGE,
             "awaiting": goal.awaiting or "manager", "recommended_weight": goal.recommended_weight, "manager_reason": goal.manager_reason,
+            "change_request": _change_request_out(goal), "change_declined": goal.change_response if not goal.change_requested_at else None,
             "delete_request": _delete_request_out(db, goal), "delete_declined": goal.delete_response if not goal.delete_requested_by else None,
             "manager_change": ({"from": goal.modified_from, "to": goal.weight, "reason": goal.modified_reason, "at": goal.modified_at.isoformat()}
                                if goal.modified_at and not goal.modified_ack else None)}
 
 
+def _ensure_goals(db: Session, caller: Caller) -> None:
+    """Brings the goals in line with the person's goal sheet (see goal_plan.sync_goals) before a screen reads them."""
+    from . import goal_plan
+    goal_plan.ensure_goals(db, caller)
+
+
 def list_my_goals(db: Session, caller: Caller) -> list[dict]:
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     return [_goal_out(db, g) for g in goals]
 
 
@@ -98,7 +139,7 @@ MAX_TOTAL_WEIGHTAGE = 80  # the weightages of all of a person's goals (every goa
 def _check_goal_weightage(db: Session, owner_id: int, cycle_id: int, new_weight: int, old_weight: int = 0, exclude_goal_id: int | None = None) -> None:
     """Refuses a weightage that would take the person's total over 80. Lowering a weightage is always allowed, so goals set before this
     limit existed can still be brought down step by step."""
-    q = select(func.coalesce(func.sum(Goal.weight), 0)).where(Goal.owner_id == owner_id, Goal.cycle_id == cycle_id, Goal.status != "closed")
+    q = select(func.coalesce(func.sum(Goal.weight), 0)).where(Goal.owner_id == owner_id, Goal.cycle_id == cycle_id, Goal.status.not_in(("closed", "rejected")))
     if exclude_goal_id is not None:
         q = q.where(Goal.id != exclude_goal_id)
     others = int(db.scalar(q) or 0)
@@ -154,6 +195,116 @@ def remove_draft_goal(db: Session, caller: Caller, goal_id: int) -> None:
     db.commit()
 
 
+def _change_request_out(goal: Goal) -> dict | None:
+    if not goal.change_requested_at:
+        return None
+    return {"title": goal.change_title, "success_criteria": goal.change_criteria, "weight": goal.change_weight, "reason": goal.change_reason,
+            "at": goal.change_requested_at.isoformat()}
+
+
+def _clean_goal_fields(db: Session, goal: Goal, title: str | None, criteria: str | None, weight: int | None) -> tuple[str | None, str | None, int | None]:
+    """Validates the fields an employee wants to change and returns only the ones that really differ from the goal."""
+    new_title = new_criteria = new_weight = None
+    if title is not None and title.strip() != goal.title:
+        t = check_input(title.strip()) if title.strip() else ""
+        if not 5 <= len(t) <= 200:
+            raise HTTPException(422, "Give the goal a title of 5 to 200 characters")
+        new_title = t
+    if criteria is not None and criteria.strip() != (goal.success_criteria or ""):
+        new_criteria = check_input(criteria.strip())[:500] if criteria.strip() else ""
+    if weight is not None and weight != goal.weight:
+        if not 0 <= weight <= 100:
+            raise HTTPException(422, "Weight must be between 0 and 100")
+        _check_goal_weightage(db, goal.owner_id, goal.cycle_id, weight, old_weight=goal.weight, exclude_goal_id=goal.id)
+        new_weight = weight
+    return new_title, new_criteria, new_weight
+
+
+def edit_goal(db: Session, caller: Caller, goal_id: int, title: str | None, criteria: str | None, weight: int | None, reason: str | None) -> dict:
+    """The employee changes their goal. A goal nobody has agreed yet changes at once. An agreed goal does not change until the manager
+    approves: the employee's change waits as a request (with a reason) and the goal stays as it is."""
+    goal = own_goal(db, caller, goal_id)
+    cycles.require_open_id(db, goal.cycle_id)
+    if goal.status == "rejected":
+        raise HTTPException(409, "This goal was rejected. Delete it or propose a new one.")
+    try:
+        new_title, new_criteria, new_weight = _clean_goal_fields(db, goal, title, criteria, weight)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if new_title is None and new_criteria is None and new_weight is None:
+        raise HTTPException(409, "Nothing to change")
+    if goal.status in NOT_AGREED:  # not agreed yet: no approval needed
+        if new_title is not None:
+            goal.title = new_title
+        if new_criteria is not None:
+            goal.success_criteria = new_criteria
+        if new_weight is not None:
+            goal.weight = new_weight
+            if (goal.awaiting or "manager") == "employee":  # it was sent back with a recommendation: this is the employee's answer
+                goal.awaiting, goal.recommended_weight = "manager", None
+        audit.record(db, caller.id, "goal.edit", "goal", goal.id, title=goal.title, changed=[k for k, v in (("title", new_title), ("description", new_criteria), ("weightage", new_weight)) if v is not None])
+        db.commit()
+        return {**_goal_out(db, goal), "needs_approval": False}
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(422, "Give a reason: your manager has to approve a change to an agreed goal")
+    if goal.change_requested_at:
+        raise HTTPException(409, "A change to this goal is already waiting for your manager")
+    goal.change_title, goal.change_criteria, goal.change_weight = new_title, new_criteria, new_weight
+    goal.change_reason, goal.change_requested_at, goal.change_response = check_input(reason)[:300], clock.now(), None
+    audit.record(db, caller.id, "goal.change_request", "goal", goal.id, title=goal.title, reason=goal.change_reason, new_title=new_title,
+                 new_description=new_criteria, new_weight=new_weight, old_weight=goal.weight)
+    db.commit()
+    return {**_goal_out(db, goal), "needs_approval": True}
+
+
+def _clear_change(goal: Goal) -> None:
+    goal.change_title = goal.change_criteria = goal.change_weight = goal.change_reason = goal.change_requested_at = None
+
+
+def decide_goal_change(db: Session, caller: Caller, goal_id: int, approve: bool, comment: str | None) -> dict:
+    """The manager approves (the change is applied) or declines (with a comment) the employee's change to an agreed goal."""
+    goal = visible_goal(db, caller, goal_id)
+    if goal.owner_id not in caller.report_ids:
+        raise HTTPException(403, "Only the employee's manager can decide this")
+    if not goal.change_requested_at:
+        raise HTTPException(409, "No change is waiting")
+    comment = (comment or "").strip()[:300] or None
+    if approve:
+        cycles.require_open_id(db, goal.cycle_id)
+        if goal.change_weight is not None:  # the totals may have moved since the request was made
+            _check_goal_weightage(db, goal.owner_id, goal.cycle_id, goal.change_weight, old_weight=goal.weight, exclude_goal_id=goal.id)
+        before = {"title": goal.title, "description": goal.success_criteria, "weight": goal.weight}
+        if goal.change_title is not None:
+            goal.title = goal.change_title
+        if goal.change_criteria is not None:
+            goal.success_criteria = goal.change_criteria
+        if goal.change_weight is not None:
+            goal.weight = goal.change_weight
+        audit.record(db, caller.id, "goal.change_approve", "goal", goal.id, title=goal.title, owner_id=goal.owner_id, before=before, comment=comment)
+        _clear_change(goal)
+        goal.change_response = None
+        db.commit()
+        return _goal_out(db, goal)
+    if not comment or len(comment) < 3:
+        raise HTTPException(422, "Say why you are declining, so the employee knows")
+    _clear_change(goal)
+    goal.change_response = comment
+    audit.record(db, caller.id, "goal.change_decline", "goal", goal.id, title=goal.title, owner_id=goal.owner_id, comment=comment)
+    db.commit()
+    return _goal_out(db, goal)
+
+
+def withdraw_goal_change(db: Session, caller: Caller, goal_id: int) -> dict:
+    goal = own_goal(db, caller, goal_id)
+    if not goal.change_requested_at:
+        raise HTTPException(409, "No change is waiting")
+    _clear_change(goal)
+    audit.record(db, caller.id, "goal.change_withdraw", "goal", goal.id, title=goal.title)
+    db.commit()
+    return _goal_out(db, goal)
+
+
 def _delete_request_out(db: Session, goal: Goal) -> dict | None:
     if not goal.delete_requested_by:
         return None
@@ -180,8 +331,10 @@ def request_goal_deletion(db: Session, caller: Caller, goal_id: int, reason: str
     """The employee asks their manager to delete a goal, or the manager asks the employee. Nothing is deleted until the other side agrees."""
     goal = visible_goal(db, caller, goal_id)
     is_owner, is_manager = goal.owner_id == caller.id, goal.owner_id in caller.report_ids
-    if not (is_owner or is_manager):
-        raise HTTPException(403, "Only the goal's owner or their manager can ask to delete it")
+    if is_manager:
+        raise HTTPException(403, "Only the employee can delete a goal. As the manager you can reject a proposed goal.")
+    if not is_owner:
+        raise HTTPException(403, "Only the goal's owner can ask to delete it")
     cycles.require_open_id(db, goal.cycle_id)
     reason = (reason or "").strip()
     if len(reason) < 3:
@@ -248,6 +401,8 @@ def modify_weightage(db: Session, caller: Caller, goal_id: int, weight: int, rea
         reason = check_input(reason)[:300]
     except ValueError as e:
         raise HTTPException(422, str(e))
+    if goal.status == "rejected":
+        raise HTTPException(409, "This goal was rejected, so its weightage cannot be changed")
     if weight == goal.weight:
         raise HTTPException(409, "That is already the weightage")
     _check_goal_weightage(db, goal.owner_id, goal.cycle_id, weight, old_weight=goal.weight, exclude_goal_id=goal.id)
@@ -298,12 +453,39 @@ def resubmit_goal(db: Session, caller: Caller, goal_id: int, weight: int | None)
     return _goal_out(db, goal)
 
 
+def reject_goal(db: Session, caller: Caller, goal_id: int, reason: str) -> dict:
+    """The manager rejects a goal the employee proposed. It stays visible to the employee (with the reason) until they delete it or propose
+    a new one. Managers cannot delete goals; only the employee can."""
+    goal = visible_goal(db, caller, goal_id)
+    if goal.owner_id not in caller.report_ids:
+        raise HTTPException(403, "Only the employee's manager can reject a goal")
+    cycles.require_open_id(db, goal.cycle_id)
+    if goal.status == "rejected":
+        raise HTTPException(409, "This goal is already rejected")
+    if goal.status not in NOT_AGREED:
+        raise HTTPException(409, "Only a proposed goal can be rejected. For an agreed goal, use Modify, or the employee can ask to delete it.")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(422, "Give a reason, so the employee knows why")
+    try:
+        reason = check_input(reason)[:300]
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    goal.status, goal.manager_reason, goal.awaiting, goal.recommended_weight = "rejected", reason, "employee", None
+    owner = db.get(User, goal.owner_id)
+    audit.record(db, caller.id, "goal.reject", "goal", goal.id, title=goal.title, employee=owner.name, reason=reason)
+    db.commit()
+    return _goal_out(db, goal)
+
+
 def agree_goal(db: Session, caller: Caller, goal_id: int) -> dict:
     """The manager agrees a direct report's draft goal; it becomes active and counts toward progress."""
     goal = visible_goal(db, caller, goal_id)
     if goal.owner_id not in caller.report_ids:
         raise HTTPException(403, "Only the employee's manager can agree a goal")
     cycles.require_open_id(db, goal.cycle_id)
+    if goal.status == "rejected":
+        raise HTTPException(409, "This goal was rejected. The employee can delete it or propose a new one.")
     if goal.status not in NOT_AGREED:
         raise HTTPException(409, "This goal is already agreed")
     if (goal.awaiting or "manager") == "employee":
@@ -324,10 +506,10 @@ def goal_evidence(db: Session, caller: Caller, goal_id: int) -> dict:
     goal = visible_goal(db, caller, goal_id)
     rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .where(GoalJiraLink.goal_id == goal.id)).all()
-    scores = effort_scores(db, db.get(User, goal.owner_id), cycles.goal_cycle_ids(db, current_cycle(db, caller)))
+    scores = effort_levels(db, db.get(User, goal.owner_id), cycles.goal_cycle_ids(db, current_cycle(db, caller)))
     return {
         "goal": _goal_out(db, goal),
-        "jira": [{"link_id": l.id, "key": s.issue_key, **{k: v for k, v in s.fields.items() if k != "time_by_account"}, "contribution_role": l.contribution_role,
+        "jira": [{"link_id": l.id, "key": s.issue_key, **{k: v for k, v in s.fields.items() if k not in _PRIVATE_FIELDS}, "contribution_role": l.contribution_role, "contribution_roles": link_roles(l),
                   "contribution_note": l.contribution_note, "approval_status": l.approval_status, "manager_comment": l.manager_comment,
                   **scores.get(l.id, {}), "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
                  for l, s in rows],
@@ -389,7 +571,19 @@ def _relation(issue: dict, how: list[str]) -> str:
     return f"{who} assigned · " + ", ".join(INVOLVEMENT_TEXT[h] for h in how[:2])
 
 
+_SEARCH_LOCKS: dict[int, threading.Lock] = {}
+_SEARCH_LOCKS_GUARD = threading.Lock()
+
+
 def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None = None, provider_factory=None) -> dict:
+    """One refresh at a time per person, so two overlapping ones (a timer and a change notice, say) cannot interleave and show different answers."""
+    with _SEARCH_LOCKS_GUARD:
+        lock = _SEARCH_LOCKS.setdefault(caller.id, threading.Lock())
+    with lock:
+        return _search_jira_candidates(db, caller, custom_jql, provider_factory)
+
+
+def _search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None = None, provider_factory=None) -> dict:
     """User-triggered refresh: reads candidate issues through the adapter and stores allowlisted snapshots.
 
     `custom_jql` is the edited query from the screen. A blank or unchanged query runs the standard candidate search.
@@ -416,7 +610,8 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
             issues = adapter.search_candidates(caller.user.jira_account_id, cycle.start_date)
     except (JiraUnavailable, NotImplementedError) as e:
         return {"available": False, "reason": f"Jira is unavailable ({e}). You can still add non-Jira evidence.", "issues": [], "jql": jql}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     links = db.execute(select(JiraIssueSnapshot, GoalJiraLink).join(GoalJiraLink, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                        .where(GoalJiraLink.goal_id.in_([g.id for g in goals]))).all()
     linked = {s.issue_key: l for s, l in links}
@@ -435,18 +630,20 @@ def search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None =
     if provider_factory is not None and settings().auto_link:
         _auto_link(db, caller, pairs, open_goals, linked, provider_factory)
     guesses = _guess_types(db, caller, pairs, linked, provider_factory) if provider_factory is not None and settings().auto_link else {}
-    scores = effort_scores(db, caller.user, cycles.goal_cycle_ids(db, cycle))  # after auto-linking, so new links have a score too
+    scores = effort_levels(db, caller.user, cycles.goal_cycle_ids(db, cycle))  # after auto-linking, so new links have a level too
+    goal_type_of = {g.id: g.category for g in goals}
     out = []
     for issue, snap in pairs:
         how = involvement(issue, caller.user.jira_account_id)
         assigned = "assignee" in how
         link = linked.get(snap.issue_key)
-        out.append({"key": snap.issue_key, **{k: v for k, v in snap.fields.items() if k != "time_by_account"}, "flagged": snap.flagged_reason, "assigned_to_me": assigned,
+        out.append({"key": snap.issue_key, **{k: v for k, v in snap.fields.items() if k not in _PRIVATE_FIELDS}, "flagged": snap.flagged_reason, "assigned_to_me": assigned,
                     "involvement": how, "relation": _relation(issue, how),
-                    "linked_goal_id": link.goal_id if link else None, "link_id": link.id if link else None,
+                    "linked_goal_id": link.goal_id if link else None, "linked_goal_type": goal_type_of.get(link.goal_id) if link else None, "link_id": link.id if link else None,
                     "contribution_role": link.contribution_role if link else None,
+                    "contribution_roles": link_roles(link) if link else [],
                     "contribution_note": link.contribution_note if link else None,
-                    **(scores.get(link.id, {}) if link else {"hours": None, "score": None}),
+                    **(scores.get(link.id, {}) if link else {"effort": None, "effort_basis": None}),
                     "approval_status": link.approval_status if link else None, "manager_comment": link.manager_comment if link else None,
                     "suggested_type": (guesses.get(snap.issue_key) or {}).get("goal_type"), "suggested_reason": (guesses.get(snap.issue_key) or {}).get("reason"),
                     "auto_linked": bool(link.auto_linked) if link else False, "auto_reason": link.auto_reason if link else None,
@@ -509,7 +706,7 @@ def _auto_link(db: Session, caller: Caller, pairs: list, open_goals: list, linke
             continue
         how = involvement(issue, caller.user.jira_account_id or "")
         link = GoalJiraLink(goal_id=pick["goal_id"], snapshot_id=snap.id, linked_by=caller.id, contribution_role=_default_role(how),
-                            contribution_note="", approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")),
+                            contribution_note="", approval_status="not_sent", linked_as_done=bool(snap.fields.get("resolved")),
                             auto_linked=True, auto_reason=f"{pick['reason']} ({pick['confidence']} confidence, {'AI' if source == 'ai' else 'keyword rules'})"[:300])
         db.add(link)
         db.flush()
@@ -549,25 +746,51 @@ def _guess_types(db: Session, caller: Caller, pairs: list, linked: dict, provide
     return {snap.issue_key: g for _, snap in unlinked if (g := _TYPE_GUESS.get((caller.id, snap.issue_key, version)))}
 
 
-def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str, note: str) -> dict:
+SENDABLE = ("not_sent", "changes_requested")  # a link can be sent to the manager from either state
+
+
+def submit_links_for_approval(db: Session, caller: Caller, link_ids: list[int] | None) -> dict:
+    """The employee sends the chosen links to their manager (none chosen = every link that is waiting). Nothing goes to the manager before this:
+    linking, and linking by the app, only prepares the link."""
+    q = (select(GoalJiraLink, JiraIssueSnapshot).join(Goal, Goal.id == GoalJiraLink.goal_id)
+         .join(JiraIssueSnapshot, JiraIssueSnapshot.id == GoalJiraLink.snapshot_id).where(Goal.owner_id == caller.id))
+    if link_ids is not None:
+        q = q.where(GoalJiraLink.id.in_(link_ids))
+    rows = db.execute(q).all()
+    if link_ids is not None and {l.id for l, _ in rows} != set(link_ids):
+        raise HTTPException(404, "Not found")  # one of them is not yours
+    sent = skipped = 0
+    for link, snap in rows:
+        if snap.flagged_reason or (link.approval_status or "not_sent") not in SENDABLE:
+            skipped += 1
+            continue
+        link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "pending", None, None, None
+        sent += 1
+    if not caller.user.manager_id and sent:
+        raise HTTPException(409, "You have no manager to send these to")
+    audit.record(db, caller.id, "goal.jira_submit", "user", caller.id, sent=sent, skipped=skipped)
+    db.commit()
+    return {"sent": sent, "skipped": skipped}
+
+
+def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str | None, note: str, roles: list[str] | None = None) -> dict:
     """The goal owner edits a link: move it to another goal, change the role or the note."""
     link = db.get(GoalJiraLink, link_id)
     if not link:
         raise HTTPException(404, "Not found")
     goal = own_goal(db, caller, link.goal_id)
-    if role not in ROLES:
-        raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
+    role, roles = _pick_roles(role, roles)
     target = goal
     if goal_id is not None and goal_id != link.goal_id:
         target = own_goal(db, caller, goal_id)
         if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == target.id, GoalJiraLink.snapshot_id == link.snapshot_id)):
             raise HTTPException(409, "This issue is already linked to that goal")
-    before = (link.goal_id, link.contribution_role)
-    link.goal_id, link.contribution_role, link.contribution_note = target.id, role, (note or "")[:2000]
+    before = (link.goal_id, tuple(link_roles(link)), link.contribution_role)
+    link.goal_id, link.contribution_role, link.contribution_roles, link.contribution_note = target.id, role, roles, (note or "")[:2000]
     link.auto_linked = False  # the employee has reviewed it
-    if (link.goal_id, link.contribution_role) != before:  # goal or role changed: the manager looks again
-        link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "pending", None, None, None
-    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1])
+    if (link.goal_id, tuple(roles), role) != before:  # goal or role changed: the manager looks again
+        link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "not_sent", None, None, None  # to be sent again
+    audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[2])
     db.commit()
     return {"link_id": link.id, "goal_id": link.goal_id}
 
@@ -575,7 +798,8 @@ def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | N
 def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider_factory) -> dict:
     """AI suggestions for which of the caller's goals (and goal type) an issue fits. A hint only: nothing is linked."""
     cycle = current_cycle(db, caller)
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     if not goals:
         raise HTTPException(409, "You have no goals yet. Add a goal first.")
     try:
@@ -605,11 +829,10 @@ def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider
                             for p in picks]}
 
 
-def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str, note: str) -> dict:
+def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str | None, note: str, roles: list[str] | None = None) -> dict:
     goal = own_goal(db, caller, goal_id)
     cycles.require_open_id(db, goal.cycle_id)
-    if role not in ROLES:
-        raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
+    role, roles = _pick_roles(role, roles)
     try:
         issue = get_adapter().get_issue(issue_key, caller.user.jira_account_id or "")
     except (JiraUnavailable, NotImplementedError):
@@ -621,8 +844,8 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
         raise HTTPException(409, snap.flagged_reason)
     if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id, GoalJiraLink.snapshot_id == snap.id)):
         raise HTTPException(409, "This issue is already linked to this goal")
-    link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role,
-                        contribution_note=(note or "")[:2000], approval_status="pending", linked_as_done=bool(snap.fields.get("resolved")))
+    link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role, contribution_roles=roles,
+                        contribution_note=(note or "")[:2000], approval_status="not_sent", linked_as_done=bool(snap.fields.get("resolved")))
     db.add(link)
     db.flush()
     for skip in db.scalars(select(JiraAutoLinkSkip).where(JiraAutoLinkSkip.user_id == caller.id, JiraAutoLinkSkip.issue_key == issue_key)):
@@ -667,7 +890,7 @@ def outcome_label(goal: Goal, evidence_count: int, cycle: ReviewCycle) -> str:
 def appraisal_out(db: Session, ap: SelfAppraisal) -> dict:
     cycle = db.get(ReviewCycle, ap.cycle_id)
     claims = db.scalars(select(AppraisalClaim).where(AppraisalClaim.appraisal_id == ap.id).order_by(AppraisalClaim.id)).all()
-    goals = db.scalars(select(Goal).where(Goal.owner_id == ap.employee_id, Goal.cycle_id == ap.cycle_id,
+    goals = db.scalars(select(Goal).where(Goal.owner_id == ap.employee_id, Goal.cycle_id == ap.cycle_id, Goal.status != "closed",
                                           Goal.status.not_in(NOT_AGREED)).order_by(Goal.id)).all()
     out = []
     for g in goals:
@@ -687,8 +910,19 @@ def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dic
     if ap and ap.status == "submitted":
         raise HTTPException(409, "Already submitted; ask for it to be reopened")
     context = self_appraisal.build_context(db, caller.id, cycle)
+    # The agent plans, calls read-only tools over these same records, observes and drafts; if it cannot finish, the
+    # single-call draft runs instead. Either way only a draft is saved: the employee submits.
+    agent_trace, drafted_by = None, "single_call"
     try:
-        drafts = self_appraisal.draft(provider, context)
+        if settings().appraisal_agent:
+            try:
+                drafts, agent_trace = appraisal_agent.run(provider, context, {"status": ap.status, "version": ap.version} if ap else None)
+                drafted_by = "agent"
+            except appraisal_agent.AgentFailed as e:
+                agent_trace = {"plan": [], "steps": [], "result": f"fell back to the single-call draft: {e}"}
+                drafts = self_appraisal.draft(provider, context)
+        else:
+            drafts = self_appraisal.draft(provider, context)
     except (ModelUnavailable, ModelRefused) as e:
         raise HTTPException(503, f"{e} The manual workflow still works.")
     except self_appraisal.DraftFailed as e:
@@ -707,16 +941,17 @@ def draft_self_appraisal(db: Session, caller: Caller, provider: Provider) -> dic
             db.add(AppraisalClaim(appraisal_id=ap.id, goal_id=d["goal_id"], claim_text=c["text"], source_type=c["source_type"],
                                   evidence_refs=c["evidence_refs"], label=c["label"]))
     audit.record(db, caller.id, "appraisal.draft", "self_appraisal", ap.id, provider=provider.name,
-                 excluded_flagged=context["excluded_flagged_issues"])
+                 excluded_flagged=context["excluded_flagged_issues"], drafted_by=drafted_by,
+                 agent_steps=len(agent_trace["steps"]) if agent_trace else 0)  # metadata only
     db.commit()
-    return appraisal_out(db, ap)
+    return {**appraisal_out(db, ap), "drafted_by": drafted_by, "agent": agent_trace}
 
 
 def _undescribed_links(db: Session, caller: Caller, cycle: ReviewCycle) -> int:
     """Jira issues linked to the caller's agreed goals that have no 1-2 line description yet (flagged issues are left out)."""
     return db.scalar(select(func.count()).select_from(GoalJiraLink)
                      .join(Goal, GoalJiraLink.goal_id == Goal.id).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                     .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED),
+                     .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED),
                             GoalJiraLink.work_summary.is_(None), JiraIssueSnapshot.flagged_reason.is_(None))) or 0
 
 
@@ -735,7 +970,8 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
         """Whole days between a record and today; records and today share the demo-aware clock (clock.py)."""
         return None if dt is None else (today - dt.date()).days
 
-    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+    _ensure_goals(db, caller)
+    goals = db.scalars(select(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                           Goal.status.not_in(NOT_AGREED)).order_by(Goal.id)).all()  # drafts are not followed up yet
 
     # Evidence per goal, with dates.
@@ -813,18 +1049,28 @@ def coach(db: Session, caller: Caller, provider_factory, refresh: bool = False) 
             reminders.append({"kind": "stale", "text": f"{name(g)} has no Jira work linked yet.", "action": {"tab": "jira", "label": "Link Jira work"}})
         elif (g["days_since_evidence"] or 0) >= 14:
             reminders.append({"kind": "stale", "text": f"{name(g)}: nothing new for {g['days_since_evidence']} days.", "action": {"tab": "jira", "label": "Link Jira work"}})
-    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
+    returned = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED),
                                                                       Goal.awaiting == "employee")) or 0
     if returned:
         reminders.append({"kind": "manager", "text": f"Your manager sent back {returned} proposed goal{'s' if returned > 1 else ''} with a recommended weightage. Review and resubmit.",
                           "action": {"tab": "goals", "label": "Review"}})
-    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.modified_at.is_not(None),
+    changed = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.modified_at.is_not(None),
                                                                      Goal.modified_ack.is_(False))) or 0
     if changed:
         reminders.append({"kind": "manager", "text": f"Your manager changed the weightage of {changed} of your goal{'s' if changed > 1 else ''}.",
                           "action": {"tab": "goals", "label": "See what changed"}})
+    rejected = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
+                                                                      Goal.status == "rejected")) or 0
+    if rejected:
+        reminders.append({"kind": "manager", "text": f"Your manager rejected {rejected} proposed goal{'s' if rejected > 1 else ''}. See why, then delete or replace {'them' if rejected > 1 else 'it'}.",
+                          "action": {"tab": "goals", "label": "See why"}})
     changes = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
-                        .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), GoalJiraLink.approval_status == "changes_requested")) or 0
+                        .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", GoalJiraLink.approval_status == "changes_requested")) or 0
+    rejected_links = db.scalar(select(func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
+                               .where(Goal.owner_id == caller.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", GoalJiraLink.approval_status == "rejected")) or 0
+    if rejected_links:
+        reminders.append({"kind": "manager", "text": f"Your manager rejected {rejected_links} linked Jira issue{'s' if rejected_links > 1 else ''}. See why, then unlink or re-link {'them' if rejected_links > 1 else 'it'}.",
+                          "action": {"tab": "jira", "label": "See why"}})
     if changes:
         reminders.append({"kind": "manager", "text": f"Your manager asked for changes on {changes} linked Jira issue{'s' if changes > 1 else ''}.",
                           "action": {"tab": "jira", "label": "Review"}})
@@ -896,11 +1142,17 @@ _ACTIVITY = {
     "goal.remove_draft": lambda d: f"Removed a draft goal: {d.get('title', '')}",
     "goal.agree": lambda d: f"Agreed a goal for {d.get('employee')}: {d.get('title')}",
     "goal.weightage": lambda d: f"Weightage of {d.get('title', 'a goal')} changed from {d.get('before')} to {d.get('after')}: {d.get('reason', '')}",
+    "goal.edit": lambda d: f"Edited {d.get('title', 'a goal')} ({', '.join(d.get('changed', []))})",
+    "goal.change_request": lambda d: f"Asked to change {d.get('title', 'a goal')}: {d.get('reason', '')}",
+    "goal.change_approve": lambda d: f"Approved the change to {d.get('title', 'a goal')}",
+    "goal.change_decline": lambda d: f"Declined the change to {d.get('title', 'a goal')}: {d.get('comment', '')}",
+    "goal.change_withdraw": lambda d: f"Withdrew the change to {d.get('title', 'a goal')}",
     "goal.delete_request": lambda d: f"Asked to delete {d.get('title', 'a goal')}: {d.get('reason', '')}",
     "goal.delete_approve": lambda d: f"Agreed to delete {d.get('title', 'a goal')}",
     "goal.delete_decline": lambda d: f"Declined to delete {d.get('title', 'a goal')}: {d.get('comment', '')}",
     "goal.delete_withdraw": lambda d: f"Withdrew the request to delete {d.get('title', 'a goal')}",
     "goal.change_seen": lambda d: f"Saw the manager's weightage change on {d.get('title', 'a goal')}",
+    "goal.reject": lambda d: f"Rejected {d.get('title', 'a goal')}: {d.get('reason', '')}",
     "goal.recommend": lambda d: f"Recommended weightage {d.get('after')} (was {d.get('before')}) for {d.get('title', 'a goal')}: {d.get('reason', '')}",
     "goal.resubmit": lambda d: f"Resubmitted {d.get('title', 'a goal')} with weightage {d.get('after')} (was {d.get('before')})",
     "goal.target": lambda d: f"Set the target: {d.get('label')} from {d.get('start')} to {d.get('target')}{(' ' + d['unit']) if d.get('unit') else ''}",
@@ -962,15 +1214,17 @@ def manager_reviewees(db: Session, caller: Caller) -> list[dict]:
         else:
             stage = {"draft": "in_review", "clarification_requested": "clarification_requested",
                      "submitted": "acknowledged" if review.acknowledged_at else "reviewed"}[review.status]
-        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
+        to_agree = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
                                                                                        func.coalesce(Goal.awaiting, "manager") != "employee")) or 0
-        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.in_(NOT_AGREED),
+        with_employee = db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.in_(NOT_AGREED), Goal.status != "rejected",
                                                                                Goal.awaiting == "employee")) or 0
         out.append({"user_id": u.id, "name": u.name, "stage": stage, "appraisal_id": ap.id if ap and ap.status == "submitted" else None,
                     "goals_to_agree": to_agree, "goals_with_employee": with_employee,
-                    "delete_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)),
+                    "change_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
+                                                                                              Goal.change_requested_at.is_not(None))) or 0,
+                    "delete_requests": db.scalar(select(func.count()).select_from(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed",
                                                                                               Goal.delete_requested_by == u.id)) or 0})  # goals the person proposed that wait for the manager
-    out.sort(key=lambda r: (-(r["goals_to_agree"] + r["delete_requests"] + (r["stage"] == "submitted")), r["name"]))  # people who need you first
+    out.sort(key=lambda r: (-(r["goals_to_agree"] + r["delete_requests"] + r["change_requests"] + (r["stage"] == "submitted")), r["name"]))  # people who need you first
     return out
 
 
@@ -1033,11 +1287,13 @@ def acknowledge_review(db: Session, caller: Caller, appraisal_id: int) -> dict:
 def hr_dashboard(db: Session, caller: Caller) -> dict:
     if not caller.user.is_hr:
         raise HTTPException(403, "HR only")
-    return hr_dashboard_counts(db, current_cycle(db, caller))
+    # HR sees every team's counts (decided 21 December 2026): HR already sees each person's stage on the Organisation chart.
+    return hr_dashboard_counts(db, current_cycle(db, caller), hide_small=False)
 
 
-def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
-    """Workflow counts per department; callers check the role first."""
+def hr_dashboard_counts(db: Session, cycle: ReviewCycle, hide_small: bool = True) -> dict:
+    """Workflow counts per department; callers check the role first. hide_small hides teams under MIN_COHORT people
+    (kept for the executive company view, which must not single anyone out)."""
     teams, totals = [], {"people": 0, "submitted": 0, "reviewed": 0, "acknowledged": 0}
     for d in db.scalars(select(Department).order_by(Department.name)):
         people = db.scalars(select(User.id).where(User.department_id == d.id, User.is_active.is_(True))).all()
@@ -1053,14 +1309,91 @@ def hr_dashboard_counts(db: Session, cycle: ReviewCycle) -> dict:
         totals["submitted"] += submitted
         totals["reviewed"] += reviewed
         totals["acknowledged"] += acknowledged
-        if len(people) < MIN_COHORT:
-            teams.append({"team": d.name, "people": len(people), "hidden": True})
+        if hide_small and len(people) < MIN_COHORT:
+            teams.append({"id": d.id, "team": d.name, "people": len(people), "hidden": True})
         else:
-            teams.append({"team": d.name, "people": len(people), "hidden": False, "submitted": submitted, "reviewed": reviewed,
+            teams.append({"id": d.id, "team": d.name, "people": len(people), "hidden": False, "submitted": submitted, "reviewed": reviewed,
                           "acknowledged": acknowledged})
+    note = (f"Workflow counts only. Teams under {MIN_COHORT} people are hidden; totals include them." if hide_small
+            else "Workflow counts by team. Click a team to see each person's progress.")
     return {"cycle": cycle.code, "label": cycles.label(cycle), "type": cycle.cycle_type, "is_open": cycles.is_open(cycle),
             "window_open": cycle.window_open.isoformat(), "window_close": cycle.window_close.isoformat(), "totals": totals, "teams": teams,
-            "note": f"Workflow counts only. Teams under {MIN_COHORT} people are hidden; totals include them."}
+            "note": note}
+
+
+def hr_team_progress(db: Session, caller: Caller, department_id: int) -> dict:
+    """One team's cycle progress for HR, as a reporting tree: each person's goals (agreed or waiting), self-appraisal stage and
+    review, and for managers what is waiting on them. Workflow status only: never goal text, appraisal text, feedback or ratings.
+    Leadership members show their profile only, as everywhere else for HR."""
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    dept = db.get(Department, department_id)
+    if not dept:
+        raise HTTPException(404, "Not found")
+    cycle = current_cycle(db, caller)
+    goal_cycles = cycles.goal_cycle_ids(db, cycle)
+    everyone = db.scalars(select(User).where(User.is_active.is_(True))).all()
+    by_id = {u.id: u for u in everyone}
+    members = [u for u in everyone if u.department_id == dept.id]
+    reports_of: dict[int, list[int]] = {}
+    for u in everyone:
+        if u.manager_id:
+            reports_of.setdefault(u.manager_id, []).append(u.id)
+    dept_names = dict(db.execute(select(Department.id, Department.name)).all())
+    aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
+    reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
+    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(goal_cycles))).all()
+    goals_of: dict[int, list[Goal]] = {}
+    for g in goals:
+        goals_of.setdefault(g.owner_id, []).append(g)
+    pending_links = dict(db.execute(select(Goal.owner_id, func.count()).select_from(GoalJiraLink).join(Goal, GoalJiraLink.goal_id == Goal.id)
+                                    .where(Goal.cycle_id.in_(goal_cycles), GoalJiraLink.approval_status == "pending")
+                                    .group_by(Goal.owner_id)).all())
+
+    def goal_counts(uid: int) -> dict:
+        gs = goals_of.get(uid, [])
+        waiting = [g for g in gs if g.status in NOT_AGREED]
+        return {"agreed": len(gs) - len(waiting),
+                "waiting_manager": sum((g.awaiting or "manager") == "manager" for g in waiting),
+                "with_employee": sum((g.awaiting or "manager") == "employee" for g in waiting)}
+
+    def review_state(uid: int) -> str:
+        """none (nothing submitted yet) | pending (submitted, manager not started) | in_progress | done"""
+        ap = aps.get(uid)
+        if not ap or ap.status != "submitted":
+            return "none"
+        r = reviews.get(ap.id)
+        return "pending" if not r else "done" if r.status == "submitted" else "in_progress"
+
+    people = []
+    member_ids = {u.id for u in members}
+    for u in sorted(members, key=lambda x: x.name):
+        private = dept_names.get(u.department_id) == "Leadership"  # HR sees the profile only
+        reps = [r for r in reports_of.get(u.id, []) if dept_names.get(by_id[r].department_id) != "Leadership"]
+        team = None
+        if reports_of.get(u.id):
+            states = [review_state(r) for r in reps]
+            team = {"reports": len(reports_of[u.id]),
+                    "goals_to_agree": sum(goal_counts(r)["waiting_manager"] for r in reps),
+                    "jira_to_approve": sum(pending_links.get(r, 0) for r in reps),
+                    "reviews_pending": states.count("pending") + states.count("in_progress"),
+                    "reviews_done": states.count("done")}
+        ap = aps.get(u.id)
+        boss = by_id.get(u.manager_id) if u.manager_id else None
+        people.append({
+            "id": u.id, "name": u.name, "title": u.title, "manager_id": u.manager_id if u.manager_id in member_ids else None,
+            "reports_to": {"name": boss.name, "title": boss.title, "department": dept_names.get(boss.department_id)}
+                          if boss and boss.id not in member_ids else None,
+            "private": private,
+            "goals": None if private else goal_counts(u.id),
+            "stage": "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None),
+            "review": None if private else review_state(u.id),
+            "as_manager": team,
+        })
+    audit.record(db, caller.id, "hr.team_progress", "department", dept.id, team=dept.name)
+    db.commit()
+    return {"team": dept.name, "cycle": cycle.code, "label": cycles.label(cycle), "people": people,
+            "note": "Workflow status only: no goal text, appraisal text, feedback or ratings. Leadership members show their profile only."}
 
 
 def _stage(ap: SelfAppraisal | None, review: ManagerReview | None) -> str:
@@ -1076,13 +1409,16 @@ def _stage(ap: SelfAppraisal | None, review: ManagerReview | None) -> str:
 
 
 def hr_org(db: Session, caller: Caller) -> dict:
-    """Organisation chart for HR: structure, job details and cycle stage. Never appraisal text, claims, feedback or ratings."""
-    if not caller.user.is_hr:
+    """Organisation chart for HR: structure, job details and cycle stage. Never appraisal text, claims, feedback or ratings.
+    Executives get it read-only (21 December 2026) and structure only: no one's appraisal stage or goal count. Every change
+    (add, move, remove, import, export, records) stays HR only."""
+    if not (caller.user.is_hr or caller.user.is_executive):
         raise HTTPException(403, "HR only")
+    structure_only = not caller.user.is_hr
     cycle = current_cycle(db, caller)
     users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id)).all()
     names = dict(db.execute(select(Department.id, Department.name)).all())
-    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status.not_in(NOT_AGREED))
+    goals = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.status.not_in(NOT_AGREED))
                             .group_by(Goal.owner_id)).all())  # agreed goals only
     aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
     reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
@@ -1096,8 +1432,8 @@ def hr_org(db: Session, caller: Caller) -> dict:
         private = names.get(u.department_id) == "Leadership"  # Leadership: HR sees the profile only, not goals or appraisal stage
         people.append({"id": u.id, "name": u.name, "title": u.title, "department": names.get(u.department_id), "team": u.team,
                        "manager_id": u.manager_id, "location": u.location, "photo": u.photo, "start_date": u.start_date.isoformat() if u.start_date else None,
-                       "direct_reports": reports.get(u.id, 0), "goals": None if private else goals.get(u.id, 0),
-                       "stage": "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None)})
+                       "direct_reports": reports.get(u.id, 0), "goals": None if private or structure_only else goals.get(u.id, 0),
+                       "stage": "hidden" if structure_only else "not_shown" if private else _stage(ap, reviews.get(ap.id) if ap else None)})
     by_dept: dict[str, list[dict]] = {}
     for p in people:
         by_dept.setdefault(p["department"], []).append(p)
@@ -1114,12 +1450,21 @@ def hr_org(db: Session, caller: Caller) -> dict:
         departments.append({"name": name, "people": len(staff), "head_id": head["id"] if head else None,
                             "reports_to_id": head["manager_id"] if head else None,
                             "teams": [{"name": t, "member_ids": m} for t, m in teams.items()]})
-    root = next((p["id"] for p in people if p["manager_id"] is None), None)
-    return {"cycle": cycle.code, "root_id": root, "departments": departments, "people": people,
-            "note": "This chart shows structure and cycle stage. Opening an employee record needs a reason and is logged."}
+    # Everyone with no manager heads their own chart; the biggest chart is the main one and comes first.
+    kids: dict[int, list[int]] = {}
+    for p in people:
+        if p["manager_id"]:
+            kids.setdefault(p["manager_id"], []).append(p["id"])
+    size = lambda i: 1 + sum(size(k) for k in kids.get(i, []))  # noqa: E731
+    roots = sorted((p["id"] for p in people if p["manager_id"] is None), key=lambda i: -size(i))
+    return {"cycle": cycle.code, "root_id": roots[0] if roots else None, "root_ids": roots, "departments": departments, "people": people,
+            "read_only": structure_only,
+            "note": "Organisation structure only, read-only: only HR can change it." if structure_only else
+                    "This chart shows structure and cycle stage. Opening an employee record needs a reason and is logged."}
 
 
-DEMO_SIGN_IN = {"employee.demo", "manager.demo", "hr.demo", "executive.demo"}  # used by the demo sign-in tiles
+DEMO_SIGN_IN = {"employee.demo", "manager.demo", "hr.demo", "executive.demo",  # used by the demo sign-in tiles (seed and reorg)
+                "amit.demo", "harpreet.demo", "anshul.demo", "prerna.demo", "kaval.demo"}
 RECORD_REASONS = {"Appraisal cycle support", "Calibration", "Employee request", "Manager request", "Other HR case"}
 
 
@@ -1248,7 +1593,7 @@ def hr_record(db: Session, caller: Caller, person_id: int, reason: str) -> dict:
                            "start_date": u.start_date.isoformat() if u.start_date else None},
                 "cycle": cycle.code, "reason": reason, "profile_only": True, "goals": [], "appraisal": None, "review": None,
                 "note": "Leadership team: HR sees the profile only. Goals, evidence, appraisals and ratings are not shown. This view is logged."}
-    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle))).order_by(Goal.id)).all()
+    goals = db.scalars(select(Goal).where(Goal.owner_id == u.id, Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed").order_by(Goal.id)).all()
     out_goals = []
     for g in goals:
         ev = goal_evidence(db, caller, g.id)
@@ -1300,14 +1645,75 @@ def hr_document(db: Session, caller: Caller, slug: str) -> dict:
     return _read_doc(path)
 
 
+def _hr_query(text: str) -> str:
+    try:
+        return check_input(text)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def _hr_hit(s, score: float, query: str, extra: list[str] | None = None) -> dict:
+    from . import hr_library
+    return {"id": s.id, "slug": s.slug, "title": s.title, "category": s.category, "section": s.section,
+            "snippet": hr_library.snippet(s.text, query, extra=extra), "score": score}
+
+
+def hr_documents_search(db: Session, caller: Caller, q: str) -> dict:
+    """Keyword search (BM25) over every section of the HR documents, widened by the search skill's meaning groups.
+    No AI; HR only."""
+    from . import hr_library
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    q = _hr_query(q)
+    hits, also = hr_library.retrieve(q, 8)
+    return {"query": q, "also_searched": also, "highlight": hr_library.highlight_words(q, also["guide"]),
+            "results": [_hr_hit(s, score, q, also["guide"]) for s, score in hits]}
+
+
+def hr_documents_ask(db: Session, caller: Caller, question: str, provider: Provider) -> dict:
+    """RAG answer from the HR documents only: the best sections are found in code, the AI answers from them with a citation
+    on every part (checked in code). If the AI is unavailable, the matching sections are still returned (fixed-rule fallback)."""
+    from . import hr_library
+    from .ai import hr_docs
+    if not caller.user.is_hr:
+        raise HTTPException(403, "HR only")
+    question = _hr_query(question)
+    hits, also = hr_library.retrieve(question, 5)  # the question's words plus the search skill's meaning groups
+    if len(hits) < 2:  # still too little: the AI reads the search skill and suggests keywords (only used to search)
+        try:
+            keywords = hr_docs.expand_query(provider, question)
+        except hr_docs.HrDocsFailed:
+            keywords = []
+        if keywords:
+            hits, also = hr_library.retrieve(question, 5, ai_keywords=keywords)
+    extra = also["guide"] + also["ai"]
+    passages = [{"id": s.id, "title": s.title, "section": s.section, "text": s.text} for s, _ in hits]
+    note = None
+    try:
+        result = hr_docs.answer(provider, question, passages)
+    except hr_docs.HrDocsFailed:
+        result, note = None, "The AI answer is unavailable right now. These are the matching sections of the HR documents."
+    audit.record(db, caller.id, "hr.docs_ask", "user", caller.id, provider=provider.name, passages=len(passages),
+                 basis=result["basis"] if result else "unavailable")  # the question itself is not logged
+    db.commit()
+    by_id = {s.id: s for s, _ in hits}
+    answer = None if result is None else {
+        "in_documents": result["in_documents"], "basis": result["basis"],
+        "parts": [{"text": p["text"], "sources": [{"id": x, "slug": by_id[x].slug, "title": by_id[x].title, "section": by_id[x].section}
+                                                  for x in p["sources"]]} for p in result["parts"]]}
+    return {"question": question, "answer": answer, "results": [_hr_hit(s, score, question, extra) for s, score in hits], "note": note,
+            "also_searched": also, "highlight": hr_library.highlight_words(question, extra)}
+
+
 def exec_overview(db: Session, caller: Caller) -> dict:
-    """Company-level aggregates for senior management: counts and shares only, never a person, a rating or a ranking."""
+    """Company-level counts for senior management: never a rating, a ranking or an employee's name. Every team shows its
+    counts (decided 21 December 2026); managers are named only in the managers-only drill-downs below."""
     if not caller.user.is_executive:
         raise HTTPException(403, "Executives only")
     cycle = current_cycle(db, caller)
-    workflow = hr_dashboard_counts(db, cycle)
+    workflow = hr_dashboard_counts(db, cycle, hide_small=False)
     active = select(User.id).where(User.is_active.is_(True))
-    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.owner_id.in_(active),
+    goals = db.scalars(select(Goal).where(Goal.cycle_id.in_(cycles.goal_cycle_ids(db, cycle)), Goal.status != "closed", Goal.owner_id.in_(active),
                                           Goal.status.not_in(NOT_AGREED))).all()  # agreed goals only
     evidenced = set(db.scalars(select(GoalJiraLink.goal_id)).all())
     dept_of = dict(db.execute(select(User.id, User.department_id)).all())
@@ -1337,5 +1743,105 @@ def exec_overview(db: Session, caller: Caller) -> dict:
         "goals": {"total": len(goals), "evidenced": sum(1 for g in goals if g.id in evidenced), "status": status,
                   "categories": sorted(({"category": k, "goals": v} for k, v in categories.items()), key=lambda x: -x["goals"])},
         "teams": teams,
-        "note": f"Company-level counts only: no names, ratings or rankings of people. Teams under {MIN_COHORT} people are hidden; totals include them.",
+        "note": "Company-level counts: no employee names, ratings or rankings. Click a cycle step to see which managers are behind on it, "
+                "or a team to see its managers.",
     }
+
+
+def _manager_stats(db: Session, cycle: ReviewCycle) -> tuple[dict, dict, dict]:
+    """For every active person with direct reports: counts over those reports' goals, self-appraisals and reviews.
+    Returns (stats by manager id, users by id, department names)."""
+    everyone = db.scalars(select(User).where(User.is_active.is_(True))).all()
+    by_id = {u.id: u for u in everyone}
+    names = dict(db.execute(select(Department.id, Department.name)).all())
+    aps = {a.employee_id: a for a in db.scalars(select(SelfAppraisal).where(SelfAppraisal.cycle_id == cycle.id))}
+    reviews = {r.appraisal_id: r for r in db.scalars(select(ManagerReview))}
+    goal_cycles = cycles.goal_cycle_ids(db, cycle)
+    agreed = set(db.scalars(select(Goal.owner_id).where(Goal.cycle_id.in_(goal_cycles), Goal.status.not_in(NOT_AGREED))).all())
+    waiting = dict(db.execute(select(Goal.owner_id, func.count()).where(Goal.cycle_id.in_(goal_cycles), Goal.status.in_(NOT_AGREED),
+                                                                         func.coalesce(Goal.awaiting, "manager") == "manager")
+                              .group_by(Goal.owner_id)).all())
+    stats: dict[int, dict] = {}
+    for u in everyone:
+        if not u.manager_id or u.manager_id not in by_id:
+            continue
+        st = stats.setdefault(u.manager_id, {"reports": 0, "without_agreed_goals": 0, "goals_to_agree": 0, "not_started": 0, "draft": 0,
+                                             "submitted": 0, "reviews_pending": 0, "reviews_done": 0, "not_acknowledged": 0, "acknowledged": 0})
+        st["reports"] += 1
+        st["without_agreed_goals"] += u.id not in agreed
+        st["goals_to_agree"] += waiting.get(u.id, 0)
+        ap = aps.get(u.id)
+        stage = _stage(ap, reviews.get(ap.id) if ap else None)
+        if stage in ("not_started", "draft"):
+            st[stage] += 1
+            continue
+        st["submitted"] += 1
+        if stage in ("submitted", "in_review"):
+            st["reviews_pending"] += 1
+        else:
+            st["reviews_done"] += 1
+            st["acknowledged" if stage == "acknowledged" else "not_acknowledged"] += 1
+    return stats, by_id, names
+
+
+# step -> (label, what counts as "behind" for a manager's direct reports)
+EXEC_STEPS = {
+    "in_cycle": ("In the cycle", lambda s: s["without_agreed_goals"]),
+    "submitted": ("Self-appraisals submitted", lambda s: s["not_started"] + s["draft"]),
+    "reviewed": ("Manager reviews done", lambda s: s["reviews_pending"]),
+    "acknowledged": ("Acknowledged by the employee", lambda s: s["not_acknowledged"]),
+}
+
+
+def _manager_row(uid: int, st: dict, by_id: dict, names: dict) -> dict:
+    u = by_id[uid]
+    return {"id": u.id, "name": u.name, "title": u.title, "department": names.get(u.department_id), **st}
+
+
+def exec_step_managers(db: Session, caller: Caller, step: str) -> dict:
+    """Managers behind on one cycle step, for senior management: each manager with how many of their direct reports are not
+    past that step. Managers only: employees are never named, and there is no appraisal text, feedback or rating."""
+    if not caller.user.is_executive:
+        raise HTTPException(403, "Executives only")
+    if step not in EXEC_STEPS:
+        raise HTTPException(404, "Unknown step")
+    label, behind = EXEC_STEPS[step]
+    cycle = current_cycle(db, caller)
+    stats, by_id, names = _manager_stats(db, cycle)
+    rows = [{**_manager_row(uid, st, by_id, names), "behind": behind(st)} for uid, st in stats.items() if behind(st) > 0]
+    rows.sort(key=lambda r: (-r["behind"], r["name"]))
+    audit.record(db, caller.id, "exec.step_managers", "cycle", cycle.id, step=step, managers=len(rows))
+    db.commit()
+    return {"step": step, "label": label, "cycle": cycle.code, "managers": rows,
+            "note": "Managers only, with counts over their direct reports. Employees are not named."}
+
+
+def exec_team_managers(db: Session, caller: Caller, department_id: int) -> dict:
+    """One team's managers as a tree, for senior management: each manager with counts over their direct reports.
+    Managers only: employees are never named."""
+    if not caller.user.is_executive:
+        raise HTTPException(403, "Executives only")
+    dept = db.get(Department, department_id)
+    if not dept:
+        raise HTTPException(404, "Not found")
+    cycle = current_cycle(db, caller)
+    stats, by_id, names = _manager_stats(db, cycle)
+    in_team = {uid for uid in stats if by_id[uid].department_id == dept.id}
+
+    def parent(uid: int) -> int | None:  # the nearest manager above who is also a manager in this team
+        m = by_id[uid].manager_id
+        while m and m in by_id:
+            if m in in_team:
+                return m
+            m = by_id[m].manager_id
+        return None
+    rows = []
+    for uid in sorted(in_team, key=lambda i: by_id[i].name):
+        boss = by_id.get(by_id[uid].manager_id) if by_id[uid].manager_id else None
+        rows.append({**_manager_row(uid, stats[uid], by_id, names), "parent_id": parent(uid),
+                     "reports_to": boss.name if boss and parent(uid) is None else None})
+    people = db.scalar(select(func.count()).select_from(User).where(User.department_id == dept.id, User.is_active.is_(True))) or 0
+    audit.record(db, caller.id, "exec.team_managers", "department", dept.id, team=dept.name)
+    db.commit()
+    return {"team": dept.name, "people": people, "cycle": cycle.code, "managers": rows,
+            "note": "Managers only, with counts over their direct reports (who may sit in other teams). Employees are not named."}

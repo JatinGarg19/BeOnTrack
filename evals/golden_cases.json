@@ -421,13 +421,13 @@
    "type": "api",
    "scenario": "Small cohort aggregation",
    "assertion": "Suppresses data below the threshold.",
-   "automated": true,
-   "flow": "pytest",
+   "automated": false,
+   "flow": null,
    "tags": [
     "api",
     "security"
    ],
-   "test": "test_hr_dashboard_hides_small_teams"
+   "note": "Not automated since 21 December 2026: at the product owner's request, the HR cycle dashboard and the executive company view show counts for every team, so no screen suppresses small teams any more."
   },
   {
    "id": "AP-22",

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Goal, GoalJiraLink, JiraIssueSnapshot, ReviewCycle
+from ..goal_types import link_roles
 from .tracing import traced
 from .provider import Provider
 
@@ -81,18 +82,18 @@ class DraftFailed(Exception):
 
 def build_context(db: Session, employee_id: int, cycle: ReviewCycle) -> dict:
     goals = db.scalars(select(Goal).where(Goal.owner_id == employee_id, Goal.cycle_id == cycle.id,
-                                          Goal.status.not_in(("draft", "pending_approval"))).order_by(Goal.id)).all()  # agreed goals only
+                                          Goal.status.not_in(("draft", "pending_approval", "rejected"))).order_by(Goal.id)).all()  # agreed goals only
     out, excluded = [], 0
     for g in goals:
         evidence = []
         rows = db.execute(select(GoalJiraLink, JiraIssueSnapshot).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
-                          .where(GoalJiraLink.goal_id == g.id)).all()
+                          .where(GoalJiraLink.goal_id == g.id, GoalJiraLink.approval_status != "rejected")).all()  # a rejected link is not evidence
         for link, snap in rows:
             if snap.flagged_reason:
                 excluded += 1
                 continue
             item = {"ref": f"jira:{snap.issue_key}", "type": "jira_snapshot", "key": snap.issue_key, **snap.fields,
-                    "contribution_role": link.contribution_role, "contribution_note": link.contribution_note}
+                    "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note}
             if link.work_summary:  # the employee's 1-2 line description of the work (drafted by AI, edited by them)
                 item["work_description"] = link.work_summary
             evidence.append(item)
