@@ -127,13 +127,13 @@ def _out(db: Session, plan: GoalPlan, owner: User | None = None) -> dict:
     items = db.scalars(select(GoalPlanItem).where(GoalPlanItem.plan_id == plan.id).order_by(GoalPlanItem.sort_order, GoalPlanItem.id)).all()
     gids = [i.goal_id for i in items if i.goal_id]
     gmap = {g.id: g for g in db.scalars(select(Goal).where(Goal.id.in_(gids)))} if gids else {}
-    for i in items:  # a weightage the manager changed on the goal shows on the sheet
+    shown = {}  # a weightage the manager changed on the goal shows on the sheet (read only: nothing is written here, so no database lock is taken)
+    for i in items:
         g = gmap.get(i.goal_id)
-        if g is not None and g.status != "closed" and g.owner_id == plan.owner_id and int(g.weight) != int(i.weightage):
-            i.weightage = float(g.weight)
+        shown[i.id] = float(g.weight) if (g is not None and g.status != "closed" and g.owner_id == plan.owner_id) else i.weightage
     out_types = []
     for t in types:
-        goals = [{"id": i.id, "goal_id": i.goal_id, "name": i.name, "description": i.description, "weightage": i.weightage, **_goal_state(gmap.get(i.goal_id))}
+        goals = [{"id": i.id, "goal_id": i.goal_id, "name": i.name, "description": i.description, "weightage": shown[i.id], **_goal_state(gmap.get(i.goal_id))}
                  for i in items if i.type_id == t.id]
         out_types.append({"id": t.id, "name": t.name, "goals": goals, "weightage": round(sum(g["weightage"] for g in goals), 1)})
     states = [g["state"] for t in out_types for g in t["goals"]]
