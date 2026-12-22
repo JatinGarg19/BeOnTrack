@@ -22,11 +22,24 @@ from .jira_adapter.mapping import involvement, to_snapshot
 from .models import (AppraisalClaim, AuditLog, Department, Goal, GoalJiraLink, GoalProgress, GoalTypeRow, JiraAutoLinkSkip, JiraIssueSnapshot, LearningCards,
                      LearningPlan, LearningPractice, LearningQuiz, ManagerReview, ReviewCycle, SelfAppraisal, User)
 from . import progress
-from .goal_types import CUSTOMER_ISSUE_TYPES, CUSTOMER_SUCCESS, GOAL_TYPES, NOT_AGREED
+from .goal_types import CONTRIBUTION_ROLES, CUSTOMER_ISSUE_TYPES, CUSTOMER_SUCCESS, GOAL_TYPES, NOT_AGREED, link_roles, roles_of
 from .progress import metric_out
 from .security import Caller, is_leadership, own_goal, visible_appraisal, visible_goal
 
-ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"}
+ROLES = {"owner", "implementer", "reviewer", "investigator", "coordinator", "mentor"}  # the older single roles, still accepted
+
+
+def _pick_roles(role: str | None, roles: list[str] | None) -> tuple[str, list[str]]:
+    """(the value kept in contribution_role, the work types). Several work types can be chosen; an older single role is still accepted."""
+    if roles:
+        clean = list(dict.fromkeys(r for r in roles))
+        bad = [r for r in clean if r not in CONTRIBUTION_ROLES]
+        if bad or len(clean) > len(CONTRIBUTION_ROLES):
+            raise HTTPException(422, f"contribution_roles must be from: {', '.join(CONTRIBUTION_ROLES)}")
+        return clean[0], clean
+    if role in ROLES or role in CONTRIBUTION_ROLES:
+        return role, roles_of(None, role)
+    raise HTTPException(422, "Choose at least one kind of work you did on this issue")
 
 MIN_COHORT = 5
 
@@ -79,9 +92,9 @@ _PRIVATE_FIELDS = {"time_by_account", "comments", "history", "pull_requests"}  #
 # backend/data/skills/effort/SKILL.md, and is implemented in effort.py. It has nothing to do with weightage.
 def effort_levels(db: Session, owner: User, cycle_ids: list[int]) -> dict[int, dict]:
     """{link id: {"effort": "low|medium|high", "effort_basis": why}} for every Jira link on the owner's goals in these cycles."""
-    rows = db.execute(select(GoalJiraLink.id, JiraIssueSnapshot.fields).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
+    rows = db.execute(select(GoalJiraLink.id, JiraIssueSnapshot.fields, GoalJiraLink.contribution_role, GoalJiraLink.contribution_roles).join(JiraIssueSnapshot, GoalJiraLink.snapshot_id == JiraIssueSnapshot.id)
                       .join(Goal, Goal.id == GoalJiraLink.goal_id).where(Goal.owner_id == owner.id, Goal.cycle_id.in_(cycle_ids))).all()
-    return {lid: effort.effort_level(f, owner.jira_account_id) for lid, f in rows}
+    return {lid: effort.effort_level(f, owner.jira_account_id, [x for x in (rs or []) if x in CONTRIBUTION_ROLES]) for lid, f, r, rs in rows}
 
 
 def _goal_out(db: Session, goal: Goal) -> dict:
@@ -496,7 +509,7 @@ def goal_evidence(db: Session, caller: Caller, goal_id: int) -> dict:
     scores = effort_levels(db, db.get(User, goal.owner_id), cycles.goal_cycle_ids(db, current_cycle(db, caller)))
     return {
         "goal": _goal_out(db, goal),
-        "jira": [{"link_id": l.id, "key": s.issue_key, **{k: v for k, v in s.fields.items() if k not in _PRIVATE_FIELDS}, "contribution_role": l.contribution_role,
+        "jira": [{"link_id": l.id, "key": s.issue_key, **{k: v for k, v in s.fields.items() if k not in _PRIVATE_FIELDS}, "contribution_role": l.contribution_role, "contribution_roles": link_roles(l),
                   "contribution_note": l.contribution_note, "approval_status": l.approval_status, "manager_comment": l.manager_comment,
                   **scores.get(l.id, {}), "fetched_at": s.fetched_at.isoformat(), "flagged": s.flagged_reason}
                  for l, s in rows],
@@ -628,6 +641,7 @@ def _search_jira_candidates(db: Session, caller: Caller, custom_jql: str | None 
                     "involvement": how, "relation": _relation(issue, how),
                     "linked_goal_id": link.goal_id if link else None, "linked_goal_type": goal_type_of.get(link.goal_id) if link else None, "link_id": link.id if link else None,
                     "contribution_role": link.contribution_role if link else None,
+                    "contribution_roles": link_roles(link) if link else [],
                     "contribution_note": link.contribution_note if link else None,
                     **(scores.get(link.id, {}) if link else {"effort": None, "effort_basis": None}),
                     "approval_status": link.approval_status if link else None, "manager_comment": link.manager_comment if link else None,
@@ -759,23 +773,22 @@ def submit_links_for_approval(db: Session, caller: Caller, link_ids: list[int] |
     return {"sent": sent, "skipped": skipped}
 
 
-def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str, note: str) -> dict:
+def update_jira_link(db: Session, caller: Caller, link_id: int, goal_id: int | None, role: str | None, note: str, roles: list[str] | None = None) -> dict:
     """The goal owner edits a link: move it to another goal, change the role or the note."""
     link = db.get(GoalJiraLink, link_id)
     if not link:
         raise HTTPException(404, "Not found")
     goal = own_goal(db, caller, link.goal_id)
-    if role not in ROLES:
-        raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
+    role, roles = _pick_roles(role, roles)
     target = goal
     if goal_id is not None and goal_id != link.goal_id:
         target = own_goal(db, caller, goal_id)
         if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == target.id, GoalJiraLink.snapshot_id == link.snapshot_id)):
             raise HTTPException(409, "This issue is already linked to that goal")
-    before = (link.goal_id, link.contribution_role)
-    link.goal_id, link.contribution_role, link.contribution_note = target.id, role, (note or "")[:2000]
+    before = (link.goal_id, tuple(link_roles(link)))
+    link.goal_id, link.contribution_role, link.contribution_roles, link.contribution_note = target.id, role, roles, (note or "")[:2000]
     link.auto_linked = False  # the employee has reviewed it
-    if (link.goal_id, link.contribution_role) != before:  # goal or role changed: the manager looks again
+    if (link.goal_id, tuple(roles)) != before:  # goal or role changed: the manager looks again
         link.approval_status, link.manager_comment, link.approved_by, link.approved_at = "not_sent", None, None, None  # to be sent again
     audit.record(db, caller.id, "goal.jira_link_edit", "goal", target.id, link_id=link_id, from_goal=before[0], from_role=before[1])
     db.commit()
@@ -816,11 +829,10 @@ def suggest_goal_for_issue(db: Session, caller: Caller, issue_key: str, provider
                             for p in picks]}
 
 
-def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str, note: str) -> dict:
+def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, role: str | None, note: str, roles: list[str] | None = None) -> dict:
     goal = own_goal(db, caller, goal_id)
     cycles.require_open_id(db, goal.cycle_id)
-    if role not in ROLES:
-        raise HTTPException(422, f"contribution_role must be one of {sorted(ROLES)}")
+    role, roles = _pick_roles(role, roles)
     try:
         issue = get_adapter().get_issue(issue_key, caller.user.jira_account_id or "")
     except (JiraUnavailable, NotImplementedError):
@@ -832,7 +844,7 @@ def link_jira_issue(db: Session, caller: Caller, goal_id: int, issue_key: str, r
         raise HTTPException(409, snap.flagged_reason)
     if db.scalar(select(GoalJiraLink).where(GoalJiraLink.goal_id == goal.id, GoalJiraLink.snapshot_id == snap.id)):
         raise HTTPException(409, "This issue is already linked to this goal")
-    link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role,
+    link = GoalJiraLink(goal_id=goal.id, snapshot_id=snap.id, linked_by=caller.id, contribution_role=role, contribution_roles=roles,
                         contribution_note=(note or "")[:2000], approval_status="not_sent", linked_as_done=bool(snap.fields.get("resolved")))
     db.add(link)
     db.flush()

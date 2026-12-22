@@ -37,6 +37,22 @@ issue is never counted for them. The screens show only **Effort taken: High, Med
    second round.
 5. **No evidence at all.** If the person has no work log and no comment, count half an hour, not zero.
 
+6. **The kinds of work the person selected.** On each linked issue the person ticks what they did (several allowed): Development, QA validation,
+   Implementation, DB changes, Design implementation, PR review, PR merge, Others. When there is **no work log**, these set a minimum for the
+   estimate, so an issue where someone developed and reviewed is not counted as a quick look:
+
+   | Kind of work | Minimum effort |
+   |---|---|
+   | Development, Implementation, Design implementation | about 4 hours |
+   | DB changes | about 2 hours |
+   | QA validation | about 1.5 hours |
+   | PR review | about 1 hour |
+   | PR merge, Others | about half an hour |
+
+   With several kinds ticked, take the largest in full and a quarter of each of the others (for example Development + PR review = 4 + 0.25 = 4.25 hours).
+   The minimum only lifts an estimate that is lower; it never lowers one, and it is never used while the issue is waiting for information
+   (no time counts then) or when work logs exist (the logs win).
+
 ## Rules that always apply
 
 - Never count the same time twice (a work log and a comment that describe the same work).
@@ -46,7 +62,7 @@ issue is never counted for them. The screens show only **Effort taken: High, Med
 
 ## Status
 
-All five steps above are applied (backend/app/effort.py, tests in backend/tests/test_effort.py): work logs, the person's first and last comment, the
+All six steps above are applied (backend/app/effort.py, tests in backend/tests/test_effort.py): work logs, the person's first and last comment, the
 needs-more-info rule, history (days In Progress of 5 or more adds 1 hour, a reopened issue adds 1.5) and pull requests (over 100 changed lines adds 1.5, over 400 adds 3,
 three or more review rounds adds 1). The mock Jira has random dummy comments, status history, pull requests and work logs on about six issues in ten
 (scripts/add_dummy_jira_*.py). How effort should turn into a result at goal level (for example two goals of equal weightage with different numbers

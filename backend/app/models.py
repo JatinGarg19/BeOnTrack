@@ -142,6 +142,7 @@ class GoalJiraLink(Base):
     goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id"))
     snapshot_id: Mapped[int] = mapped_column(ForeignKey("jira_issue_snapshots.id"))
     linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    contribution_roles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # what the person did: development, qa_validation, implementation, db_changes, design_impl, pr_review, pr_merge, others (several allowed)
     contribution_role: Mapped[str] = mapped_column(String(20))  # owner|implementer|reviewer|investigator|coordinator|mentor
     contribution_note: Mapped[str] = mapped_column(Text, default="")
     auto_linked: Mapped[bool] = mapped_column(Boolean, default=False)  # created by the app from the skill file, not picked by the employee

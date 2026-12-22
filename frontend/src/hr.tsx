@@ -15,7 +15,7 @@ function PersonActions({ p, compact }: { p: OrgPerson; compact?: boolean }) {
   const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
   return (
     <span className={`pacts ${compact ? "compact" : ""}`}>
-      <button className="pact add" title={`Add a direct report to ${p.name}`} aria-label={`Add a direct report to ${p.name}`} onClick={stop(() => a.add(p))}>+</button>
+      <button className="pact add" title={`Add a reportee to ${p.name}`} aria-label={`Add a reportee to ${p.name}`} onClick={stop(() => a.add(p))}>+</button>
       {!a.rootIds.includes(p.id) && (
         <button className="pact remove" title={`Remove ${p.name}`} aria-label={`Remove ${p.name}`} onClick={stop(() => a.remove(p))}>−</button>
       )}
@@ -42,7 +42,7 @@ function Person({ p, onOpen, lead, hit }: { p: OrgPerson; onOpen: (p: OrgPerson)
       onKeyDown={(e) => e.key === "Enter" && onOpen(p)} title={`${p.name} · ${p.title ?? ""}`}>
       <span className="oav" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{p.photo ? <img src={p.photo} alt="" /> : initials(p.name)}</span>
       <span className="grow"><b>{p.name}</b><small>{p.title}</small></span>
-      {p.direct_reports > 0 && <span className="orep" title={`${p.direct_reports} direct reports`}>{p.direct_reports}</span>}
+      {p.direct_reports > 0 && <span className="orep" title={`${p.direct_reports} reportees`}>{p.direct_reports}</span>}
       {p.stage !== "hidden" && <i className={`ostage ${s.cls}`} title={`Self-appraisal: ${s.text}`} />}
       <PersonActions p={p} compact />
     </div>
@@ -102,10 +102,11 @@ export function OrgChart() {
     : expanded[`n${p.id}`] === undefined ? (kidsOf.get(p.id)?.length ?? 0) > 8 : !expanded[`n${p.id}`];
   const toggle = (p: OrgPerson) => setExpanded({ ...expanded, [`n${p.id}`]: closed(p) });
   const total = org.people.length;
+  const subLine = <p className="muted small orgsub">{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · {org.read_only ? "view only: HR maintains the organisation" : "hover a person for + and −"}</p>;
 
   return (
     <ActionsCtx.Provider value={actions}>
-      <PageHead title="Organisation" sub={<>{total} people in {org.departments.length} departments · {org.cycle.replace("-", " ")} · {org.read_only ? "view only: HR maintains the organisation" : "hover a person for + and −"}</>}
+      <PageHead title="Organisation"
         right={org.read_only ? undefined : <OrgSyncButtons onApplied={(t) => { setFlash(t); d.reload(); }} />} />
       {flash && <p className="okbox orgflash" role="status">{flash} <button className="linkbtn small" onClick={() => setFlash(null)}>Dismiss</button></p>}
       <div className="orgbar">
@@ -131,6 +132,7 @@ export function OrgChart() {
       {view === "web" && roots.map((r, i) => (
         <div key={r.id}>
           {roots.length > 1 && <h2 className="orgchartname">{i === 0 ? "Main organisation" : `${r.name}'s organisation`} <small className="muted">{r.title}</small></h2>}
+          {i === 0 && subLine}
           <OrgWeb org={org} byId={byId} rootId={r.id} onOpen={setOpen} filter={filter} match={match} hasQuery={!!query}
             selected={selected} onSelect={setSelected} />
         </div>
@@ -139,6 +141,7 @@ export function OrgChart() {
         {roots.map((r, i) => (
           <section key={r.id} className="card ochart">
             {roots.length > 1 && <h2 className="orgchartname">{i === 0 ? "Main organisation" : `${r.name}'s organisation`} <small className="muted">{r.title}</small></h2>}
+            {i === 0 && subLine}
             <div className="otree-scroll" ref={(el) => { if (el && !el.dataset.centred) { el.dataset.centred = "1"; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
               <ul className="otree">
                 <OrgBranch p={r} kidsOf={kidsOf} onOpen={setOpen} match={match} filter={filter} closed={closed} toggle={toggle} />
@@ -148,7 +151,7 @@ export function OrgChart() {
         ))}
       <div className="orglegend muted small">
         {!org.read_only && <>Self-appraisal stage: <i className="ostage grey" /> not started or draft <i className="ostage info" /> submitted or in review <i className="ostage ok" /> reviewed or acknowledged </>}
-        <span className="orep">n</span> direct reports · {org.note}
+        <span className="orep">n</span> reportees · {org.note}
       </div>
       </>)}
 
@@ -181,7 +184,7 @@ function OrgBranch({ p, kidsOf, onOpen, match, filter, closed, toggle }: {
       </div>
       {kids.length > 0 && (
         <button className="otoggle" onClick={() => toggle(p)} aria-expanded={!shut}
-          aria-label={`${shut ? "Show" : "Hide"} ${p.name}'s ${kids.length} direct reports`}>{shut ? `▸ ${kids.length}` : "▾"}</button>
+          aria-label={`${shut ? "Show" : "Hide"} ${p.name}'s ${kids.length} reportees`}>{shut ? `▸ ${kids.length}` : "▾"}</button>
       )}
       {kids.length > 0 && !shut && (kids.every((k) => !kidsOf.get(k.id)?.length)
         // Nobody below manages anyone: stack them in one column under the manager, so the chart stays narrow.
@@ -259,7 +262,7 @@ function OrgWeb({ org, byId, rootId, onOpen, filter, match, hasQuery, selected, 
   const actions = useContext(ActionsCtx);
   const focus = hover ?? selected;
 
-  // Hover (or the selected person) lights the reporting line up to the top and the person's direct reports.
+  // Hover (or the selected person) lights the reporting line up to the top and the person's reportees.
   const lit = useMemo(() => {
     if (focus == null || !at.has(focus)) return null;
     const s = new Set<number>([focus]);
@@ -339,8 +342,8 @@ function OrgWeb({ org, byId, rootId, onOpen, filter, match, hasQuery, selected, 
           const bx = n.x + out * (r + 4), by = n.y - r - 6;
           return (
             <g key={`b${n.p.id}`} className="webbtns">
-              <g className="webbtn add" role="button" aria-label={`Add a direct report to ${n.p.name}`} onClick={() => actions.add(n.p)}>
-                <circle cx={bx} cy={by} r={11} /><text x={bx} y={by + 5}>+</text><title>{`Add a direct report to ${n.p.name}`}</title>
+              <g className="webbtn add" role="button" aria-label={`Add a reportee to ${n.p.name}`} onClick={() => actions.add(n.p)}>
+                <circle cx={bx} cy={by} r={11} /><text x={bx} y={by + 5}>+</text><title>{`Add a reportee to ${n.p.name}`}</title>
               </g>
               {!actions.rootIds.includes(n.p.id) && (
                 <g className="webbtn remove" role="button" aria-label={`Remove ${n.p.name}`} onClick={() => actions.remove(n.p)}>
@@ -369,8 +372,8 @@ function OrgWeb({ org, byId, rootId, onOpen, filter, match, hasQuery, selected, 
           <>
             <b>{shown.p.name}</b>
             <span className="muted small">{shown.p.title} · {shown.p.department}{shown.p.team && shown.p.team !== shown.p.department ? ` · ${shown.p.team}` : ""}</span>
-            <span className="small">Reports to {shown.p.manager_id ? byId.get(shown.p.manager_id)?.name : "nobody (top of the organisation)"}</span>
-            {shown.kids.length > 0 && <span className="small">{shown.kids.length} direct report{shown.kids.length > 1 ? "s" : ""}</span>}
+            <span className="small">Manager: {shown.p.manager_id ? byId.get(shown.p.manager_id)?.name : "nobody (top of the organisation)"}</span>
+            {shown.kids.length > 0 && <span className="small">{shown.kids.length} reportee{shown.kids.length > 1 ? "s" : ""}</span>}
             {shown.p.stage !== "hidden" && <span className="small">Self-appraisal: <span className={`chip ${(STAGE[shown.p.stage] ?? STAGE.not_started).cls}`}>{(STAGE[shown.p.stage] ?? STAGE.not_started).text}</span></span>}
             {pinned ? (
               <div className="sideacts">
@@ -378,7 +381,7 @@ function OrgWeb({ org, byId, rootId, onOpen, filter, match, hasQuery, selected, 
                 {actions && <span className="muted small">Goals, Jira work, appraisal, review and rating. Opening it is logged.</span>}
                 <button onClick={() => onOpen(shown.p)}>View profile</button>
                 {actions && <div className="row">
-                  <button onClick={() => actions.add(shown.p)}>+ Add report</button>
+                  <button onClick={() => actions.add(shown.p)}>+ Add reportee</button>
                   {!actions.rootIds.includes(shown.p.id) && <button className="danger" onClick={() => actions.remove(shown.p)}>− Remove</button>}
                 </div>}
                 <button className="linkbtn small" onClick={() => onSelect(null)}>Clear selection</button>
@@ -432,7 +435,7 @@ function Profile({ p, byId, onClose, onOpen }: { p: OrgPerson; byId: Map<number,
         </dl>
         {reports.length > 0 && (
           <>
-            <h3>Direct reports <small className="muted">{reports.length}</small></h3>
+            <h3>Reportees <small className="muted">{reports.length}</small></h3>
             <div className="drawerlist">{reports.slice(0, 12).map((r) => <Person key={r.id} p={r} onOpen={onOpen} />)}</div>
             {reports.length > 12 && <p className="muted small">and {reports.length - 12} more</p>}
           </>
@@ -478,7 +481,7 @@ function ProfileActions({ p }: { p: OrgPerson }) {
       <GoalRole p={p} />
       <button className="primary" onClick={() => a.record(p)}>{p.department === "Leadership" ? "Open profile" : "Open employee record"}</button>
       <div className="row">
-        <button onClick={() => a.add(p)}>+ Add direct report</button>
+        <button onClick={() => a.add(p)}>+ Add reportee</button>
         {!a.rootIds.includes(p.id) && <button className="danger" onClick={() => a.remove(p)}>− Remove</button>}
       </div>
     </div>
@@ -531,7 +534,7 @@ function PersonPicker({ people, byId, onPick, note }: { people: OrgPerson[]; byI
           return (
             <button key={p.id} className="pickrow" disabled={!!blocked} onClick={() => onPick(p)}>
               <span className="oav" style={{ background: DEPT_COLOR[p.department] ?? "#5b6b7c" }}>{initials(p.name)}</span>
-              <span className="grow"><b>{p.name}</b><small>{p.title} · {p.department}{boss ? ` · reports to ${boss.name}` : ""}</small></span>
+              <span className="grow"><b>{p.name}</b><small>{p.title} · {p.department}{boss ? ` · manager ${boss.name}` : ""}</small></span>
               {blocked && <small className="muted">{blocked}</small>}
             </button>
           );
@@ -570,29 +573,29 @@ function AddPerson({ manager, departments, byId, onClose, onDone }: {
     setError(null);
     try {
       await api.post(`/hr/people/${pick.id}/manager`, { manager_id: manager.id });
-      onDone(`${pick.name} now reports to ${manager.name}, no longer to ${byId.get(pick.manager_id!)?.name}. The change is logged.`);
+      onDone(`${pick.name} is now a reportee of ${manager.name}, no longer of ${byId.get(pick.manager_id!)?.name}. The change is logged.`);
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
   const oldBoss = pick?.manager_id ? byId.get(pick.manager_id) : undefined;
   return (
-    <Modal title={`Add a direct report to ${manager.name}`} onClose={onClose}>
+    <Modal title={`Add a reportee to ${manager.name}`} onClose={onClose}>
       <div className="seg modeseg" role="tablist">
         <button role="tab" aria-selected={mode === "new"} className={mode === "new" ? "on" : ""} onClick={() => { setMode("new"); setPick(null); setError(null); }}>New person</button>
         <button role="tab" aria-selected={mode === "existing"} className={mode === "existing" ? "on" : ""} onClick={() => { setMode("existing"); setError(null); }}>Existing person</button>
       </div>
       {mode === "existing" && !pick && (
         <>
-          <p className="muted small">Pick someone who already reports to another manager. You confirm before anything changes.</p>
+          <p className="muted small">Pick someone who is already a reportee of another manager. You confirm before anything changes.</p>
           <PersonPicker people={candidates} byId={byId} onPick={setPick} note={blockedNote} />
         </>
       )}
       {mode === "existing" && pick && (
         <div className="confirmbox">
-          <p><b>{pick.name}</b> ({pick.title}) reports to <b>{oldBoss?.name ?? "nobody"}</b> today.</p>
+          <p><b>{pick.name}</b> ({pick.title}) is a reportee of <b>{oldBoss?.name ?? "nobody"}</b> today.</p>
           <p>Move them to <b>{manager.name}</b>? They will stop reporting to {oldBoss?.name}.</p>
           {pick.department !== manager.department && <p className="warnbox">Their department changes from {pick.department} to {manager.department}.</p>}
-          {pick.direct_reports > 0 && <p className="muted small">Their own {pick.direct_reports} direct report{pick.direct_reports > 1 ? "s" : ""} move with them.</p>}
+          {pick.direct_reports > 0 && <p className="muted small">Their own {pick.direct_reports} reportee{pick.direct_reports > 1 ? "s" : ""} move with them.</p>}
           {error && <p className="error">{error}</p>}
           <div className="row right">
             <button onClick={() => setPick(null)}>Back</button>
@@ -601,7 +604,7 @@ function AddPerson({ manager, departments, byId, onClose, onDone }: {
         </div>
       )}
       {mode === "new" && (<>
-      <p className="muted small">Sample data for the demo. The new person reports to {manager.name} ({manager.title}).</p>
+      <p className="muted small">Sample data for the demo. The new person is a reportee of {manager.name} ({manager.title}).</p>
       <div className="formgrid">
         <label>Full name<input autoFocus value={f.name} maxLength={80} placeholder="e.g. Asha Demo" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Job title<input value={f.title} maxLength={120} placeholder="e.g. Software Engineer" onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
@@ -622,7 +625,7 @@ function AddPerson({ manager, departments, byId, onClose, onDone }: {
 
 /**
  * Remove a person. For a manager: "Yes" moves all their reports to the removed person's own manager;
- * "No" lets HR choose another manager (a direct report can be chosen to take the removed person's place).
+ * "No" lets HR choose another manager (a reportee can be chosen to take the removed person's place).
  */
 function RemovePerson({ p, byId, onClose, onDone }: { p: OrgPerson; byId: Map<number, OrgPerson>; onClose: () => void; onDone: (text: string) => void }) {
   const [step, setStep] = useState<"ask" | "pick" | "confirm">(p.direct_reports > 0 ? "ask" : "confirm");
@@ -670,7 +673,7 @@ function RemovePerson({ p, byId, onClose, onDone }: { p: OrgPerson; byId: Map<nu
         <div className="confirmbox">
           {p.direct_reports > 0 && (successor && successor.manager_id === p.id
             ? <p className="warnbox">{successor.name} takes {p.name}'s place under {boss?.name}; the other {p.direct_reports - 1} report{p.direct_reports - 1 === 1 ? "" : "s"} will report to {successor.name}.</p>
-            : <p className="warnbox">All {p.direct_reports} direct report{p.direct_reports > 1 ? "s" : ""} ({reports.slice(0, 3).map((r) => r.name).join(", ")}{reports.length > 3 ? ", …" : ""}) will report to <b>{target?.name}</b>.</p>)}
+            : <p className="warnbox">All {p.direct_reports} reportee{p.direct_reports > 1 ? "s" : ""} ({reports.slice(0, 3).map((r) => r.name).join(", ")}{reports.length > 3 ? ", …" : ""}) will report to <b>{target?.name}</b>.</p>)}
           <p className="muted small">The change is logged.</p>
           {error && <p className="error">{error}</p>}
           <div className="row right">
@@ -698,7 +701,7 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
   };
   return (
     <Modal title={`Employee record · ${p.name}`} onClose={onClose} wide>
-      <p className="muted">{p.title} · {p.department}{rec?.person.manager ? ` · reports to ${rec.person.manager}` : ""}</p>
+      <p className="muted">{p.title} · {p.department}{rec?.person.manager ? ` · manager ${rec.person.manager}` : ""}</p>
       {!rec && (
         <div className="reasonbox">
           <label>Why are you opening this record?
@@ -719,7 +722,7 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
             <dt>Name</dt><dd>{rec.person.name}</dd>
             <dt>Job title</dt><dd>{rec.person.title ?? "—"}</dd>
             <dt>Department</dt><dd>{rec.person.department ?? "—"}</dd>
-            <dt>Reports to</dt><dd>{rec.person.manager ?? "Nobody (top of the organisation)"}</dd>
+            <dt>Manager</dt><dd>{rec.person.manager ?? "Nobody (top of the organisation)"}</dd>
             <dt>Location</dt><dd>{rec.person.location ?? "—"}</dd>
             <dt>Start date</dt><dd>{rec.person.start_date ? fullDay(rec.person.start_date) : "—"}</dd>
           </dl>
@@ -735,7 +738,7 @@ function RecordPanel({ p, onClose }: { p: OrgPerson; onClose: () => void }) {
             <div key={g.id} className="recgoal">
               <div className="row"><b className="grow">{g.title}</b><span className="muted small">{g.weight} weightage</span>{statusChip(g.status)}</div>
               {g.jira.length > 0 && <ul className="reclist">{g.jira.map((j) => (
-                <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {j.contribution_role}</span></li>))}</ul>}
+                <li key={j.key}><code>{j.key}</code> {j.summary} <span className="muted small">· {j.status} · {((j as { contribution_roles?: string[] }).contribution_roles?.length ? (j as { contribution_roles?: string[] }).contribution_roles! : [j.contribution_role]).map(label).join(", ")}</span></li>))}</ul>}
               {g.jira.length === 0 && <p className="muted small">No evidence linked yet.</p>}
             </div>
           ))}
@@ -1016,7 +1019,7 @@ export function TeamProgress({ departmentId, onClose }: { departmentId: number; 
             ? <button className="tp-toggle" aria-label={open ? `Close ${p.name}'s team` : `Open ${p.name}'s team`} onClick={() => setClosed({ ...closed, [p.id]: open })}>{open ? "▾" : "▸"}</button>
             : <span className="tp-toggle" />}
           <span className="oav" style={{ background: "#5b6b7c" }}>{initials(p.name)}</span>
-          <span className="tp-who"><b>{p.name}</b><small className="muted">{p.title}{p.reports_to ? ` · reports to ${p.reports_to.name}` : ""}</small></span>
+          <span className="tp-who"><b>{p.name}</b><small className="muted">{p.title}{p.reports_to ? ` · manager ${p.reports_to.name}` : ""}</small></span>
           <span className="tp-facts">
             {p.private ? <span className="chip grey">Leadership: profile only</span> : (<>
               {p.goals && (p.goals.agreed + p.goals.waiting_manager + p.goals.with_employee === 0
@@ -1050,7 +1053,7 @@ export function TeamProgress({ departmentId, onClose }: { departmentId: number; 
         <button className="linkbtn small right" onClick={onClose}>Close</button>
       </div>
       <ul className="tp-list">{roots.map((r) => node(r, 0))}</ul>
-      <p className="muted small">{d.data.note} Managers' counts cover all their direct reports, including those in other teams.</p>
+      <p className="muted small">{d.data.note} Managers' counts cover all their reportees, including those in other teams.</p>
     </section>
   );
 }

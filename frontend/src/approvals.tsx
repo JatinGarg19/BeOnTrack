@@ -7,7 +7,7 @@ import { PageHead, label, useLoad } from "./ui";
 
 type Link = {
   link_id: number; key: string; summary: string; issue_type: string | null; status: string | null; goal_id: number; goal_type: string; goal: string; goal_weight: number;
-  contribution_role: string; contribution_note: string; description: string | null; effort: string | null; effort_basis: string | null;
+  contribution_role: string; contribution_roles?: string[]; contribution_note: string; description: string | null; effort: string | null; effort_basis: string | null;
   approval_status: string; manager_comment: string | null; auto_linked: boolean; flagged: boolean;
 };
 type Person = { user_id: number; name: string; title: string | null; pending: number; links: Link[] };
@@ -51,7 +51,7 @@ export function JiraApprovals({ onChanged }: { onChanged: () => void }) {
         {l.contribution_note && <div className="muted small">Employee's note: {l.contribution_note}</div>}
         {l.manager_comment && (l.approval_status === "changes_requested" || l.approval_status === "rejected") && <div className="small error">{l.approval_status === "rejected" ? "You rejected it" : "You asked"}: {l.manager_comment}</div>}
       </div>
-      <div className="apv-role">{label(l.contribution_role)}</div>
+      <div className="apv-role">{(l.contribution_roles?.length ? l.contribution_roles : [l.contribution_role]).map(label).join(", ")}</div>
       <div className="apv-emp"><EffortLevel level={l.effort} basis={l.effort_basis} /></div>
       <div className="apv-you muted small">{l.effort_basis ?? ""}</div>
       <div className="apv-status"><ApprovalChip status={l.approval_status} comment={l.manager_comment} /></div>

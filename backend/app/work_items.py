@@ -12,7 +12,7 @@ from . import audit, cycles
 from .ai import work_summary
 from .ai.guards import check_input
 from .ai.provider import ModelRefused, ModelUnavailable, Provider
-from .goal_types import NOT_AGREED
+from .goal_types import NOT_AGREED, link_roles
 from .models import Goal, GoalJiraLink, JiraIssueSnapshot, SelfAppraisal
 from .security import Caller
 
@@ -39,7 +39,7 @@ def _item_out(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dict:
     f = snap.fields
     return {"link_id": link.id, "goal_id": goal.id, "goal": goal.title, "category": goal.category, "key": snap.issue_key,
             "summary": f.get("summary", ""), "issue_type": f.get("issue_type"), "status": f.get("status"), "resolved": f.get("resolved"),
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
+            "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note or "",
             "description": link.work_summary, "source": link.work_summary_source, "flagged": bool(snap.flagged_reason),
             "approval_status": link.approval_status or "pending", "manager_comment": link.manager_comment}
 
@@ -56,7 +56,7 @@ def _model_input(link: GoalJiraLink, snap: JiraIssueSnapshot, goal: Goal) -> dic
     f = snap.fields
     return {"ref": f"jira:{snap.issue_key}", "key": snap.issue_key, "summary": f.get("summary", ""), "issue_type": f.get("issue_type"),
             "status": f.get("status"), "resolved": f.get("resolved"), "goal": goal.title,
-            "contribution_role": link.contribution_role, "contribution_note": link.contribution_note or "",
+            "contribution_role": link.contribution_role, "contribution_roles": link_roles(link), "contribution_note": link.contribution_note or "",
             "comments": [{"author": c.get("author", ""), "text": c.get("text", "")} for c in (f.get("comments") or [])[-3:]]}
 
 

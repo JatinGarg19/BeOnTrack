@@ -386,13 +386,14 @@ def jira_suggest_goal(issue_key: str = Path(pattern=r"^[A-Z][A-Z0-9]+-\d+$", max
 
 class LinkIn(BaseModel):
     issue_key: str = Field(max_length=40, pattern=r"^[A-Z][A-Z0-9]+-\d+$")
-    contribution_role: str
+    contribution_role: str | None = None            # the older single role, still accepted
+    contribution_roles: list[str] | None = Field(default=None, max_length=8)  # what you did: development, qa_validation, implementation, db_changes, design_impl, pr_review, pr_merge, others
     contribution_note: str = Field(default="", max_length=2000)
 
 
 @router.post("/goals/{goal_id}/jira-links")
 def jira_link(goal_id: int, body: LinkIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note)
+    return services.link_jira_issue(db, caller, goal_id, body.issue_key, body.contribution_role, body.contribution_note, body.contribution_roles)
 
 
 class ReviewLinkIn(BaseModel):
@@ -422,13 +423,14 @@ def submit_links(body: SubmitLinksIn, caller: Caller = Depends(current_caller), 
 
 class LinkEditIn(BaseModel):
     goal_id: int | None = None
-    contribution_role: str
+    contribution_role: str | None = None
+    contribution_roles: list[str] | None = Field(default=None, max_length=8)
     contribution_note: str = Field(default="", max_length=2000)
 
 
 @router.patch("/goal-jira-links/{link_id}")
 def jira_link_edit(link_id: int, body: LinkEditIn, caller: Caller = Depends(current_caller), db: Session = Depends(get_db)):
-    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note)
+    return services.update_jira_link(db, caller, link_id, body.goal_id, body.contribution_role, body.contribution_note, body.contribution_roles)
 
 
 @router.delete("/goal-jira-links/{link_id}")
