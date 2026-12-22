@@ -75,6 +75,10 @@ def ensure_schema() -> None:
         for old, new in (("Own Goals", "Personal Goals"), ("Company Goals", "Organization Goals")):
             conn.execute(text("UPDATE goals SET category = :new WHERE category = :old"), {"old": old, "new": new})
             conn.execute(text("UPDATE goal_types SET label = :new WHERE label = :old"), {"old": old, "new": new})
+    for table, col, sql_type in (("users", "goal_role", "VARCHAR(40)"), ("goal_plan_items", "goal_id", "INTEGER"), ("goal_plans", "reviewed_sig", "VARCHAR(40)"), ("goal_plans", "proposed_sig", "VARCHAR(40)")):
+        if col not in {c["name"] for c in inspect(eng).get_columns(table)}:
+            with eng.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {sql_type}"))
     with eng.begin() as conn:  # non-Jira contributions were removed from the product: drop their table and rows
         conn.execute(text("DROP TABLE IF EXISTS goal_evidence"))
     _backfill_linked_as_done()

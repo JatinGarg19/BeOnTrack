@@ -1,5 +1,7 @@
 """Model providers, switched by MODEL_PROVIDER (claude | ollama | fake). Every provider returns schema-shaped JSON."""
 import json
+import sys
+import os
 from typing import Protocol
 
 from ..config import settings
@@ -19,6 +21,19 @@ class Provider(Protocol):
     def complete_json(self, system: str, user: str, schema: dict, context: dict | None = None) -> dict: ...
 
 
+def _user_env(name: str) -> str | None:
+    """On Windows, the user-level environment variable, for a process that started before it was set (the value is read, never logged)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            value, _ = winreg.QueryValueEx(k, name)
+            return value or None
+    except OSError:
+        return None
+
+
 class ClaudeProvider:
     """Claude via the official Anthropic SDK. Credentials come from the environment (ANTHROPIC_API_KEY or `ant auth login`)."""
 
@@ -29,7 +44,8 @@ class ClaudeProvider:
         import anthropic
 
         self._anthropic = anthropic
-        self.client = anthropic.Anthropic()
+        key = os.environ.get("ANTHROPIC_API_KEY") or _user_env("ANTHROPIC_API_KEY")
+        self.client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
         self.model = settings().claude_model
         self.effort = settings().claude_effort
 
@@ -46,6 +62,8 @@ class ClaudeProvider:
                 messages=[{"role": "user", "content": user}],
                 output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": schema}},
             )
+        except TypeError as e:  # the SDK raises this when no credentials could be found
+            raise ModelUnavailable("Claude credentials are missing. Set ANTHROPIC_API_KEY (handbook section 13).") from e
         except a.RateLimitError as e:
             raise ModelUnavailable("Claude rate limit reached; try again shortly.") from e
         except a.AuthenticationError as e:
@@ -111,7 +129,7 @@ class FakeProvider:
         props = schema.get("properties", {})
         for key, fn in (("steps", _fake_plan), ("parts", _fake_answer), ("quiz", _fake_quiz), ("message", _fake_draft),
                         ("picks", _fake_rank), ("first", _fake_summary), ("key_points", _fake_notes), ("cards", _fake_cards),
-                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
+                        ("task", _fake_practice), ("suggestions", _fake_goal_suggest), ("plan_types", _fake_plan_types), ("plan_weights", _fake_plan_weights), ("assignments", _fake_goal_assign), ("criteria", _fake_feedback), ("keywords", _fake_keywords), ("next_steps", _fake_next),
                         ("descriptions", _fake_descriptions), ("answer_parts", _fake_hr_docs), ("search_terms", _fake_hr_terms),
                         ("action", _fake_agent)):
             if key in props:
@@ -201,6 +219,17 @@ def _fake_rank(ctx: dict) -> dict:
 def _fake_goal_suggest(ctx: dict) -> dict:
     from .goal_suggest import rule_based  # lazy: goal_suggest imports this module
     return {"suggestions": rule_based(ctx.get("issue", {}), ctx.get("goals", []))}
+
+
+def _fake_plan_types(ctx: dict) -> dict:
+    from .goal_plan_ai import rule_based_plan  # lazy: goal_plan_ai imports this module
+    return {"plan_types": rule_based_plan(ctx.get("role", "Other"), ctx.get("types", []))}
+
+
+def _fake_plan_weights(ctx: dict) -> dict:
+    from .goal_plan_ai import rule_based_details
+    d = rule_based_details(ctx.get("role", "Other"), ctx.get("goals", []))
+    return {"plan_weights": [{"id": i, "description": v["description"], "weightage": v["weightage"]} for i, v in d.items()]}
 
 
 def _fake_goal_assign(ctx: dict) -> dict:

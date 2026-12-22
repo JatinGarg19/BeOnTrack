@@ -32,6 +32,7 @@ class User(Base):
     start_date: Mapped[date | None] = mapped_column(Date)
     phone: Mapped[str | None] = mapped_column(String(30))       # work phone
     photo: Mapped[str | None] = mapped_column(Text)              # small data-URL image, set only through an approved request
+    goal_role: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the role the goal sheet is recommended for; only HR sets it (else it comes from the department)
     is_hr: Mapped[bool] = mapped_column(Boolean, default=False)
     is_executive: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -297,3 +298,54 @@ class LearningPractice(Base):
     attempt: Mapped[str | None] = mapped_column(Text)
     feedback: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class GoalPlan(Base):
+    """A person's goal sheet: goal types with goals under them, each with a weightage. Separate from the older `goals` table and the screens
+    that use it. Made by importing a sheet, by accepting an AI recommendation for their role, or by hand; one plan per person is active."""
+    __tablename__ = "goal_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(120), default="Goal sheet")
+    source: Mapped[str] = mapped_column(String(200), default="manual")  # "sheet: <file name>" | "AI recommendation: <role>" | "manual"
+    role: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the role the recommendation was made for
+    designation: Mapped[str | None] = mapped_column(String(120), nullable=True)  # read from an imported sheet, used to guess the role
+    department: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    reviewed_sig: Mapped[str | None] = mapped_column(String(40), nullable=True)   # fingerprint of the sheet the AI last reviewed and found fine (or that came from its advice)
+    proposed_sig: Mapped[str | None] = mapped_column(String(40), nullable=True)   # fingerprint of the sheet the AI last proposed
+
+
+class GoalPlanType(Base):
+    __tablename__ = "goal_plan_types"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("goal_plans.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# (GoalPlan.reviewed_sig / proposed_sig: fingerprints of the sheet the AI last reviewed, so an unchanged sheet is not reviewed again)
+class GoalPlanItem(Base):
+    __tablename__ = "goal_plan_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("goal_plans.id"))
+    type_id: Mapped[int] = mapped_column(ForeignKey("goal_plan_types.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    weightage: Mapped[float] = mapped_column(Float, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    goal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the goal this item feeds (Jira evidence, self-appraisal), see goal_plan.sync_goals
+
+
+class GoalTemplate(Base):
+    """HR's template for Goals and goal types (from an Excel file): goal type names and goal names only. HR applies it to people; the newest active one is used."""
+    __tablename__ = "goal_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    filename: Mapped[str] = mapped_column(String(160))
+    title: Mapped[str] = mapped_column(String(160), default="")
+    types: Mapped[list] = mapped_column(JSON, default=list)  # [{name, goals:[name]}]
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
