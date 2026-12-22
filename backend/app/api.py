@@ -1,7 +1,7 @@
 """REST API (blueprint v2.2 section 9). All routes live under /api; identity comes from the session cookie."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -127,8 +127,13 @@ class GoalIn(BaseModel):
 
 
 @router.get("/goal-types")
-def goal_types(db: Session = Depends(get_db)):
-    return services.goal_types(db)
+def goal_types(request: Request, db: Session = Depends(get_db)):
+    """The goal types to show: the ones on the signed-in person's own goal sheet, else the company list (also for someone not signed in)."""
+    try:
+        caller = current_caller(request, db)
+    except HTTPException:
+        return services.goal_types(db)
+    return goal_plan.sheet_types(db, caller.id) or services.goal_types(db)
 
 
 @router.get("/goals")

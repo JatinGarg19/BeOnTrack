@@ -74,10 +74,10 @@ export function GoalPlan() {
     <>
       <PageHead title="My goals" right={<span className="row gp-counts">
         {sub && <>
-          <span className="chip ok" title="Goals your manager has agreed">Agreed {sub.agreed}</span>
-          <span className="chip info" title="Goals submitted and waiting for your manager">With manager {sub.with_manager}</span>
-          {sub.pending > 0 && <span className="chip grey" title="Goals not submitted yet, or sent back to you">Not submitted {sub.pending}</span>}
-          {sub.rejected > 0 && <span className="chip bad" title="Goals your manager rejected">Rejected {sub.rejected}</span>}
+          <span className="chip ok" title="Goals your manager has agreed">Agreed: {sub.agreed}</span>
+          <span className="chip info" title="Goals submitted and waiting for your manager">With manager: {sub.with_manager}</span>
+          {sub.pending > 0 && <span className="chip grey" title="Goals not submitted yet, or sent back to you">Not submitted: {sub.pending}</span>}
+          {sub.rejected > 0 && <span className="chip bad" title="Goals your manager rejected">Rejected: {sub.rejected}</span>}
         </>}
         <span className={`chip ${over ? "bad" : "ok"}`}>Total weightage {total} of {LIMIT}</span></span>} />
       <section className="card gp-bar">

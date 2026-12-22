@@ -216,33 +216,11 @@ function ReportGoals({ userId, onClose, onChanged }: { userId: number; onClose: 
 
 function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number; onChanged?: () => void }) {
   const reviewees = useLoad<Reviewee[]>("/manager/reviewees");
-  const [selected, setSelected] = useState<number | null>(focusAppraisal ?? null);  // opened from a reminder: start on that appraisal
   const [goalsFor, setGoalsFor] = useState<number | null>(null);
-  type Brief = { answer: string | null; summary: string[]; needs_source: string[]; review: { status: string; feedback: string; rating: string | null } | null };
-  const [brief, setBrief] = useState<Brief | null>(null);
-  const [question, setQuestion] = useState("What rating should this person get?");
-  const [feedback, setFeedback] = useState("");
-  const [status, setStatus] = useState<string | null>(null);
-  const ask = async (q: string | null) => {
-    if (!selected) return;
-    const b = await api.post<Brief>(`/ai/manager-brief/${selected}`, { question: q });
-    setBrief(b);
-    if (q === null) {
-      // Opening a reviewee: show the saved draft review, or start empty.
-      setFeedback(b.review?.feedback ?? "");
-      setStatus(b.review?.status ?? null);
-    }
-  };
-  useEffect(() => { if (selected) ask(null); }, [selected]);
-  const save = async (action: string) => {
-    if (!selected) return;
-    try { setStatus((await api.post<{ status: string }>(`/reviews/${selected}`, { feedback, action })).status); reviewees.reload(); }
-    catch (e) { setStatus((e as Error).message); }
-  };
   return (
     <>
-      <PageHead title="Team reviews" sub="Assigned reviewees only · the AI summarises evidence and never suggests ratings" />
-      <div className={selected ? "grid two" : ""}>
+      <PageHead title="Team reviews" sub="Assigned reviewees only · agree, change or reject your team's goals" />
+      <div>
         <section className="card">
           <h2>Reviewees <small>Assigned only · no ranking</small></h2>
           {reviewees.data?.map((r) => (
@@ -254,29 +232,9 @@ function ManagerReview({ focusAppraisal, onChanged }: { focusAppraisal?: number;
                 {!(r.goals_to_agree ?? 0) && !(r.delete_requests ?? 0) && (r.goals_with_employee ?? 0) > 0 && <span className="chip grey" title="You sent these back with a recommendation; they come back when the employee resubmits">{r.goals_with_employee} back with employee</span>}</span>
               <span><span className="chip info">{label(r.stage)}</span></span>
               <button className={goalsFor === r.user_id ? "on" : ""} onClick={() => setGoalsFor(r.user_id)}>Goals{(r.goals_to_agree ?? 0) > 0 && <span className="navbadge inline">{r.goals_to_agree}</span>}</button>
-              {r.appraisal_id ? <button onClick={() => setSelected(r.appraisal_id)}>Open</button> : <span />}
             </div>
           ))}
         </section>
-        {selected && <section className="card">
-          <h2>Review</h2>
-          {brief && (
-            <>
-              <div className="aibox"><b>✦ Review brief</b><ul>{brief.summary.map((s) => <li key={s}>{s}</li>)}</ul>
-                {brief.needs_source.length > 0 && <p className="small">Needs a source: {brief.needs_source.join("; ")}</p>}</div>
-              <label>Ask the AI<input value={question} onChange={(e) => setQuestion(e.target.value)} /></label>
-              <button onClick={() => ask(question)}>Ask</button>
-              {brief.answer && <p className="aibox">{brief.answer}</p>}
-              <label>Feedback<textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} /></label>
-              <div className="row">
-                <button onClick={() => save("request_clarification")}>Request clarification</button>
-                <button onClick={() => save("save")}>Save draft</button>
-                <button className="primary" onClick={() => save("submit")}>Submit assessment</button>
-              </div>
-              {status && <p className="muted">Status: {status}</p>}
-            </>
-          )}
-        </section>}
       </div>
       {goalsFor && <ReportGoals key={goalsFor} userId={goalsFor} onChanged={() => { reviewees.reload(); onChanged?.(); }} onClose={() => setGoalsFor(null)} />}
     </>
