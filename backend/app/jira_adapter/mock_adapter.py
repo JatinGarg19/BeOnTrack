@@ -1,7 +1,5 @@
-"""Mock Jira adapter: serves the synthetic CONN project from the database, or from the JSON fixture.
+"""Mock Jira adapter: serves the synthetic CONN project from a JSON fixture.
 
-The issues live in the `mock_jira_issues` table (loaded by db/init/04_sample_jira.sql). When that table is empty, as in tests
-or a database set up without the SQL scripts, the adapter reads the JSON fixture the SQL is generated from.
 The fixture copies Jira Cloud REST API v3 field names so the cloud adapter can replace this one by configuration.
 `_visible_to` and `_watchers` are fixture-only fields that simulate Jira's permission and watcher checks.
 """
@@ -17,33 +15,11 @@ class MockJiraAdapter:
         self.path = path
 
     def _issues(self) -> list[dict]:
-        from_db = self._issues_from_db()
-        if from_db:
-            return from_db
         try:
             with open(self.path, encoding="utf-8") as f:
                 return json.load(f)["issues"]
         except OSError as e:
             raise JiraUnavailable(str(e)) from e
-
-    @staticmethod
-    def _issues_from_db() -> list[dict]:
-        from sqlalchemy import select
-        from sqlalchemy.exc import SQLAlchemyError
-
-        from ..db import session
-        from ..models import MockJiraIssue
-
-        try:
-            db = session()
-        except RuntimeError:  # no database configured (scripts and unit tests that use the adapter alone): use the fixture
-            return []
-        try:
-            return list(db.scalars(select(MockJiraIssue.issue).order_by(MockJiraIssue.position)))
-        except SQLAlchemyError:  # table missing (older database before ensure_schema ran): use the fixture
-            return []
-        finally:
-            db.close()
 
     @staticmethod
     def _can_see(issue: dict, account_id: str) -> bool:

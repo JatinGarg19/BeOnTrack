@@ -21,7 +21,6 @@ BeOnTrack is a hackathon prototype (Alert Enterprise AI Productivity Hackathon, 
 ## Conventions
 - Python 3.12, FastAPI, SQLAlchemy 2, Pydantic; React + TypeScript (Vite). All routes in `backend/app/api.py`.
 - New columns on existing tables need an entry in `db.ensure_schema()` so the live Postgres database upgrades without a reset.
-- PostgreSQL only; the app refuses SQLite (tests set `BEONTRACK_ALLOW_SQLITE=1`). `db/init/*.sql` (schema, master data, sample people, sample Jira) is generated: after changing a model, the demo snapshot (`backend/demo-data/beontrack-demo.db`) or the Jira fixture, run `python -m app.dbscripts generate` from `backend` (a test fails when the files are stale).
 - Frontend CSS prefixes per area: `lg-` learning, `rm-` reminders, `ro-` reopened, `os-` org sync. The phone layout is the `@media (max-width: 760px)` block at the end of `styles.css`.
 - Every AI flow: schema-validated JSON, citations checked against what was sent, a fixed-rule fallback or a clear 503, metadata-only tracing.
 - Keep `docs/HANDBOOK.md`, `README.md`, `security/security_note.md` and `docs/AI_INVENTORY.md` up to date when features change, and re-take screenshots.

@@ -371,7 +371,7 @@ MCP server (stdio) ── same services, signed caller context
 
 ## 10. Data model
 
-19 tables: `departments`, `users`, `review_cycles`, `goals`, `goal_types`, `goal_progress`, `jira_issue_snapshots`, `mock_jira_issues`, `goal_jira_links`, `jira_auto_link_skips`, `self_appraisals`, `self_appraisal_claims`, `manager_reviews`, `profile_requests`, `audit_logs`, `learning_plans`, `learning_quizzes`, `learning_cards`, `learning_practice`, `reminders`.
+18 tables: `departments`, `users`, `review_cycles`, `goals`, `goal_types`, `goal_progress`, `jira_issue_snapshots`, `goal_jira_links`, `jira_auto_link_skips`, `self_appraisals`, `self_appraisal_claims`, `manager_reviews`, `profile_requests`, `audit_logs`, `learning_plans`, `learning_quizzes`, `learning_cards`, `learning_practice`, `reminders`.
 
 | Table | Key points |
 |---|---|
@@ -379,7 +379,6 @@ MCP server (stdio) ── same services, signed caller context
 | `goals` | owner, category (goal type), title, success criteria, weight, status (`draft`, `pending_approval`, `active`, `at_risk`, `completed`, `closed`), metric label/unit/baseline/target/current |
 | `goal_progress` | history of actual values |
 | `jira_issue_snapshots` | allowlisted fields only, fetch time, `flagged_reason` for instruction-like text |
-| `mock_jira_issues` | the synthetic CONN and HR projects the mock Jira serves (full Jira v3 shape), loaded by `db/init/04_sample_jira.sql`; when empty (tests) the mock reads `backend/data/mock_jira/conn_issues.json` |
 | `goal_jira_links` | goal, issue, contribution role and note, `linked_as_done` |
 | `jira_auto_link_skips` | issues an employee removed, so automatic linking leaves them alone |
 | `self_appraisals`, `self_appraisal_claims` | draft and submitted text; claims with citations or unverified label |
@@ -388,17 +387,7 @@ MCP server (stdio) ── same services, signed caller context
 | `reminders` | sender, recipient, topic, message, facts, status, day (one per person and topic per day) |
 | `audit_logs` | who, action, target, details, time |
 
-**Database scripts (`db/init`, PostgreSQL):**
-- **The files:**
-  - `01_schema.sql`: every table.
-  - `02_master_data.sql`: goal types, departments, review cycles.
-  - `03_sample_users.sql`: the 29 people of the demo organisation.
-  - `04_sample_jira.sql`: the 93 CONN and HR issues, plus stored snapshots.
-  - `05_sample_activity.sql`: goals, Jira links, the self-appraisal, reminders, profile requests, history.
-- **In Docker:** `db/init` is mounted at `/docker-entrypoint-initdb.d`, so Postgres runs the files once, when the `dbdata` volume is new. The backend no longer seeds data at start-up; it only runs `ensure_schema()`.
-- **Generated, not hand-written:** `python -m app.dbscripts generate` (from `backend`) copies the team's shared snapshot (`backend/demo-data/beontrack-demo.db`) to a throwaway file, brings it to the current schema (`ensure_schema()`), adds the mock Jira issues, and writes the rows. Without the snapshot it falls back to `seed.py` plus `reorg.py`'s small organisation. It writes the rows as Postgres `INSERT ... ON CONFLICT DO NOTHING` statements. Id sequences are moved past the inserted rows.
-- **Keeping them current:** run `generate` after changing a model, refreshing the snapshot or changing the Jira fixture. `tests/test_dbscripts.py` fails when the files are stale.
-- **Local Postgres without Docker:** `python -m app.dbscripts load` runs the files against `DATABASE_URL`. It refuses a database that already has people.
+**Demo data in Docker:** the backend's database is a SQLite file in the `appdata` volume (`/data/beontrack.db`). On first start the container copies the team's snapshot (`backend/demo-data/beontrack-demo.db`) there; after that the volume keeps the changes. `docker compose down -v` deletes it, so the next start copies the snapshot again.
 
 ## 11. API reference
 
@@ -423,7 +412,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 
 ### 12.1 Prerequisites
 - Python 3.12 and Node.js LTS (both installed on the build laptop; the venv is `backend\.venv`).
-- PostgreSQL for the app: Docker (`postgres:16` in `docker-compose.yml`) or a local Postgres 17 server (port 5432). SQLite is no longer supported for the app (22 December 2026); only the automated tests use it, as a throwaway file.
+- SQLite by default (a file; Docker keeps it in the `appdata` volume), or Postgres 17 on a local server (port 5432).
 - Docker Desktop only for the one-command Compose start (not installed on the build laptop).
 
 ### 12.2 Configuration (`.env` at the repo root; copy from `.env.example`; never commit it)
@@ -431,7 +420,7 @@ All routes are under `/api`. Every change needs the session cookie and the `x-cs
 | Variable | Default | Purpose |
 |---|---|---|
 | `SESSION_SECRET` | none (required) | Signs session cookies and MCP contexts; 32+ random characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
-| `DATABASE_URL` | none (required) | PostgreSQL: `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack` (written by `setup_local_postgres.ps1`; Docker sets its own). A SQLite URL is refused |
+| `DATABASE_URL` | `sqlite:///./beontrack.db` | Docker sets `sqlite:////data/beontrack.db`. Postgres: `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack` (written by `setup_local_postgres.ps1`) |
 | `DEMO_MODE` | `false` | `true` enables password-less demo sign-in |
 | `BEONTRACK_TODAY` | `2026-12-21` | Fixed app date |
 | `MODEL_PROVIDER` | `claude` | `claude`, `ollama` or `fake` (offline stand-in; use it when no API key is set) |
@@ -459,9 +448,9 @@ npm run dev
 - Open http://localhost:5173 (or `http://<computer-name>:5173`; other computers need the firewall rule in the README).
 - In Claude Code's desktop app the same two servers are the "backend" and "frontend" configurations in `.claude/launch.json`. The backend runs **without `--reload`**: restart it after any backend change.
 - **Fresh install:** `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`, then `npm install` in `frontend`.
-- **Empty local database:** `.\.venv\Scripts\python.exe -m app.dbscripts load` loads the schema, master data and sample data from `db/init` (it refuses if people already exist).
+- **Team demo data:** stop the backend, then copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` (see `backend/demo-data/README.md`).
 - **Reset the demo data:** stop the backend, then `.\.venv\Scripts\python.exe -m app.seed --reset`. This wipes everything and reseeds the larger original demo; use it only when you mean to.
-- **Docker alternative:** `docker compose up --build` and open http://localhost:8080. A new `dbdata` volume is filled from `db/init`; `docker compose down -v` deletes it, so the next `up` loads the sample data again.
+- **Docker alternative:** `docker compose up --build` and open http://localhost:8080. A new `appdata` volume gets a copy of the team snapshot; `docker compose down -v` deletes it, so the next `up` copies it again.
 
 ### 12.4 Evals
 - **Free offline run (what the report uses):** `.\scripts\run_evals.ps1`: pytest, then every golden case through the app's real code with recorded answers (`--provider replay`).
@@ -477,7 +466,7 @@ npm run dev
 cd E:\BeOnTrack\backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
-- 140 tests (22 December 2026), all passing. Tests use a temporary SQLite database (allowed only through `BEONTRACK_ALLOW_SQLITE=1`, which the test fixture sets), so they never touch the demo Postgres data. SQLite does not enforce foreign keys; tests that depend on cascades check the rows directly.
+- 219 tests (22 December 2026), all passing. Tests use a temporary SQLite database, so they never touch the demo Postgres data. SQLite does not enforce foreign keys; tests that depend on cascades check the rows directly.
 - Frontend: `npx tsc --noEmit` and `npm run build` in `frontend`.
 - CI: `.github/workflows/evals.yml` runs pytest on every push; a live eval runs only if a repository secret is set.
 
@@ -560,11 +549,11 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 1. **Get the code:** `git clone https://github.com/hardysaini-spec/BeOnTrack.git` (private; sign in with your GitHub account or a personal access token typed into Git Credential Manager yourself).
 2. **Backend:** `cd BeOnTrack\backend`, `python -m venv .venv`, `.\.venv\Scripts\pip install -r requirements.txt`.
 3. **Frontend:** `cd ..\frontend`, `npm install`.
-4. **Configuration:** copy `.env.example` to `.env` at the repo root; set `SESSION_SECRET` and `DEMO_MODE=true`. Run `scripts\setup_local_postgres.ps1` yourself (it prompts for passwords and writes `DATABASE_URL`); the app needs PostgreSQL. Or skip steps 2–5 and use Docker (`docker compose up --build`), which loads the demo data by itself.
-5. **Demo data:** `.\.venv\Scripts\python.exe -m app.dbscripts load` (from `backend`, into the empty database). It loads the team's shared demo data (the 28-person organisation and its activity, generated from `backend/demo-data/beontrack-demo.db`).
+4. **Configuration:** copy `.env.example` to `.env` at the repo root; set `SESSION_SECRET` and `DEMO_MODE=true`. For Postgres run `scripts\setup_local_postgres.ps1` yourself (it prompts for passwords and writes `DATABASE_URL`); otherwise SQLite is used.
+5. **Demo data:** `.\.venv\Scripts\python.exe -m app.seed --reset` (from `backend`). Or use the team's shared snapshot (the current 28-person organisation and its activity): copy `backend/demo-data/beontrack-demo.db` to `backend/beontrack.db` and point `DATABASE_URL` at it; see `backend/demo-data/README.md`.
 6. **Claude key:** [section 13](#13-switching-to-the-real-claude-model-new-api-key).
 7. **Claude Code:** open the repo folder. `CLAUDE.md` at the repo root loads automatically and points here. Claude Code's memory from the old environment does not move, so this handbook is the source of truth. Add the "backend" and "frontend" configurations to `.claude/launch.json` with the new paths.
-8. **Check:** `pytest -q` (140 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
+8. **Check:** `pytest -q` (219 pass), `npm run build`, sign in as each demo user, and re-take screenshots if needed.
 
 ## 15. Change log
 
@@ -578,7 +567,6 @@ Until now the app has run on the offline stand-in (`MODEL_PROVIDER=fake`) becaus
 | 21 Dec 2026 | `4c30da9` | Learning guide tools: study notes, flashcards, practice, weak areas, smarter search, sources; Postgres deadlock fix in the reopened check |
 | 21 Dec 2026 | `609f34c` | Dev frontend reachable by hostname; API stays private |
 | 21 Dec 2026 | (next commit) | Self-appraisal in one section: AI-drafted, employee-edited 1–2 line description per linked Jira issue, and the draft built from them (one button, submit includes your latest edits); follow-up questions removed; 6 golden cases (AP-72 to AP-77) |
-| 22 Dec 2026 | (uncommitted) | PostgreSQL only: SQLite removed from the app (tests keep it); generated SQL scripts in `db/init` for schema, master data, sample people and sample Jira, run by the Docker Postgres container on first start; mock Jira served from the new `mock_jira_issues` table; `app.dbscripts` (generate / check / load) |
 | 22 Dec 2026 | (uncommitted) | Self-appraisal agent: plan, read-only tool calls, observations, tool-error recovery, step limit, fallback, draft only; steps shown on screen |
 | 21 Dec 2026 | (uncommitted) | Executives (Kaval Demo) get a view-only Organisation (Web and Chart, structure only); only HR can change it |
 | 21 Dec 2026 | (uncommitted) | Organisation chart view redrawn as a top-down reporting tree; synthetic HR Jira project HR-1 to HR-12 (`scripts/add_hr_jira_issues.py`) for Prerna Demo (`acc-hr-prerna`) and Mehak Demo (`acc-hr-mehak`) |

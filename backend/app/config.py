@@ -52,7 +52,7 @@ def load_settings() -> Settings:
         raise RuntimeError("SESSION_SECRET must be set to a random value of at least 32 characters (see .env.example).")
     here = os.path.dirname(os.path.abspath(__file__))
     return Settings(
-        database_url=os.environ.get("DATABASE_URL", "").strip(),  # Postgres; checked when the database is first opened (db.engine)
+        database_url=os.environ.get("DATABASE_URL", "sqlite:///./beontrack.db"),
         session_secret=secret,
         demo_mode=_bool("DEMO_MODE", False),
         today=date.fromisoformat(os.environ.get("BEONTRACK_TODAY", "2026-12-21")),

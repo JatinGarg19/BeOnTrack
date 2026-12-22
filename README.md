@@ -14,17 +14,17 @@ the manager reviews it, and HR sees workflow counts. People make every decision;
 
 ## Start (one command)
 ```bash
-cp .env.example .env        # then set SESSION_SECRET and POSTGRES_PASSWORD
+cp .env.example .env        # then set SESSION_SECRET
 docker compose up --build
 ```
-Open http://localhost:8080 and sign in as a demo user. On first start the Postgres container loads the schema, master data and sample data from `db/init/*.sql` (see [Database](#database-postgresql)).
+Open http://localhost:8080 and sign in as a demo user. On first start the backend copies the team's demo snapshot (`backend/demo-data/beontrack-demo.db`) into its SQLite database (see [Database](#database-sqlite)).
 
 **On Windows, double-click instead:**
 - **`Start BeOnTrack.bat`:**
   - starts Docker Desktop if it isn't running;
   - on first run, creates `.env` with random secrets;
   - builds and starts the containers, then opens the browser.
-- **`Stop BeOnTrack.bat`:** stops the containers. The database is kept in the `dbdata` volume.
+- **`Stop BeOnTrack.bat`:** stops the containers. The database is kept in the `appdata` volume.
 - **`BeOnTrack.exe` (optional, with the app icon):**
   - **Build:** run `.\scripts\build_exe.ps1`. It uses the C# compiler that ships with Windows, so nothing is downloaded.
   - **What it does:** runs `Start BeOnTrack.bat`. A copy elsewhere, such as on the desktop, still finds the project folder it was built in.
@@ -33,10 +33,9 @@ Open http://localhost:8080 and sign in as a demo user. On first start the Postgr
   1. Puts your uncommitted changes aside.
   2. Merges `origin/main`, then puts your changes back.
   3. Installs new backend packages.
-  4. Regenerates `db/init/*.sql`.
-  5. Runs the tests.
-  6. Rebuilds and restarts Docker.
-  7. Builds `BeOnTrack.exe` and `dist\BeOnTrack.zip`.
+  4. Runs the tests.
+  5. Rebuilds and restarts Docker.
+  6. Builds `BeOnTrack.exe` and `dist\BeOnTrack.zip`.
 
   It never commits or pushes. Options: `-SkipTests`, `-NoPull` (rebuild only), `-NoZip`, `-ResetData` (wipe the Docker database and reload the demo data; asks first).
 - **Sharing with someone else:**
@@ -45,7 +44,7 @@ Open http://localhost:8080 and sign in as a demo user. On first start the Postgr
   - **The recipient:** needs Docker Desktop. They unzip the file and double-click `BeOnTrack.exe`.
 
 ## Demo users (DEMO_MODE=true only, no passwords)
-A new database gets the team's shared demo data from `db/init` (the 28-person organisation and its activity, generated from `backend/demo-data/beontrack-demo.db`). The sign-in users:
+A new database gets the team's shared demo data (the 28-person organisation and its activity) from `backend/demo-data/beontrack-demo.db`. The sign-in users:
 
 | User | Role | Sees |
 |---|---|---|
@@ -65,7 +64,7 @@ The automated tests (and `python -m app.seed --reset`) still create the larger o
 | `MODEL_PROVIDER` | `claude` (default), `ollama` (local model; this one setting switches it) or `fake` (offline stand-in, for development or a demo without a key) |
 | `CLAUDE_MODEL`, `CLAUDE_EFFORT` | Default `claude-opus-5-5`, effort `medium` |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Local model for the +5 bonus. `OLLAMA_MODEL` defaults to `llama3.1:8b`; pull it first with `ollama pull llama3.1:8b` |
-| `DATABASE_URL` | PostgreSQL only, for example `postgresql+psycopg://beontrack:<password>@localhost:5432/beontrack`. Docker sets it for you. There is no SQLite fallback: the app refuses to start without Postgres |
+| `DATABASE_URL` | Default `sqlite:///./beontrack.db` (SQLite file in `backend`). Docker sets its own (`/data/beontrack.db` in the `appdata` volume). A `postgresql+psycopg://...` URL also works |
 | `JIRA_MODE` | `mock` (default) or `cloud` (post-hackathon stub) |
 | `BEONTRACK_TODAY` | Fixed app clock for demos and evals (default 2026-12-21) |
 
@@ -73,28 +72,11 @@ The Claude key is never stored in the repo: set `ANTHROPIC_API_KEY` on your mach
 
 When `MODEL_PROVIDER=claude`, requests use server-side refusal fallback (`fallbacks="default"`): if Claude declines a request on safety grounds, the API retries it on a fallback model. Remove `betas` and `fallbacks` in `backend/app/ai/provider.py` to turn it off.
 
-## Database (PostgreSQL)
-BeOnTrack runs on PostgreSQL only. SQLite is used just by the automated tests, as a throwaway file.
+## Database (SQLite)
+BeOnTrack runs on a SQLite file. The demo data is the team's shared snapshot, `backend/demo-data/beontrack-demo.db` (see its [README](backend/demo-data/README.md)).
 
-**The scripts** in `db/init`, which Postgres runs in name order:
-
-| File | What it holds |
-|---|---|
-| `01_schema.sql` | Every table (`CREATE TABLE IF NOT EXISTS`) |
-| `02_master_data.sql` | Master data: the 4 goal types, the departments and the 7 review cycles (quarterly and annual) |
-| `03_sample_users.sql` | Sample people: the 29 people of the demo organisation, with their managers |
-| `04_sample_jira.sql` | Sample Jira: the 93 synthetic CONN and HR issues the mock Jira serves (`mock_jira_issues` table), plus stored issue snapshots |
-| `05_sample_activity.sql` | Sample activity: goals, Jira links, the self-appraisal, reminders, profile requests and history |
-
-All of it is synthetic.
-
-**How the build uses them:**
-- `docker-compose.yml` mounts `db/init` into the Postgres container at `/docker-entrypoint-initdb.d`.
-- Postgres runs the files once, when the `dbdata` volume is first created, so a new install comes up with the demo data and nothing to run by hand.
-- The backend no longer seeds data. At start-up it only adds missing tables and columns (`db.ensure_schema()`), so an existing database keeps its data.
-- The files are also in the shareable zip.
-
-**Load the sample data again in Docker** (this **deletes** the data in the Docker database):
+- **Docker:** on first start the backend copies the snapshot to `/data/beontrack.db` in the `appdata` volume; after that the volume keeps your changes. At start-up the app adds missing tables and columns (`db.ensure_schema()`), so the snapshot keeps working after code updates.
+- **Start over with the demo data in Docker** (this **deletes** your Docker data):
 
 ```powershell
 docker compose down -v
@@ -103,24 +85,13 @@ docker compose down -v
 docker compose up -d
 ```
 
-**Changing the data or the schema:**
-- Don't edit the `.sql` files by hand. They are generated from `app/models.py`, the team's demo snapshot `backend/demo-data/beontrack-demo.db` and `backend/data/mock_jira/conn_issues.json`.
-- After changing any of those (for example after refreshing the snapshot), run `python -m app.dbscripts generate` from `backend`, and commit the new `.sql` files.
-- A test (`tests/test_dbscripts.py`) fails if they are out of date. You can also check with `python -m app.dbscripts check`.
-
-**Local Postgres without Docker:**
-- Point `DATABASE_URL` at an empty database (`scripts\setup_local_postgres.ps1` creates one).
-- Then run `python -m app.dbscripts load` from `backend`.
-- `load` refuses a database that already has people in it, so demo data is never overwritten.
-
 ## Local development without Docker
-Needs PostgreSQL (see above): set `DATABASE_URL` in `.env`, then:
 ```bash
 cd backend
 python -m venv .venv && .venv\Scripts\activate      # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+copy demo-data\beontrack-demo.db beontrack.db          # the team's demo data (or: python -m app.seed --reset)
 set SESSION_SECRET=...  &  set DEMO_MODE=true            # PowerShell: $env:SESSION_SECRET="..."
-python -m app.dbscripts load                           # empty database only: schema, master data, sample data
 uvicorn app.main:app --reload --port 8000
 # in another terminal
 cd frontend && npm install && npm run dev              # http://localhost:5173, proxies /api to :8000
@@ -203,7 +174,7 @@ cd frontend && npm install && npm run dev              # http://localhost:5173, 
 - `beontrack`: the app;
 - `beontrack_mcp`: read by default, with guarded writes for the Postgres MCP server in `tools/pg_mcp`.
 
-Run it yourself and type the passwords when it prompts; it writes `DATABASE_URL` to `.env`. Then load the scripts with `python -m app.dbscripts load` (from `backend`). Tests always use a throwaway SQLite file.
+Run it yourself and type the passwords when it prompts; it writes `DATABASE_URL` to `.env`. Tests always use SQLite.
 
 ## MCP server and Skill
 ```bash
@@ -215,8 +186,7 @@ No tool takes a user ID; the caller comes from the signed context. The Skill is 
 
 ## Layout
 ```
-backend/app/        FastAPI app: api.py, services.py, security.py, models.py, db.py, dbscripts.py, seed.py, reorg.py, mcp_server.py, profile.py, progress.py, goal_types.py
-db/init/            PostgreSQL scripts: schema, master data, sample people, sample Jira (generated; run by Docker on first start)
+backend/app/        FastAPI app: api.py, services.py, security.py, models.py, db.py, seed.py, reorg.py, mcp_server.py, profile.py, progress.py, goal_types.py
 backend/app/ai/     provider adapter (claude | ollama | fake), self-appraisal agent, coach, guards, tracing
 backend/app/jira_adapter/   interface, mock adapter, cloud stub, mapping to allowlisted snapshots
 backend/data/mock_jira/     synthetic CONN issues (Jira REST v3 field names)

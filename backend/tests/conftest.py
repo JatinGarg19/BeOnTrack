@@ -11,7 +11,6 @@ os.environ.setdefault("AI_TRACE", "off")  # tests do not write the AI call log
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("BEONTRACK_SKIP_DOTENV", "1")  # tests never read a developer's .env
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
-    monkeypatch.setenv("BEONTRACK_ALLOW_SQLITE", "1")  # the app itself refuses SQLite; tests use a throwaway file
     monkeypatch.setenv("SESSION_SECRET", "test-secret-" + "x" * 40)
     monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("MODEL_PROVIDER", "fake")

@@ -4,10 +4,9 @@
 #   3. fetches origin and merges origin/main into the current branch
 #   4. puts your changes back
 #   5. installs any new backend packages
-#   6. regenerates the database scripts (db/init/*.sql)
-#   7. runs the backend tests
-#   8. rebuilds and restarts the app in Docker, waits until it answers
-#   9. builds BeOnTrack.exe and the shareable zip (dist\BeOnTrack.zip)
+#   6. runs the backend tests
+#   7. rebuilds and restarts the app in Docker, waits until it answers
+#   8. builds BeOnTrack.exe and the shareable zip (dist\BeOnTrack.zip)
 # It stops at the first problem and says what to do; nothing is committed or pushed.
 #
 # Usage, from the repository folder (or double-click "Update BeOnTrack.bat"):
@@ -118,16 +117,7 @@ Step "Installing backend packages (only new ones download)"
 if ($LASTEXITCODE -ne 0) { Stop-With "pip install failed; see the messages above." }
 Ok "backend packages are current"
 
-# --- 6. Database scripts ---------------------------------------------------------
-Step "Regenerating the database scripts (db\init\*.sql)"
-Push-Location (Join-Path $root 'backend')
-& $py -m app.dbscripts generate
-$code = $LASTEXITCODE
-Pop-Location
-if ($code -ne 0) { Stop-With "Generating the database scripts failed; see the messages above." }
-Ok "db\init is current"
-
-# --- 7. Tests --------------------------------------------------------------------
+# --- 6. Tests --------------------------------------------------------------------
 if ($SkipTests) {
     Step "Skipping tests (-SkipTests)"
 } else {
@@ -140,7 +130,7 @@ if ($SkipTests) {
     Ok "all tests passed"
 }
 
-# --- 8. Docker ---------------------------------------------------------------------
+# --- 7. Docker ---------------------------------------------------------------------
 Step "Rebuilding the app in Docker"
 if (-not (Test-Docker)) {
     $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
@@ -161,9 +151,9 @@ if ($ResetData) {
     if ($answer -ne 'YES') { Stop-With "Cancelled; nothing was deleted." }
     docker compose down -v
     if ($LASTEXITCODE -ne 0) { Stop-With "docker compose down failed." }
-    Ok "Docker database deleted; the demo data loads on start"
+    Ok "Docker data deleted; the demo snapshot is copied in on start"
 }
-docker compose up --build -d
+docker compose up --build -d --remove-orphans
 if ($LASTEXITCODE -ne 0) { Stop-With "docker compose up failed; see the messages above." }
 Info "waiting for the app to answer..."
 $deadline = (Get-Date).AddMinutes(3)
@@ -184,7 +174,7 @@ if (-not $up) {
 }
 Ok "BeOnTrack is running at http://localhost:8080"
 
-# --- 9. Exe and zip ------------------------------------------------------------------
+# --- 8. Exe and zip ------------------------------------------------------------------
 if ($NoZip) {
     Step "Skipping exe and zip (-NoZip)"
 } else {

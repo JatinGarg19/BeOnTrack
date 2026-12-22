@@ -1,4 +1,4 @@
-"""Data model (blueprint v2.2 section 8). PostgreSQL (schema and demo data: db/init/*.sql); SQLite only for the automated tests."""
+"""Data model (blueprint v2.2 section 8). PostgreSQL in Docker; SQLite for local tests."""
 from datetime import date, datetime
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
@@ -133,19 +133,6 @@ class JiraIssueSnapshot(Base):
     fields: Mapped[dict] = mapped_column(JSON)  # allowlisted fields only
     flagged_reason: Mapped[str | None] = mapped_column(String(200))
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class MockJiraIssue(Base):
-    """The synthetic CONN project as the mock Jira serves it, loaded by db/init/04_sample_jira.sql.
-
-    Source of truth is backend/data/mock_jira/conn_issues.json; the SQL is generated from it (python -m app.dbscripts generate).
-    The mock adapter reads this table and falls back to the JSON file when it is empty (tests, fresh SQLite).
-    """
-    __tablename__ = "mock_jira_issues"
-    issue_key: Mapped[str] = mapped_column(String(40), primary_key=True)
-    project_key: Mapped[str] = mapped_column(String(20))
-    position: Mapped[int] = mapped_column(Integer)  # keeps the fixture's order
-    issue: Mapped[dict] = mapped_column(JSON)  # Jira Cloud REST v3 shape plus fixture-only _visible_to / _watchers
 
 
 class GoalJiraLink(Base):

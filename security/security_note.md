@@ -8,10 +8,6 @@ Rerun both before code freeze and update the dates.
 
 ## Data
 - The app holds synthetic people, goals and appraisals only, plus a mock Jira project (CONN). No customer data, production systems or company Jira.
-- **Database scripts** (`db/init/*.sql`, PostgreSQL only):
-  - They hold only this synthetic data: the four demo people, master data and the CONN issues, including the planted injection issue CONN-133.
-  - They contain no passwords or keys. The Postgres password comes from `.env` (`POSTGRES_PASSWORD`), which is never committed.
-  - `python -m app.dbscripts load` refuses a database that already has people, so it cannot overwrite data.
 - Appraisal records are HR data. Any real use needs HR, legal, privacy and security approval first.
 
 ## Five entry points

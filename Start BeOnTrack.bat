@@ -45,7 +45,7 @@ if not exist ".env" (
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
       "$r = [System.Security.Cryptography.RandomNumberGenerator]::Create();" ^
       "function New-Secret([int]$n) { $b = New-Object byte[] $n; $r.GetBytes($b); [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_') };" ^
-      "(Get-Content '.env.example') -replace '^SESSION_SECRET=.*', ('SESSION_SECRET=' + (New-Secret 48)) -replace '^POSTGRES_PASSWORD=.*', ('POSTGRES_PASSWORD=' + (New-Secret 24)) | Set-Content '.env' -Encoding ascii"
+      "(Get-Content '.env.example') -replace '^SESSION_SECRET=.*', ('SESSION_SECRET=' + (New-Secret 48)) | Set-Content '.env' -Encoding ascii"
     if errorlevel 1 (
         echo  Could not create .env.
         goto :fail
@@ -54,7 +54,7 @@ if not exist ".env" (
 
 rem --- 4. Build and start the containers -------------------------------------
 echo  Building and starting containers (the first time takes a few minutes)...
-docker compose up --build -d
+docker compose up --build -d --remove-orphans
 if errorlevel 1 (
     echo  Docker Compose failed. See the messages above.
     goto :fail
@@ -80,12 +80,12 @@ goto :waitapp
 
 :appready
 rem --- 6. Check the demo people are there -------------------------------------
-rem A new Docker database gets them from db\init\*.sql. A database created by an older version may not have them.
+rem A new Docker database is a copy of backend\demo-data\beontrack-demo.db, which has them.
 set orgok=
 for /f %%r in ('docker compose exec -T backend python -c "from app.db import session; from app.models import User; print('yes' if session().query(User).filter(User.username=='anshul.demo').first() else 'no')"') do set orgok=%%r
 if not "!orgok!"=="no" goto :ready
 echo.
-echo  Note: this Docker database was created by an older version and does not have the demo people
+echo  Note: this Docker database does not have the demo people
 echo  (Amit, Harpreet, Anshul, Prerna, Kaval), so signing in will fail. To start over with fresh demo data,
 echo  run these two commands in this folder (this DELETES the data in the Docker database):
 echo      docker compose down -v
